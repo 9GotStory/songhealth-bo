@@ -1,6 +1,6 @@
 # ร่าง schema
 
-ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง กลุ่มบุคลากรและกลุ่มตารางงานทบทวนแล้ว
+ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง กลุ่มบุคลากร กลุ่มตารางงาน และกลุ่มใบลาทบทวนแล้ว
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
 ## หลักที่ใช้
@@ -231,16 +231,197 @@ ORDER BY start_date, start_time;
 - การรันสคริปต์ซ้ำต้องไม่เปลี่ยน `public_id` ของงานที่นำเข้าแล้ว
 - สคริปต์ต้องหยุดและรายงาน เมื่อพบชื่อผู้รับผิดชอบที่จับคู่กับบุคลากรไม่ได้
 
+## กลุ่มใบลา
+
+ร่างและทบทวนกับเจ้าของระบบเมื่อ 28 ธ.ค. 2026 (ข้อ 65 ถึง 67 ใน decisions.md) เขียนจากการไล่โค้ดใบลาของระบบเดิมทั้งหมด
+ตามข้อ 14 ที่ให้ยกกติกามาโดยไม่เปลี่ยนพฤติกรรม
+
+```sql
+CREATE TABLE leave_types (            -- ประเภทการลา
+  id         INTEGER PRIMARY KEY,
+  code       TEXT    UNIQUE CHECK (code IN ('sick', 'personal', 'vacation', 'maternity', 'ordination', 'paternity')),  -- NULL = ไม่มีกติกาเฉพาะ
+  name       TEXT    NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+) STRICT;
+
+CREATE TABLE approval_routes (        -- สายอนุมัติ หนึ่งแถวต่อกลุ่มงาน
+  department_id      INTEGER PRIMARY KEY REFERENCES departments(id),
+  forwards_to_second INTEGER NOT NULL DEFAULT 0 CHECK (forwards_to_second IN (0, 1))   -- ส่งต่อให้ผู้อนุมัติขั้นสอง
+) STRICT;
+
+CREATE TABLE leave_approvers (        -- ผู้อนุมัติใบลา ทั้งขั้นแรกและขั้นสอง
+  id               INTEGER PRIMARY KEY,
+  stage            TEXT    NOT NULL CHECK (stage IN ('first', 'second')),
+  department_id    INTEGER REFERENCES approval_routes(department_id),   -- ขั้นแรกต้องมี ขั้นสองว่าง
+  staff_id         INTEGER NOT NULL REFERENCES staff(id),
+  signing_position TEXT    NOT NULL CHECK (length(trim(signing_position)) > 0),  -- ตำแหน่งที่ใช้ลงนาม
+  CHECK ((stage = 'first') = (department_id IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX leave_approvers_first  ON leave_approvers(department_id, staff_id) WHERE stage = 'first';
+CREATE UNIQUE INDEX leave_approvers_second ON leave_approvers(staff_id)                WHERE stage = 'second';
+
+CREATE TABLE leave_requests (         -- ใบลา
+  id                    INTEGER PRIMARY KEY,
+  request_id            TEXT    NOT NULL UNIQUE,                  -- รหัสจากฟอร์ม กันยื่นซ้ำ
+  staff_id              INTEGER NOT NULL REFERENCES staff(id),    -- ผู้ลา
+  department_id         INTEGER REFERENCES departments(id),       -- กลุ่มงาน ณ วันที่ยื่น
+  leave_type_id         INTEGER NOT NULL REFERENCES leave_types(id),
+  start_date            TEXT    NOT NULL CHECK (start_date IS date(start_date)),
+  end_date              TEXT    NOT NULL CHECK (end_date IS date(end_date)),
+  period                TEXT    NOT NULL DEFAULT 'full' CHECK (period IN ('full', 'morning', 'afternoon')),
+  working_days          REAL    NOT NULL CHECK (working_days >= 0 AND working_days * 2 = CAST(working_days * 2 AS INTEGER)),
+  quota_days            REAL    NOT NULL CHECK (quota_days > 0 AND quota_days * 2 = CAST(quota_days * 2 AS INTEGER)),
+  reason                TEXT    NOT NULL DEFAULT '' CHECK (length(reason) <= 500),
+  substitute_staff_id   INTEGER REFERENCES staff(id),             -- ผู้ปฏิบัติงานแทน
+  status                TEXT    NOT NULL CHECK (status IN ('pending_first', 'pending_second', 'approved', 'rejected', 'cancelled')),
+  system_note           TEXT    NOT NULL DEFAULT '',              -- ยอดสิทธิ์และคำเตือน ณ วันที่ยื่น
+  fiscal_year           INTEGER GENERATED ALWAYS AS (CAST(strftime('%Y', start_date, '+3 months') AS INTEGER)) STORED,
+  legacy_notion_page_id TEXT    UNIQUE,
+  created_at            TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at            TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK (end_date >= start_date),
+  CHECK (period = 'full' OR start_date = end_date),
+  CHECK (strftime('%Y', start_date, '+3 months') = strftime('%Y', end_date, '+3 months')),
+  CHECK (substitute_staff_id IS NULL OR substitute_staff_id <> staff_id)
+) STRICT;
+CREATE INDEX leave_requests_by_staff_year ON leave_requests(staff_id, fiscal_year);
+CREATE INDEX leave_requests_by_end_date   ON leave_requests(end_date, start_date);
+
+CREATE TABLE leave_approval_steps (   -- การส่งใบลาให้ผู้อนุมัติหนึ่งรอบ
+  id                  INTEGER PRIMARY KEY,
+  leave_request_id    INTEGER NOT NULL REFERENCES leave_requests(id),
+  stage               TEXT    NOT NULL CHECK (stage IN ('first', 'second')),
+  needs_second        INTEGER NOT NULL CHECK (needs_second IN (0, 1)),   -- จำไว้ ณ วันที่ยื่น
+  assigned_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  outcome             TEXT    CHECK (outcome IN ('approved', 'rejected', 'replaced', 'withdrawn')),  -- NULL = รออยู่
+  decided_by_staff_id INTEGER REFERENCES staff(id),
+  decided_position    TEXT    NOT NULL DEFAULT '',                -- ตำแหน่งของผู้อนุมัติ ณ ตอนกด
+  closed_at           TEXT,
+  reminded_at         TEXT,                                       -- เตือนผู้อนุมัติแล้วเมื่อ
+  escalated_at        TEXT,                                       -- แจ้งผู้อนุมัติขั้นสองแล้วเมื่อ
+  CHECK ((outcome IS NULL) = (closed_at IS NULL)),
+  CHECK ((decided_by_staff_id IS NOT NULL) = (outcome IS NOT NULL AND outcome IN ('approved', 'rejected')))
+) STRICT;
+CREATE UNIQUE INDEX leave_approval_steps_open ON leave_approval_steps(leave_request_id) WHERE outcome IS NULL;
+CREATE INDEX leave_approval_steps_by_request ON leave_approval_steps(leave_request_id);
+
+CREATE TABLE leave_approval_step_approvers (   -- คนที่กดอนุมัติรอบนั้นได้
+  step_id  INTEGER NOT NULL REFERENCES leave_approval_steps(id),
+  staff_id INTEGER NOT NULL REFERENCES staff(id),
+  PRIMARY KEY (step_id, staff_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX leave_approval_step_approvers_by_staff ON leave_approval_step_approvers(staff_id, step_id);
+
+CREATE TABLE leave_quota_rules (      -- โควตาลา
+  id                 INTEGER PRIMARY KEY,
+  fiscal_year        INTEGER CHECK (fiscal_year BETWEEN 1957 AND 2156),   -- NULL = ทุกปี
+  employment_type_id INTEGER REFERENCES employment_types(id),             -- NULL = ค่าตั้งต้นของทุกประเภทบุคลากร
+  leave_type_id      INTEGER NOT NULL REFERENCES leave_types(id),
+  quota_days         REAL    NOT NULL CHECK (quota_days >= 0),            -- 0 = ไม่มีสิทธิ์
+  note               TEXT    NOT NULL DEFAULT '',
+  CHECK (employment_type_id IS NOT NULL OR fiscal_year IS NULL)
+) STRICT;
+CREATE UNIQUE INDEX leave_quota_rules_year      ON leave_quota_rules(employment_type_id, leave_type_id, fiscal_year) WHERE fiscal_year IS NOT NULL;
+CREATE UNIQUE INDEX leave_quota_rules_all_years ON leave_quota_rules(employment_type_id, leave_type_id) WHERE fiscal_year IS NULL AND employment_type_id IS NOT NULL;
+CREATE UNIQUE INDEX leave_quota_rules_default   ON leave_quota_rules(leave_type_id) WHERE employment_type_id IS NULL;
+
+CREATE TABLE leave_balance_adjustments (   -- สมุดปรับยอด
+  id                   INTEGER PRIMARY KEY,
+  request_id           TEXT    NOT NULL UNIQUE,
+  fiscal_year          INTEGER NOT NULL CHECK (fiscal_year BETWEEN 1957 AND 2156),
+  staff_id             INTEGER NOT NULL REFERENCES staff(id),
+  leave_type_id        INTEGER NOT NULL REFERENCES leave_types(id),
+  carried_days         REAL    NOT NULL DEFAULT 0 CHECK (carried_days BETWEEN 0 AND 366 AND carried_days * 2 = CAST(carried_days * 2 AS INTEGER)),
+  extra_used_days      REAL    NOT NULL DEFAULT 0 CHECK (extra_used_days BETWEEN 0 AND 366 AND extra_used_days * 2 = CAST(extra_used_days * 2 AS INTEGER)),
+  reason               TEXT    NOT NULL CHECK (length(trim(reason)) BETWEEN 5 AND 500),
+  recorded_by_staff_id INTEGER NOT NULL REFERENCES staff(id),
+  created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK (carried_days > 0 OR extra_used_days > 0)
+) STRICT;
+CREATE INDEX leave_balance_adjustments_by_staff_year ON leave_balance_adjustments(staff_id, fiscal_year);
+```
+
+### เหตุผลของการออกแบบ
+
+- **ประเภทการลามีรหัสคงที่:** ระบบเดิมผูกกติกาเฉพาะไว้กับชื่อภาษาไทยของประเภท เช่น ลาครึ่งวันได้เฉพาะ
+  ลาป่วย ลากิจ และลาพักร้อน ร่างนี้ผูกกับ `code` แทน admin จึงแก้ชื่อประเภทได้โดยกติกาไม่หลุด
+  ประเภทที่ admin เพิ่มเองไม่มี `code` และได้พฤติกรรมเดียวกับระบบเดิม คือนับเป็นวันทำการ
+  ลาครึ่งวันไม่ได้ และไม่จำกัดสิทธิ์จนกว่าจะตั้งโควตา
+- **สายอนุมัติ:** กลุ่มงานหนึ่งมีได้หนึ่งสาย ผู้อนุมัติขั้นแรกมีได้หลายคน คนใดคนหนึ่งกดก็ถือว่าตัดสินแล้ว
+  ผู้อนุมัติขั้นสองไม่ผูกกับกลุ่มงาน กลุ่มงานที่ไม่มีแถวใน `approval_routes` ยื่นลาไม่ได้เมื่อเปิดโหมดอนุมัติ
+  เหมือนระบบเดิม
+- **ตำแหน่งที่ลงนาม:** `leave_approvers.signing_position` บอกว่าผู้อนุมัติลงนามในตำแหน่งใด
+  เมื่อกดอนุมัติ ระบบคัดลอกข้อความนั้นลง `decided_position` ใบลาเก่าจึงไม่เปลี่ยนตามเมื่อตำแหน่งเปลี่ยนภายหลัง
+  admin เป็นผู้กำหนดข้อความนี้ตอนตั้งสายอนุมัติ (ข้อ 66)
+- **หนึ่งรอบการส่งคือหนึ่งแถว:** `leave_approval_steps` แทนช่อง "ผู้อนุมัติปัจจุบัน" กับ "บันทึกการอนุมัติ"
+  ของระบบเดิม การแก้ใบลาหรือการเปลี่ยนผู้อนุมัติปิดรอบเดิมเป็น `replaced` แล้วเปิดรอบใหม่
+  ผู้ลายกเลิกปิดรอบเป็น `withdrawn` ประวัติจึงครบทุกรอบ ระบบเดิมตัดข้อความที่ยาวเกิน 2,000 ตัวอักษรทิ้ง
+- **รอได้ครั้งละหนึ่งรอบ:** ดัชนี `leave_approval_steps_open` บังคับ และการกดอนุมัติเขียนเป็นคำสั่งที่มีผล
+  เฉพาะเมื่อรอบนั้นยังรออยู่ คนที่กดทีหลังจึงไม่ทับคนแรก
+- **การเตือนผู้อนุมัติ:** `reminded_at` กับ `escalated_at` กันการเตือนซ้ำในรอบเดียวกัน รอบใหม่เริ่มนับใหม่
+  เหมือนระบบเดิม
+- **จำนวนวันเก็บไว้ตอนยื่น:** `working_days` คือวันทำการ และ `quota_days` คือวันที่นับเข้าโควตา
+  ซึ่งต่างกันในประเภทที่นับเป็นวันปฏิทิน คือลาคลอดและลาอุปสมบท ทั้งสองค่าไม่คำนวณใหม่
+  เมื่อวันหยุดถูกแก้ภายหลัง เหมือนระบบเดิม
+- **ปีงบประมาณ:** ฐานข้อมูลคำนวณ `fiscal_year` จากวันเริ่มลาให้เอง เก็บเป็นปี ค.ศ. ที่ปีงบประมาณสิ้นสุด
+  เช่น 2027 คือปีงบประมาณ 2570 (1 ต.ค. 2026 ถึง 30 ก.ย. 2027) หน้าจอแสดงเป็น พ.ศ.
+  และฐานข้อมูลไม่รับใบลาที่คร่อมสองปีงบประมาณ
+- **ลาครึ่งวัน:** ฐานข้อมูลรับเฉพาะใบลาวันเดียว ส่วนประเภทใดลาครึ่งวันได้ตรวจในโค้ด
+- **การกันลาซ้อนวัน:** ตรวจในคำสั่งเดียวกับการเพิ่มใบลา ไม่ใช้ `CHECK` เพราะต้องดูใบอื่นของคนเดียวกัน
+- **โควตามี 3 ชั้น:** แถวเฉพาะปี แถวทุกปี และแถวตั้งต้นของทุกประเภทบุคลากร ใช้ตามลำดับนี้
+  แถวตั้งต้นแทนตัวเลขที่ระบบเดิมฝังไว้ในโค้ด ประเภทที่ไม่มีแถวใดเลยคือไม่จำกัดสิทธิ์
+  และโควตา 0 คือไม่มีสิทธิ์
+- **สมุดปรับยอดอ้างคนด้วย `staff_id`:** ระบบเดิมอ้างด้วยชื่อและสกุล ซึ่งหลุดเมื่อเปลี่ยนชื่อ
+  ยอดคงเหลือไม่เก็บ คำนวณจากโควตา ยอดยกมา ยอดใช้เพิ่ม และใบลาทุกครั้งที่ดู
+- **กลุ่มงานและชื่อของผู้ลา:** เก็บรหัสกลุ่มงาน ณ วันที่ยื่น คนที่ย้ายกลุ่มงานภายหลังไม่ทำให้ใบเก่าย้ายตาม
+  ส่วนชื่อไม่เก็บสำเนา ใบลาเก่าแสดงชื่อปัจจุบันของบุคลากร (ข้อ 65)
+- **ผู้ปฏิบัติงานแทน:** อ้างด้วย `staff_id` และฐานข้อมูลไม่รับผู้ลาเป็นผู้ปฏิบัติงานแทนของตัวเอง
+- **สิ่งที่ไม่อยู่ในกลุ่มนี้:** สถานะการส่งการ์ดและข้อความอยู่ใน `notifications`
+  การแก้ใบลา การยกเลิก การปรับโดย admin และการเปลี่ยนผู้อนุมัติ บันทึกใน `audit_log` พร้อมรหัสกันทำซ้ำ
+  วันหยุดอยู่ใน `holidays` และสวิตช์ของระบบลาอยู่ใน `settings` ทั้งหมดอยู่กลุ่มส่วนกลาง
+
+กติกาที่อยู่ในโค้ด ไม่ใช่ในฐานข้อมูล: การเลือกผู้อนุมัติของใบลา การนับวันทำการ ช่วงวันที่ยื่นได้
+(ย้อนหลัง 90 วัน ล่วงหน้า 365 วัน) การยกเลิกได้เฉพาะก่อนวันเริ่มลา คำเตือนตามระเบียบ 9 ข้อ
+และผู้อนุมัติขั้นสองยื่นลาในระบบไม่ได้ ทั้งหมดยกมาตามโค้ดและชุดทดสอบของระบบเดิม
+
+ร่างนี้ลองกับ SQLite 3.54 ในเครื่องแล้วร่วมกับสองกลุ่มแรก ทั้งแถวที่ควรผ่านและแถวที่ควรถูกปฏิเสธ
+ยังไม่ได้ลองบน D1 จริง โดยเฉพาะช่องที่ฐานข้อมูลคำนวณเอง (`fiscal_year`)
+
+### จุดที่โค้ดเดิมกับคำอธิบายไม่ตรงกัน
+
+- **เส้นตายการยกเลิก:** คำอธิบายในโค้ดเดิมเขียนว่ายกเลิกได้ถึงวันสิ้นสุดลา แต่โค้ดและชุดทดสอบ
+  ให้ยกเลิกได้เฉพาะก่อนวันเริ่มลา ร่างนี้ถือตามโค้ดและชุดทดสอบ
+- **การจัดกลุ่มในรายงาน:** สรุปรายเดือนของระบบเดิมจัดกลุ่มด้วยข้อความชื่อ ส่วนรายงานของ admin
+  จัดด้วยรหัสผู้ใช้ LINE ระบบใหม่จัดด้วย `staff_id` ทั้งสองที่
+- **การไม่อนุมัติ:** ระบบเดิมไม่เก็บเหตุผล เพราะผู้อนุมัติกดปุ่มในการ์ด LINE ระบบใหม่ก็ไม่เก็บ (ข้อ 67)
+
+### การนำเข้า
+
+- ใบลา 9 ใบ (อนุมัติ 8 ยกเลิก 1): ผู้ลาจับคู่จากรหัสผู้ใช้ LINE เป็น `staff_id`
+  สถานะแปลงเป็น `approved` กับ `cancelled` และ `request_id` ใช้ค่าเดิมที่มีทุกใบ
+- ทั้ง 9 ใบยื่นตอนปิดโหมดอนุมัติ จึงไม่มีแถวใน `leave_approval_steps`
+- ช่วงวันที่ว่างในข้อมูลเดิมหมายถึงเต็มวัน
+- `working_days` ใช้ค่าที่เก็บไว้เดิม ไม่คำนวณใหม่ ส่วน `quota_days` คำนวณตามประเภทการลา
+- สายอนุมัติ 4 กลุ่มงานและผู้อนุมัติขั้นสอง 1 คน: ต้องเติมตำแหน่งที่ลงนามก่อนนำเข้า
+  เพราะข้อมูลเดิมมีแต่ชื่อ
+- โควตา 36 แถวนำเข้าเป็นแถวทุกปี และเพิ่มแถวตั้งต้น 5 แถวจากตัวเลขในโค้ดเดิม
+- สมุดปรับยอดไม่มีข้อมูลให้นำเข้า
+
 ## กลุ่มที่ยังไม่ได้ร่าง
 
-| กลุ่ม     | ตารางที่คาดว่าจะมี                                                                                                          |
-| ------- | ----------------------------------------------------------------------------------------------------------------------- |
-| ใบลา    | `leave_types`, `leave_requests`, `leave_approvals`, `approval_routes`, `leave_quota_rules`, `leave_balance_adjustments` |
-| ส่วนกลาง | `holidays`, `settings`, `audit_log`, `notifications`, `sessions`                                                        |
+| กลุ่ม     | ตารางที่คาดว่าจะมี                                                   |
+| ------- | ---------------------------------------------------------------- |
+| ส่วนกลาง | `holidays`, `settings`, `audit_log`, `notifications`, `sessions` |
 
 ข้อที่รู้แล้วสำหรับกลุ่มถัดไป:
 
-- สายอนุมัติต้องระบุว่าผู้อนุมัติลงนามในตำแหน่งไหน และใบลาบันทึกข้อความตำแหน่งไว้ตอนอนุมัติ
-  เพื่อให้ใบเก่าไม่เปลี่ยนตามเมื่อตำแหน่งเปลี่ยนภายหลัง
-- `notifications` แทนทั้งชีต Logs และช่องสถานะการแจ้งของใบลา
+- `notifications` แทนทั้งชีต Logs และช่องสถานะการแจ้งของใบลา ซึ่งมี 5 ค่า คือรอแจ้ง แจ้งแล้ว
+  แจ้งไม่สำเร็จ ต้องตรวจสอบ และงดแจ้ง พร้อมการลองส่งใหม่ไม่เกิน 5 ครั้ง
 - `audit_log` ต้องเก็บสำเนาของงานที่ถูกลบ และให้ผู้ดูแลตารางงานดูได้เฉพาะแถวของงาน (ข้อ 32)
+- `audit_log` ต้องมีรหัสกันทำซ้ำ สำหรับการแก้ใบลา การยกเลิก การปรับโดย admin และการเปลี่ยนผู้อนุมัติ
+- ระบบเดิมไม่บันทึกประวัติของการแก้สมุดปรับยอด โควตา วันหยุด และการตั้งค่า ระบบใหม่บันทึกทั้งหมด (ข้อ 32)
+- `holidays` มีวันที่ ชื่อ และประเภท 3 ค่า คือราชการปกติ ชดเชย และกรณีพิเศษ วันที่ห้ามซ้ำ
+- `settings` ของระบบลา: เปิดปิดระบบลา โหมดอนุมัติ การ์ดแจ้งเข้ากลุ่มตอนยื่น ข้อความเมื่อปิดระบบ
+  สรุปรายเดือน จำนวนชั่วโมงก่อนเตือนผู้อนุมัติ (ค่าเดิม 24) และก่อนแจ้งผู้อนุมัติขั้นสอง (ค่าเดิม 48)
