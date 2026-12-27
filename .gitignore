@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build & runtime artifacts
+dist/
+.cloudflare/
+
+# Local design tool runtime artifacts
+.impeccable/
+
+# Local secrets (never commit real secrets)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+
+# Database exports (contain real data)
+backup*.sql
+
+# Test & coverage artifacts
+coverage/
+playwright-report/
+test-results/
+
+# OS & editor files
+.DS_Store
+*.tsbuildinfo

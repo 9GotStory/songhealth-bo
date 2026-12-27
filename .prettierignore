@@ -1,0 +1,6 @@
+dist/
+.cloudflare/
+coverage/
+pnpm-lock.yaml
+.agents/
+.impeccable/
