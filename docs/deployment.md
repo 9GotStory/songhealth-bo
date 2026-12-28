@@ -4,7 +4,7 @@ This repository starts as a **Base Template**: `pnpm verify` and `pnpm dev` run 
 
 > For `songhealth-bo`, `docs/discovery/decisions.md` decides the order and the options:
 >
-> - Set up Staging first, and set `ENABLE_CLOUDFLARE_DEPLOY` only after every API route requires sign-in and the sample `items` Module is gone (items 89-91). Production waits for the Cutover (item 97).
+> - Set up Staging first, and set `ENABLE_CLOUDFLARE_DEPLOY` only as items 89-91 describe. Every API route already requires sign-in, and the template's sample Module is gone. Production waits for the Cutover (item 97).
 > - Sign-in is LINE Login (ADR-0006), not the options in step 4.
 
 ## 1. Create Remote D1 Databases
@@ -60,10 +60,10 @@ pnpm preflight:production
 
 ## 4. Secure the App Before Using Real Data (Required)
 
-The `Base Template` has no sign-in: anyone who knows a deployed address can read and add data. Finish this step for Staging and Production before either one holds real data.
+The `Base Template` has no sign-in: anyone who knows a deployed address can read and add data. This repository already closes every API route (`PUBLIC_ROUTES` in `src/worker/app.ts`). Finish this step for Staging and Production before either one holds real data.
 
 1. **Require sign-in**: [choose a sign-in option](./recipes/README.md#choose-a-sign-in-option), either Cloudflare Access or Google in the app, and follow its recipe.
-2. **Check it**: open `/api/items` in a private browser window. You must get a sign-in page or a `401`, never data.
+2. **Check it**: open `/api/auth/session` in a private browser window. You must get a sign-in page or a `401`, never data. `/api/auth/local/staff` must answer `403`.
 3. **Limit request rates** if the app is reachable without Cloudflare Access: add a [WAF rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/create-zone-dashboard/) for `/api/` on a custom domain, or a [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) in the Worker on `workers.dev`. Request bodies are already limited to 64 KiB.
 4. **Get told about failures**: set `observability: { enabled: true, issues: { enabled: true } }` in `cloudflare.config.ts`, then add an [Issues automation](https://developers.cloudflare.com/workers/observability/issues/automations/) that notifies you.
 5. **Turn on Dependabot security updates** in the GitHub repository settings.

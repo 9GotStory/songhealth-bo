@@ -1,6 +1,7 @@
 # ร่าง schema
 
-ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
+ร่างสำหรับทบทวน 8 ตารางของ spec ฉบับที่ 1 เป็น migration จริงแล้วใน `migrations/0001_staff_sign_in_audit.sql`
+ส่วนที่เหลือยังเป็นร่าง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
 ## หลักที่ใช้
@@ -484,6 +485,10 @@ CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER audit_log_no_replace BEFORE INSERT ON audit_log
+WHEN EXISTS (SELECT 1 FROM audit_log
+             WHERE id = NEW.id OR request_id = NEW.request_id OR legacy_key = NEW.legacy_key)
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 
 CREATE TABLE notifications (          -- ข้อความ LINE ที่ระบบส่ง หนึ่งแถวต่อหนึ่งข้อความ
   id                 INTEGER PRIMARY KEY,
@@ -517,6 +522,8 @@ CREATE INDEX notifications_by_leave   ON notifications(leave_request_id) WHERE l
   การตัดสิทธิ์คือลบแถวของบุคลากรคนนั้น และงานประจำวันลบแถวที่หมดอายุ
 - **ประวัติการแก้ไขเพิ่มได้อย่างเดียว:** ฐานข้อมูลไม่ยอมให้แก้หรือลบแถวใน `audit_log` ไม่ว่าโค้ดส่วนใดสั่ง
   ตรงกับข้อ 24 ที่ให้เก็บตลอดไป
+  `INSERT OR REPLACE` ลบแถวเดิมโดย trigger ของการลบไม่ทำงาน จึงมี `audit_log_no_replace` กันอีกตัว (เพิ่มตอนทำ #18)
+  การเพิ่มแถวด้วยรหัสกันทำซ้ำเดิมจึงล้มเหลวเสมอ แม้ใช้ `INSERT OR IGNORE` โค้ดที่ต้องรันซ้ำได้ เช่น การนำเข้า ให้ใช้ `WHERE NOT EXISTS`
 - **หนึ่งการกระทำคือหนึ่งแถว:** เก็บค่าก่อนและหลังเป็น JSON การลบงานเก็บสำเนาของงานทั้งรายการ
   รวมผู้รับผิดชอบและรายการไฟล์แนบ ระบบเดิมเก็บค่าก่อนและหลังได้แค่ 500 ตัวอักษร
 - **รหัสกันทำซ้ำ:** คำขอที่ส่งซ้ำด้วยรหัสเดิมไม่เกิดแถวที่สอง ใช้กับการแก้ใบลา การยกเลิก
@@ -602,7 +609,7 @@ CREATE INDEX job_runs_by_job ON job_runs(job, started_at);
   เพราะจะเขียนใหม่เป็นชุดทดสอบของ migration จริง
 
 ตาราง `line_bindings` แก้ตามข้อ 75 และ trigger ลบ session 2 ตัวเพิ่มตามข้อ 83 หลังการตรวจข้างบน รุ่นที่แก้ตรวจกับ SQLite ในเครื่องแล้ว
-ยังไม่ได้รันซ้ำบน D1 แบบ local ซึ่งจะตรวจด้วยชุดทดสอบของ migration จริง
+และผ่านบน D1 แบบ local แล้วด้วยชุดทดสอบของ migration จริง (`src/worker/test/schema.test.ts`)
 
 ยังไม่ได้ตรวจ:
 

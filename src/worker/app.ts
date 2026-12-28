@@ -1,12 +1,18 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { except } from 'hono/combine';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import type { AppEnv } from './lib/app-env';
+import { requireOwnOrigin } from './lib/own-origin';
+import { authRoutes } from './modules/auth/routes';
+import { requireSession } from './modules/auth/session';
 import { healthRoutes } from './modules/health/routes';
-import { itemsRoutes } from './modules/items/routes';
 
 const MAX_BODY_BYTES = 64 * 1024;
+
+// Every API route needs a session, except the ones listed here. A route that nobody lists stays closed.
+const PUBLIC_ROUTES = ['/api/health', '/api/auth/local/*'];
 
 const baseApp = new Hono<AppEnv>();
 
@@ -27,6 +33,9 @@ baseApp.use(
       ),
   }),
 );
+
+baseApp.use('/api/*', requireOwnOrigin);
+baseApp.use('/api/*', except(PUBLIC_ROUTES, requireSession));
 
 baseApp.onError((err, c) => {
   if (err instanceof HTTPException) {
@@ -55,7 +64,7 @@ baseApp.onError((err, c) => {
 });
 
 // Mount each module here. Keep the calls chained so the client can infer the route types.
-const apiRoutes = new Hono<AppEnv>().route('/health', healthRoutes).route('/items', itemsRoutes);
+const apiRoutes = new Hono<AppEnv>().route('/health', healthRoutes).route('/auth', authRoutes);
 
 const app = baseApp.route('/api', apiRoutes);
 

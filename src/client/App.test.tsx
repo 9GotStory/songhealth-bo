@@ -1,42 +1,28 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
 describe('App', () => {
+  beforeEach(() => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ status: 'ok', environment: 'local', database: 'connected' }),
+    );
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('navigates to the health route and renders worker status', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-
-      if (url.endsWith('/api/health')) {
-        return Response.json({
-          status: 'ok',
-          environment: 'local',
-          database: 'connected',
-        });
-      }
-
-      return Response.json({ items: [] });
-    });
-
     renderWithProviders(<App />, ['/health']);
 
     expect(await screen.findByText('connected')).toBeInTheDocument();
     expect(screen.getByText('local')).toBeInTheDocument();
   });
 
-  it('shows a not-found page with the primary navigation and a way back to Items', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({
-        items: [{ id: 1, title: 'Existing item', createdAt: '2026-11-29T00:00:00.000Z' }],
-      }),
-    );
-
+  it('shows a not-found page with the primary navigation and a way back to the first page', async () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/does-not-exist']);
 
@@ -45,7 +31,7 @@ describe('App', () => {
 
     await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
 
-    expect(await screen.findByText('Existing item')).toBeInTheDocument();
+    expect(await screen.findByText('connected')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'ไม่พบหน้านี้' })).not.toBeInTheDocument();
   });
 });

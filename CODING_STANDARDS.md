@@ -14,7 +14,7 @@ Concise engineering standards enforced across this repository (used by contribut
 
 ## Modules
 
-- **One Module per domain**: put every feature in `src/worker/modules/<name>/`, `src/client/modules/<name>/` and `src/shared/schemas/<name>.ts`, following [docs/modules.md](./docs/modules.md). `items` is the reference.
+- **One Module per domain**: put every feature in `src/worker/modules/<name>/`, `src/client/modules/<name>/` and `src/shared/schemas/<name>.ts`, following [docs/modules.md](./docs/modules.md). It names the reference Modules.
 - **Import another Module only through its `index.ts`** (enforced by ESLint). Shared code in `lib/` and `components/` never imports a Module.
 - **Thin routes**: a route validates, calls the repository or service, and responds. It holds no SQL or business rules.
 - **One owner per table**: only the owning Module's `repository.ts` queries it.
@@ -24,7 +24,8 @@ Concise engineering standards enforced across this repository (used by contribut
 - **Validate at the boundary**: validate all incoming payloads with Zod (`@hono/zod-validator`) using schemas in `src/shared/schemas/`.
 - **No floating promises** (enforced by ESLint): await or return every promise, or pass it to `c.executionCtx.waitUntil()`; the runtime can cancel anything else once the response is sent.
 - **No request state in module scope**: one Worker instance serves many requests, so keep per-request data in the Hono context.
-- **Uniform JSON error envelope**: every `/api/*` error (400, 404, 413, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
+- **Closed by default**: every `/api/*` route needs a session unless `PUBLIC_ROUTES` in `src/worker/app.ts` lists it, and a request that changes data must come from the app's own origin.
+- **Uniform JSON error envelope**: every `/api/*` error (400, 401, 403, 404, 413, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
 - **Keep `/api/*` isolated from SPA fallback**: never remove `runWorkerFirst: ['/api/*']` in `cloudflare.config.ts`.
 - **Security baseline**: keep `secureHeaders()` and `bodyLimit()` enabled on `/api/*`, keep `public/_headers`, including its Content-Security-Policy, for static assets (Cloudflare does not apply it to Worker responses), and never leak stack traces or internal SQL details in responses.
 

@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
-// No API response can crash a page, because responses are validated. Crash the Items page itself.
-vi.mock('@/modules/items/items-page', () => ({
-  ItemsPage: () => {
-    throw new Error('Items page crashed');
+// No API response can crash a page, because responses are validated. Crash the not-found page itself.
+vi.mock('@/routes/not-found-page', () => ({
+  NotFoundPage: () => {
+    throw new Error('Not-found page crashed');
   },
 }));
 
@@ -24,7 +24,7 @@ describe('App when a page crashes', () => {
   });
 
   it('shows the error fallback and keeps the primary navigation', () => {
-    renderWithProviders(<App />, ['/']);
+    renderWithProviders(<App />, ['/does-not-exist']);
 
     expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'โหลดหน้านี้อีกครั้ง' })).toBeInTheDocument();
@@ -33,7 +33,7 @@ describe('App when a page crashes', () => {
 
   it('recovers when navigating to another route', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<App />, ['/']);
+    renderWithProviders(<App />, ['/does-not-exist']);
 
     expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
 

@@ -41,26 +41,26 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── deployment.md               # Base Template → Connected Project promotion guide
 │   └── recipes/                    # Optional how-tos: sign-in, scheduled jobs, D1 backup
 ├── migrations/
-│   └── 0001_init.sql               # Initial D1 SQL migration (items table)
+│   └── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/
 │   ├── deployment-preflight.mjs    # Checks the staging/production build output before deploy
 │   ├── init-project.mjs            # Template rename script (already used, cannot run again)
-│   └── seed.sql                    # Idempotent local development seed data
+│   └── seed.sql                    # Fictional Staff for local development (idempotent)
 ├── src/
 │   ├── client/                     # React SPA (browser DOM boundary)
 │   │   ├── components/             # App components (error-boundary.tsx)
 │   │   │   └── ui/                 # Minimal shadcn/ui primitives (Button, Card, Badge)
 │   │   ├── lib/                    # Hono RPC client (api.ts) & cn() helper (utils.ts)
-│   │   ├── modules/                # One folder per Module: page, queries, tests (items, health)
+│   │   ├── modules/                # One folder per Module: page, queries, tests
 │   │   ├── routes/                 # Pages that belong to no Module (404)
 │   │   └── test/                   # Test setup and render helper
 │   ├── shared/                     # Runtime-agnostic Zod schemas & domain types
 │   └── worker/                     # Cloudflare Worker runtime boundary
-│       ├── lib/                    # Helpers shared by every Module (validation, Hono env type)
+│       ├── lib/                    # Helpers shared by every Module (validation, origin check, Hono env type)
 │       ├── modules/                # One folder per Module: routes, SQL repository, tests
-│       ├── test/                   # Auto-applied in-memory D1 migration test setup
+│       ├── test/                   # D1 test setup, helpers, and tests of the schema and seed
 │       ├── app.ts                  # Hono API: security middleware, uniform JSON errors, Module mounts
 │       └── index.ts                # Worker entrypoint
 ├── AGENTS.md                       # Canonical multi-agent operating guide (SSOT)
@@ -97,23 +97,35 @@ Visit `http://localhost:5173` (or run `PORT=5174 pnpm dev` when working across p
 
 The names are set in [cloudflare.config.ts](./cloudflare.config.ts). `pnpm init:project` was run once to set them, and the `-production` suffix was then removed by hand to keep the address short. The script expects that suffix, so **it cannot run again**: it stops with an error and changes nothing. To rename the project, edit `package.json` and `cloudflare.config.ts` by hand.
 
-### 3. The Sample Module
+### 3. Sign In Locally
 
-Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the layout, the rules and how to add one. The sample `items` Module from the `Base Template` is still here and leaves with the first real Module. Until then it shows the full stack end-to-end across these files:
+LINE sign-in does not run on a developer's machine. After `pnpm db:seed:local`, choose one of the fictional Staff in `scripts/seed.sql` instead. There is no page for this yet, so call the API from the browser console at `http://localhost:5173`:
 
-- **Schema & validation**: `src/shared/schemas/items.ts`, `src/shared/schemas/health.ts` (the Worker validates requests and the client validates API responses against these)
-- **SQL migration & local seed**: `migrations/0001_init.sql`, `scripts/seed.sql`
-- **D1 Raw SQL repository & API routes**: `src/worker/modules/items/`, mounted in `src/worker/app.ts`
-- **TanStack Query hooks & page**: `src/client/modules/items/`, routed in `src/client/App.tsx`
-- **Tests**: next to the code they cover, in each Module folder
+```js
+await (await fetch('/api/auth/local/staff')).json(); // Who you can choose, with their roles
+await fetch('/api/auth/local/sign-in', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ staffId: 1 }),
+});
+await (await fetch('/api/auth/session')).json(); // Who you are now
+```
 
-> Unknown `/api/*` paths always return JSON `404` (`runWorkerFirst: ['/api/*']`) with `{ error: { code, message, details? } }`, while non-API routes serve the React SPA. Unknown SPA paths render the client-side 404 page (`src/client/routes/not-found-page.tsx`), and a page that throws while rendering is replaced by the error boundary fallback (`src/client/components/error-boundary.tsx`), which logs to the console only.
+Staging and Production refuse both `/api/auth/local/*` routes. Every other route needs a session, except the ones that `PUBLIC_ROUTES` in `src/worker/app.ts` lists.
 
-### 4. Staging & Production
+If your local database is older than `0001_staff_sign_in_audit.sql`, run `pnpm db:reset:local` and seed it again.
+
+### 4. Modules
+
+Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the layout, the rules and how to add one.
+
+> Unknown `/api/*` paths return JSON `{ error: { code, message, details? } }` (`runWorkerFirst: ['/api/*']`): `401` without a session and `404` with one, while non-API routes serve the React SPA. Unknown SPA paths render the client-side 404 page (`src/client/routes/not-found-page.tsx`), and a page that throws while rendering is replaced by the error boundary fallback (`src/client/components/error-boundary.tsx`), which logs to the console only.
+
+### 5. Staging & Production
 
 Neither environment exists yet, and `pnpm preflight:staging` and `pnpm preflight:production` fail until their D1 databases are set.
 
-- **Staging** comes first. Deploys are switched on only after every API route requires sign-in and the sample `items` Module is gone (items 89-91 of the decisions).
+- **Staging** comes first. Deploys are switched on as items 89-91 of the decisions describe. Every API route already requires sign-in.
 - **Production** is set up while preparing the Cutover (item 97).
 
 [docs/deployment.md](./docs/deployment.md) explains the steps.
