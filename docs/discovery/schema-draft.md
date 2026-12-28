@@ -1,6 +1,6 @@
 # ร่าง schema
 
-ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง กลุ่มบุคลากร กลุ่มตารางงาน และกลุ่มใบลาทบทวนแล้ว
+ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง ทั้ง 4 กลุ่มทบทวนกับเจ้าของระบบแล้ว
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
 ## หลักที่ใช้
@@ -409,19 +409,147 @@ CREATE INDEX leave_balance_adjustments_by_staff_year ON leave_balance_adjustment
 - โควตา 36 แถวนำเข้าเป็นแถวทุกปี และเพิ่มแถวตั้งต้น 5 แถวจากตัวเลขในโค้ดเดิม
 - สมุดปรับยอดไม่มีข้อมูลให้นำเข้า
 
-## กลุ่มที่ยังไม่ได้ร่าง
+## กลุ่มส่วนกลาง
 
-| กลุ่ม     | ตารางที่คาดว่าจะมี                                                   |
-| ------- | ---------------------------------------------------------------- |
-| ส่วนกลาง | `holidays`, `settings`, `audit_log`, `notifications`, `sessions` |
+ร่างและทบทวนกับเจ้าของระบบเมื่อ 28 ธ.ค. 2026 (ข้อ 68 และ 69 ใน decisions.md)
 
-ข้อที่รู้แล้วสำหรับกลุ่มถัดไป:
+```sql
+CREATE TABLE holidays (               -- วันหยุด ใช้นับวันทำการของใบลา
+  date TEXT PRIMARY KEY CHECK (date IS date(date)),
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  kind TEXT NOT NULL CHECK (kind IN ('regular', 'substitute', 'special'))   -- ราชการปกติ ชดเชย กรณีพิเศษ
+) STRICT, WITHOUT ROWID;
 
-- `notifications` แทนทั้งชีต Logs และช่องสถานะการแจ้งของใบลา ซึ่งมี 5 ค่า คือรอแจ้ง แจ้งแล้ว
-  แจ้งไม่สำเร็จ ต้องตรวจสอบ และงดแจ้ง พร้อมการลองส่งใหม่ไม่เกิน 5 ครั้ง
-- `audit_log` ต้องเก็บสำเนาของงานที่ถูกลบ และให้ผู้ดูแลตารางงานดูได้เฉพาะแถวของงาน (ข้อ 32)
-- `audit_log` ต้องมีรหัสกันทำซ้ำ สำหรับการแก้ใบลา การยกเลิก การปรับโดย admin และการเปลี่ยนผู้อนุมัติ
-- ระบบเดิมไม่บันทึกประวัติของการแก้สมุดปรับยอด โควตา วันหยุด และการตั้งค่า ระบบใหม่บันทึกทั้งหมด (ข้อ 32)
-- `holidays` มีวันที่ ชื่อ และประเภท 3 ค่า คือราชการปกติ ชดเชย และกรณีพิเศษ วันที่ห้ามซ้ำ
-- `settings` ของระบบลา: เปิดปิดระบบลา โหมดอนุมัติ การ์ดแจ้งเข้ากลุ่มตอนยื่น ข้อความเมื่อปิดระบบ
-  สรุปรายเดือน จำนวนชั่วโมงก่อนเตือนผู้อนุมัติ (ค่าเดิม 24) และก่อนแจ้งผู้อนุมัติขั้นสอง (ค่าเดิม 48)
+CREATE TABLE settings (               -- การตั้งค่า หนึ่งแถวต่อหนึ่งคีย์
+  key                 TEXT PRIMARY KEY CHECK (length(trim(key)) > 0),
+  value               TEXT NOT NULL,
+  updated_by_staff_id INTEGER REFERENCES staff(id),            -- NULL = ค่าตั้งต้นหรือนำเข้า
+  updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE sessions (               -- session ของผู้ที่ล็อกอินอยู่
+  token_hash TEXT    PRIMARY KEY CHECK (length(token_hash) = 64),   -- SHA-256 ของค่าใน cookie
+  staff_id   INTEGER NOT NULL REFERENCES staff(id),
+  created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  expires_at TEXT    NOT NULL,
+  CHECK (expires_at > created_at)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX sessions_by_staff  ON sessions(staff_id);
+CREATE INDEX sessions_by_expiry ON sessions(expires_at);
+
+CREATE TABLE audit_log (              -- ประวัติการแก้ไข เพิ่มได้อย่างเดียว
+  id             INTEGER PRIMARY KEY,
+  occurred_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  actor_kind     TEXT    NOT NULL CHECK (actor_kind IN ('staff', 'system', 'owner', 'legacy')),
+  actor_staff_id INTEGER REFERENCES staff(id),
+  action         TEXT    NOT NULL CHECK (length(trim(action)) > 0),        -- เช่น task.update, leave.cancel
+  entity_type    TEXT    NOT NULL CHECK (entity_type IN (
+                   'task', 'leave_request', 'staff', 'line_binding', 'role_grant', 'department',
+                   'employment_type', 'leave_type', 'approval_route', 'leave_quota_rule',
+                   'leave_balance_adjustment', 'holiday', 'setting')),
+  entity_id      TEXT    NOT NULL,                                         -- รหัสของแถว หรือคีย์ของการตั้งค่า หรือวันที่ของวันหยุด
+  request_id     TEXT,                                                     -- กันการทำซ้ำ
+  before_json    TEXT    CHECK (before_json IS NULL OR json_valid(before_json)),
+  after_json     TEXT    CHECK (after_json IS NULL OR json_valid(after_json)),
+  note           TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 500),  -- เหตุผลที่ผู้ทำกรอก
+  legacy_key     TEXT    UNIQUE,                                           -- แถวที่นำเข้าจากระบบเดิม
+  CHECK ((actor_kind = 'staff') = (actor_staff_id IS NOT NULL) OR actor_kind = 'legacy')
+) STRICT;
+CREATE UNIQUE INDEX audit_log_request ON audit_log(request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX audit_log_by_entity ON audit_log(entity_type, entity_id, id);
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+CREATE TABLE notifications (          -- ข้อความ LINE ที่ระบบส่ง หนึ่งแถวต่อหนึ่งข้อความ
+  id                 INTEGER PRIMARY KEY,
+  kind               TEXT    NOT NULL CHECK (kind IN ('daily_summary', 'leave_card', 'leave_text', 'approver_reminder')),
+  dedupe_key         TEXT    UNIQUE,                                       -- เช่น daily_summary:2027-01-05
+  recipient_kind     TEXT    NOT NULL CHECK (recipient_kind IN ('group', 'staff')),
+  recipient_staff_id INTEGER REFERENCES staff(id),
+  leave_request_id   INTEGER REFERENCES leave_requests(id),
+  status             TEXT    NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'sent', 'failed', 'needs_review', 'suppressed')),
+  attempts           INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at    TEXT,                                                 -- NULL = ไม่ลองใหม่
+  last_error         TEXT    NOT NULL DEFAULT '' CHECK (length(last_error) <= 500),
+  created_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  sent_at            TEXT,
+  CHECK ((recipient_kind = 'staff') = (recipient_staff_id IS NOT NULL)),
+  CHECK ((status = 'sent') = (sent_at IS NOT NULL))
+) STRICT;
+CREATE INDEX notifications_due        ON notifications(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
+CREATE INDEX notifications_by_created ON notifications(created_at);
+CREATE INDEX notifications_by_leave   ON notifications(leave_request_id) WHERE leave_request_id IS NOT NULL;
+```
+
+### เหตุผลของการออกแบบ
+
+- **วันหยุด:** วันที่เป็นกุญแจหลัก จึงซ้ำไม่ได้ ระบบเดิมอ่านเฉพาะวันที่ และข้ามแถวที่รูปแบบวันที่ผิดไปเงียบๆ
+  ร่างนี้ไม่รับแถวที่วันที่ผิดตั้งแต่ตอนบันทึก
+- **การตั้งค่า:** หนึ่งแถวต่อหนึ่งคีย์เหมือนชีต Settings เดิม โค้ดเป็นผู้ตรวจค่าของแต่ละคีย์
+  คีย์ที่ยกมามี 15 คีย์ (ดูหัวข้อการนำเข้า) รายการตัวเลือกที่เคยอยู่ในการตั้งค่ากลายเป็นตารางของตัวเองแล้ว
+- **session:** เก็บเฉพาะค่าแฮชของค่าใน cookie (ข้อ 50) คนที่ได้สำเนาฐานข้อมูลไปจึงนำไปล็อกอินไม่ได้
+  การตัดสิทธิ์คือลบแถวของบุคลากรคนนั้น และงานประจำวันลบแถวที่หมดอายุ
+- **ประวัติการแก้ไขเพิ่มได้อย่างเดียว:** ฐานข้อมูลไม่ยอมให้แก้หรือลบแถวใน `audit_log` ไม่ว่าโค้ดส่วนใดสั่ง
+  ตรงกับข้อ 24 ที่ให้เก็บตลอดไป
+- **หนึ่งการกระทำคือหนึ่งแถว:** เก็บค่าก่อนและหลังเป็น JSON การลบงานเก็บสำเนาของงานทั้งรายการ
+  รวมผู้รับผิดชอบและรายการไฟล์แนบ ระบบเดิมเก็บค่าก่อนและหลังได้แค่ 500 ตัวอักษร
+- **รหัสกันทำซ้ำ:** คำขอที่ส่งซ้ำด้วยรหัสเดิมไม่เกิดแถวที่สอง ใช้กับการแก้ใบลา การยกเลิก
+  การปรับโดย admin และการเปลี่ยนผู้อนุมัติ แทนการฝังเครื่องหมายไว้ในข้อความของระบบเดิม
+- **ผู้ทำมี 4 แบบ:** บุคลากร ระบบ (งานตามเวลา) เจ้าของระบบ (คำสั่งตรงกับฐานข้อมูล ข้อ 18) และแถวที่นำเข้า
+- **ขอบเขตของประวัติ:** ครอบคลุมทุกตารางที่คนแก้ได้ รวมสมุดปรับยอด โควตา วันหยุด และการตั้งค่า
+  ซึ่งระบบเดิมไม่บันทึก (ข้อ 32) ผู้ดูแลตารางงานเห็นเฉพาะแถวของงาน โดยตรวจในโมดูลสิทธิ์
+- **ข้อความ LINE ทุกข้อความเป็นหนึ่งแถว:** `notifications` แทนชีต Logs และช่องสถานะการแจ้งของใบลา
+  ข้อความไม่ถูกเก็บ เก็บเฉพาะชนิด ผู้รับ สถานะ และข้อผิดพลาด เพราะข้อความมีข้อมูลการลา
+  เมื่อต้องส่งใหม่ ระบบสร้างข้อความจากข้อมูลล่าสุดเหมือนระบบเดิม
+- **สรุปเช้าไม่ส่งซ้ำ:** งานตามเวลาจองแถวของวันนั้นด้วย `dedupe_key` ก่อนส่ง รอบที่มาทีหลังจองไม่ได้จึงไม่ส่ง
+- **การส่งใหม่:** ใช้กับการ์ดใบลาเท่านั้น เหมือนระบบเดิม คือลองใหม่ทุก 30 นาที ครบ 5 ครั้งเปลี่ยนเป็น
+  "ต้องตรวจสอบ" (`needs_review`) ส่วน "งดแจ้ง" (`suppressed`) คือการยื่นลาตอนปิดการ์ดเข้ากลุ่ม
+- **การเก็บ 90 วัน:** งานประจำวันลบแถวของ `notifications` ที่เก่ากว่า 90 วัน (ข้อ 24)
+- **คำนำหน้าและตำแหน่ง:** รายการคำนำหน้าชื่ออยู่ในโค้ด และรายการตำแหน่งแนะนำดึงจากตำแหน่งที่บุคลากรใช้อยู่
+  ทั้งสองไม่เป็นการตั้งค่า เพราะ admin เป็นผู้กรอกข้อมูลบุคลากรเอง (ข้อ 68)
+- **ไม่มีตารางสำหรับข้อผิดพลาดทั่วไป:** ข้อผิดพลาดของการส่งข้อความอยู่ใน `notifications`
+  ส่วนข้อผิดพลาดอื่นของระบบอยู่ในบันทึกของ Cloudflare ซึ่งเห็นเฉพาะเจ้าของระบบ (ข้อ 69)
+
+ร่างนี้ลองกับ SQLite 3.54 ในเครื่องแล้วร่วมกับสามกลุ่มแรก รวม 22 ตาราง
+ทั้งแถวที่ควรผ่านและแถวที่ควรถูกปฏิเสธ ยังไม่ได้ลองบน D1 จริง
+โดยเฉพาะตัวกันการแก้และลบของ `audit_log` และการตรวจ JSON
+
+### ข้อที่ขึ้นกับเรื่องที่ยังไม่ได้ตรวจ
+
+- ระยะเวลาที่ Cloudflare เก็บบันทึกของ Worker ในแผนฟรี ต้องตรวจก่อนเขียน spec
+  ถ้าสั้นเกินไป ต้องเพิ่มตารางเก็บข้อผิดพลาดของระบบ
+
+### การนำเข้า
+
+| ระบบเดิม            | ระบบใหม่                                                                    |
+| ------------------ | -------------------------------------------------------------------------- |
+| ชีต Holidays 22 วัน  | `holidays` และต้องเพิ่มวันหยุดปี 2027 ก่อนใช้ระบบลา                                |
+| ชีต AuditLog 28 แถว | `audit_log` แบบ `legacy` ผู้ทำและรายการจับคู่เป็นรหัสใหม่เท่าที่จับคู่ได้ เวลาแปลงเป็น UTC |
+| ชีต Logs 836 แถว    | ไม่นำเข้า (ข้อ 55)                                                            |
+| ชีต Settings 24 คีย์  | ยกมา 15 คีย์ ที่เหลือกลายเป็นตารางหรือเลิกใช้ ตามตารางถัดไป                          |
+
+| คีย์เดิม                                                                                                                         | ไปอยู่ที่                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `enabled`, `notify_time`, `notify_lead_hours`, `notify_earliest_time`, `advance_notice_days`, `message_format`                | `settings`                                                        |
+| `leave_system_enabled`, `leave_approval_enabled`, `leave_submit_group_notice_enabled`, `leave_closed_message`                 | `settings`                                                        |
+| `monthly_leave_summary_enabled`, `leave_pending_reminder_hours`, `leave_pending_escalation_hours`, `leave_policy_reviewed_at` | `settings`                                                        |
+| `line_group_id`                                                                                                               | `settings` โดยตั้งค่าใหม่ในแต่ละสภาพแวดล้อม ไม่คัดลอกจากระบบเดิมลง staging |
+| `leave_type_options`, `employment_type_options`                                                                               | ตาราง `leave_types` และ `employment_types`                        |
+| `second_approvers`, `admin_staff`                                                                                             | ตาราง `leave_approvers` และ `role_grants`                         |
+| `prefix_options`, `position_options`                                                                                          | เลิกเป็นการตั้งค่า (ข้อ 68)                                             |
+| `notion_database_id`, `leave_database_id`                                                                                     | เลิกใช้ เพราะไม่มี Notion แล้ว                                         |
+| `logs_retention_days`                                                                                                         | เลิกใช้ เพราะตกลงเก็บ 90 วันตายตัว (ข้อ 24)                             |
+
+สวิตช์ของระบบเดิมถือว่า "เปิด" เว้นแต่ค่าเป็น `FALSE` พฤติกรรมนี้ยกมาด้วย
+
+## สิ่งที่เหลือก่อนเป็น migration จริง
+
+ร่างครบทั้ง 4 กลุ่ม รวม 22 ตาราง สิ่งที่ต้องทำก่อนแปลงเป็นไฟล์ migration:
+
+- ยืนยันบน D1 ด้วยชุดทดสอบของ Worker: `STRICT`, ค่าเริ่มต้นแบบสุ่ม, ช่องที่ฐานข้อมูลคำนวณเอง,
+  ตัวกันการแก้และลบ และการตรวจ JSON
+- เลือกวิธีอัปโหลดไฟล์แนบ ซึ่งอาจเพิ่มสถานะให้ `task_attachments`
+- ตรวจระยะเวลาเก็บบันทึกของ Cloudflare ซึ่งอาจเพิ่มตารางข้อผิดพลาด
