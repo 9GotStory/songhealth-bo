@@ -7,6 +7,7 @@ import { verifyLineToken } from '../../lib/line';
 import { rejectInvalid } from '../../lib/validation';
 import { findActiveStaff, listActiveStaff } from '../staff';
 import { sendBindingRequest, type BindingRequestRefusal } from './binding-requests';
+import { lineBindingRoutes } from './line-binding-routes';
 import { signInWithLineAccount } from './line-sign-in';
 import { limitSignIn } from './rate-limit';
 import { findBindingOfStaff, withdrawBindingRequest } from './repository';
@@ -98,6 +99,7 @@ export const authRoutes = new Hono<AppEnv>()
   .get('/line/binding', async (c) =>
     c.json({ binding: await findBindingOfStaff(c.env.DB, c.get('staff').id) }),
   )
+  .route('/line-bindings', lineBindingRoutes)
   .use('/local/*', localOnly)
   .get('/local/staff', async (c) => c.json({ staff: await listActiveStaff(c.env.DB) }))
   .post('/local/sign-in', zValidator('json', localSignInSchema, rejectInvalid), async (c) => {

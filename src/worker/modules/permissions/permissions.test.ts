@@ -9,6 +9,7 @@ const as = (...roles: Role[]): Actor => ({ id: 1, roles });
 // One group for each row of the permission table (ADR 0010).
 describe.each([
   ['managing a staff', (actor: Actor) => can(actor, 'manage', { type: 'staff' })],
+  ['managing a line_binding', (actor: Actor) => can(actor, 'manage', { type: 'line_binding' })],
   ['managing a role_grant', (actor: Actor) => can(actor, 'manage', { type: 'role_grant' })],
   ['managing a department', (actor: Actor) => can(actor, 'manage', { type: 'department' })],
   [

@@ -13,7 +13,7 @@ import { failureAdvice } from '@/lib/api';
 import { focusInPlace } from '@/lib/focus';
 import { CATEGORY_NOUNS } from './category-nouns';
 import { categoriesQueryOptions, type CategoryType } from './queries';
-import { useJustSaved } from './use-just-saved';
+import { useJustSaved } from '@/lib/use-just-saved';
 
 export function CategoryListPage({ type }: { type: CategoryType }) {
   const noun = CATEGORY_NOUNS[type];

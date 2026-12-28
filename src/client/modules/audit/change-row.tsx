@@ -1,6 +1,6 @@
 import type { Change } from '@shared/schemas/audit';
-import { ChevronRight } from 'lucide-react';
 import type { Ref } from 'react';
+import { Disclosure } from '@/components/disclosure';
 import { PlainRow } from '@/components/row-link';
 import { formatThaiMoment } from '@/lib/thai-date';
 import { describeActor, describeChange, type ChangedValue, type Names } from './describe-change';
@@ -23,16 +23,9 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
       isTall
       details={
         values.length === 0 ? undefined : isNew ? (
-          <details className="group">
-            <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 font-medium text-brand-dark underline-offset-4 hover:underline md:-mt-2.5 [&::-webkit-details-marker]:hidden">
-              <ChevronRight
-                aria-hidden="true"
-                className="-ml-1 size-5 shrink-0 group-open:rotate-90"
-              />
-              ดูค่าที่บันทึก
-            </summary>
+          <Disclosure summary="ดูค่าที่บันทึก" className="md:-mt-2.5">
             <Values values={values} />
-          </details>
+          </Disclosure>
         ) : (
           <Values values={values} />
         )

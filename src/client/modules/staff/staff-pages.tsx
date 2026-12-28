@@ -24,13 +24,18 @@ import { staffName } from './staff-name';
 import { STATUS_LABELS } from './staff-status';
 import { StaffStatusCard } from './staff-status-card';
 
+interface StaffPagesProps {
+  /** What another Module adds to the page of one Staff. */
+  accountCard?: (staff: { id: number; name: string }) => ReactNode;
+}
+
 /** Everything an admin does with Staff, for a route at `/staff/*`. */
-export function StaffPages() {
+export function StaffPages({ accountCard }: StaffPagesProps) {
   return (
     <Routes>
       <Route index element={<StaffListPage />} />
       <Route path="new" element={<NewStaffPage />} />
-      <Route path=":id" element={<EditStaffPage />} />
+      <Route path=":id" element={<EditStaffPage accountCard={accountCard} />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
@@ -45,12 +50,16 @@ function NewStaffPage() {
   );
 }
 
-function EditStaffPage() {
+function EditStaffPage({ accountCard }: StaffPagesProps) {
   const { id = '' } = useParams();
-  return /^[1-9]\d*$/.test(id) ? <EditStaff id={Number(id)} /> : <NotFoundPage />;
+  return /^[1-9]\d*$/.test(id) ? (
+    <EditStaff id={Number(id)} accountCard={accountCard} />
+  ) : (
+    <NotFoundPage />
+  );
 }
 
-function EditStaff({ id }: { id: number }) {
+function EditStaff({ id, accountCard }: StaffPagesProps & { id: number }) {
   const person = useQuery(staffRecordQueryOptions(id));
 
   if (person.error instanceof ApiError && person.error.status === 404) {
@@ -60,7 +69,7 @@ function EditStaff({ id }: { id: number }) {
     <>
       <FormHeader title="แก้ไขบุคลากร" />
       {person.data ? (
-        <EditStaffForm person={person.data} />
+        <EditStaffForm person={person.data} accountCard={accountCard} />
       ) : person.isError ? (
         <FormLoadError error={person.error} onRetry={() => void person.refetch()} />
       ) : (
@@ -70,7 +79,7 @@ function EditStaff({ id }: { id: number }) {
   );
 }
 
-function EditStaffForm({ person }: { person: StaffRecord }) {
+function EditStaffForm({ person, accountCard }: StaffPagesProps & { person: StaffRecord }) {
   const change = useChangeStaff();
   const changeRole = useChangeRole(person.id);
   const isChanging = change.isPending || changeRole.isPending;
@@ -116,6 +125,7 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
             disabled={isChanging}
             error={changeRole.error}
           />
+          {accountCard?.({ id: person.id, name })}
           <StaffStatusCard
             // Someone who left and came back is asked about from the start.
             key={person.status}

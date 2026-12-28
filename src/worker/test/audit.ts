@@ -7,12 +7,13 @@ interface AuditRow {
   action: string;
   before_json: string | null;
   after_json: string | null;
+  note: string;
 }
 
 /** The history of one item as it was written, oldest first. The route leaves out what it does not know. */
 export async function historyOf(entityType: string, entityId: number) {
   const { results } = await env.DB.prepare(
-    `SELECT actor_kind, actor_staff_id, action, before_json, after_json
+    `SELECT actor_kind, actor_staff_id, action, before_json, after_json, note
        FROM audit_log WHERE entity_type = ?1 AND entity_id = ?2 ORDER BY id`,
   )
     .bind(entityType, String(entityId))
@@ -22,6 +23,8 @@ export async function historyOf(entityType: string, entityId: number) {
     action: row.action,
     before: row.before_json && (JSON.parse(row.before_json) as unknown),
     after: row.after_json && (JSON.parse(row.after_json) as unknown),
+    // Left out when nobody wrote one.
+    ...(row.note && { note: row.note }),
   }));
 }
 

@@ -18,7 +18,9 @@ import { LoadError } from '@/components/states';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import { HistoryPage } from '@/modules/audit/history-page';
+import { LineBindingCard } from '@/modules/auth/line-binding-card';
 import { useSession, useSignOut } from '@/modules/auth/queries';
+import { ReviewPages } from '@/modules/auth/review-pages';
 import { SignInPage } from '@/modules/auth/sign-in-page';
 import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
@@ -26,7 +28,6 @@ import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
 import { NotFoundPage } from '@/components/not-found-page';
-import { UnbuiltPage } from '@/routes/unbuilt-page';
 
 // The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
 const DesignSample = import.meta.env.DEV
@@ -104,7 +105,12 @@ const EVERYONE: MenuItem[] = [
 
 // Hiding these is a convenience. The API is what refuses someone who is not an admin.
 const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
-  { to: '/staff', label: 'บุคลากร', icon: Users, page: <StaffPages /> },
+  {
+    to: '/staff',
+    label: 'บุคลากร',
+    icon: Users,
+    page: <StaffPages accountCard={(staff) => <LineBindingCard staff={staff} />} />,
+  },
   {
     to: '/departments',
     label: 'กลุ่มงาน',
@@ -121,7 +127,7 @@ const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
     to: '/binding-requests',
     label: 'คำขอผูก LINE',
     icon: Link2,
-    page: <UnbuiltPage title="คำขอผูก LINE" />,
+    page: <ReviewPages />,
   },
   {
     to: '/history',

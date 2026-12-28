@@ -17,7 +17,7 @@ import { ROLE_LABELS } from './role-labels';
 import { StaffFinder } from './staff-finder';
 import { STATUS_LABELS } from './staff-status';
 import { useAddressFilters } from '@/lib/use-address-filters';
-import { useJustSaved } from './use-just-saved';
+import { useJustSaved } from '@/lib/use-just-saved';
 
 const STATUS_CHOICES = [
   { value: 'active', label: STATUS_LABELS.active },

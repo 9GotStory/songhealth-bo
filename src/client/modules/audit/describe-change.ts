@@ -1,4 +1,5 @@
 import type { Change, ChangedType } from '@shared/schemas/audit';
+import { accountName } from '@/lib/line-account';
 import { formatThaiDate } from '@/lib/thai-date';
 import { CATEGORY_NOUNS, GRANT_NAMES, STATUS_LABELS } from '../staff';
 
@@ -12,6 +13,7 @@ export interface Names {
 /** What the screen calls each kind of item. */
 export const TYPE_LABELS: Record<ChangedType, string> = {
   staff: 'บุคลากร',
+  line_binding: 'การผูก LINE',
   role_grant: 'สิทธิ์เสริม',
   department: CATEGORY_NOUNS.departments,
   employment_type: CATEGORY_NOUNS['employment-types'],
@@ -101,6 +103,8 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
   switch (change.entityType) {
     case 'role_grant':
       return isMissing(names.staff, change.entityId);
+    case 'line_binding':
+      return isMissing(names.staff, change.after?.staffId);
     case 'department':
       return isMissing(names.departments, change.entityId);
     case 'employment_type':
@@ -117,6 +121,12 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
   }
 }
 
+const REVIEWS: Record<Extract<Change, { entityType: 'line_binding' }>['action'], string> = {
+  'line_binding.approve': 'อนุมัติคำขอผูก LINE',
+  'line_binding.reject': 'ปฏิเสธคำขอผูก LINE',
+  'line_binding.revoke': 'ถอนการผูก LINE',
+};
+
 export function describeChange(change: Change, names: Names): ChangeInWords {
   switch (change.entityType) {
     case 'role_grant': {
@@ -129,6 +139,17 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
             ? `ให้${grant} กับ ${person}`
             : `ถอน${grant} ของ ${person}`,
         values: [],
+      };
+    }
+    case 'line_binding': {
+      const { staffId, displayName, enteredCode } = change.after ?? {};
+      return {
+        title: `${REVIEWS[change.action]}${staffId ? ` ของ ${nameOf(names.staff, staffId)}` : ''}`,
+        // A review never changes these. They tell which account it was about.
+        values: [
+          { label: 'ชื่อใน LINE', after: accountName(displayName) },
+          { label: 'รหัสที่ผู้ขอพิมพ์', after: enteredCode },
+        ],
       };
     }
     case 'staff':

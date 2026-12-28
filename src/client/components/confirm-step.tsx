@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { focusOnMount } from '@/lib/focus';
@@ -15,6 +15,8 @@ interface ConfirmStepProps {
   /** While this action or another one that it must wait for is under way. */
   disabled: boolean;
   onConfirm: () => void;
+  /** A field to fill in before confirming. */
+  children?: ReactNode;
 }
 
 /** A button for what withdraws or removes. It asks in its own place (DESIGN.md "ขั้นยืนยัน"). */
@@ -26,6 +28,7 @@ export function ConfirmStep({
   isPending,
   disabled,
   onConfirm,
+  children,
 }: ConfirmStepProps) {
   const [isAsking, setIsAsking] = useState(false);
   const questionId = useId();
@@ -49,6 +52,7 @@ export function ConfirmStep({
       <p id={questionId} className="max-w-[65ch] font-medium wrap-anywhere">
         {question}
       </p>
+      {children && <div className="mt-4">{children}</div>}
       <div className="mt-4 flex flex-col gap-3 sm:flex-row">
         <Button variant="destructive" disabled={disabled} onClick={onConfirm}>
           {isPending ? pendingLabel : action}
