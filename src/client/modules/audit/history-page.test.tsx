@@ -259,6 +259,13 @@ describe('filters', () => {
     await vi.waitFor(() => expect(titles()).toHaveLength(1));
   });
 
+  it('show whom the address names, even someone who is not in the list', async () => {
+    fakeApi({ ...names, 'GET /api/audit?actor=99': answerWith([]) });
+    open('?actor=99');
+
+    expect(await screen.findByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(/เลขที่ 99/);
+  });
+
   it('offer a way back when nothing matches', async () => {
     const user = userEvent.setup();
     fakeApi({
@@ -320,6 +327,35 @@ describe('a long history', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+it.each([
+  ['a person', { ...added, entityId: 45 }, 'เพิ่มบุคลากร นายมาใหม่ ทีหลัง'],
+  [
+    'a department that someone moved to',
+    { ...moved, after: { ...moved.after, departmentId: 45 } },
+    'ใหม่ กลุ่มงานตั้งใหม่',
+  ],
+] as [string, Change, string][])(
+  'learns the name of %s added after the names were loaded',
+  async (_what, change, words) => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([granted]),
+      'GET /api/audit?type=staff': answerWith([change]),
+    });
+    open();
+    await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
+
+    api['GET /api/staff'] = () =>
+      Response.json({ staff: [admin, officer, personOf(45, 'นายมาใหม่ ทีหลัง')] });
+    api['GET /api/staff/departments'] = () =>
+      Response.json({ categories: [health, disease, { ...health, id: 45, name: 'กลุ่มงานตั้งใหม่' }] });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'ประเภทรายการ' }), 'บุคลากร');
+
+    await vi.waitFor(() => expect(screen.getByRole('list')).toHaveTextContent(words));
+  },
+);
 
 describe('without a list to show', () => {
   it('says so when nothing has changed yet, with nothing to filter', async () => {

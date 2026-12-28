@@ -1,6 +1,6 @@
 import { changedTypeSchema, changeQuerySchema, type Change } from '@shared/schemas/audit';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ClipboardDrawing } from '@/components/illustrations';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
@@ -13,7 +13,7 @@ import { focusOnMount } from '@/lib/focus';
 import { useAddressFilters } from '@/lib/use-address-filters';
 import { categoriesQueryOptions, staffListQueryOptions } from '../staff';
 import { ChangeRow } from './change-row';
-import { TYPE_LABELS, type Names } from './describe-change';
+import { lacksName, nameOf, TYPE_LABELS, type Names } from './describe-change';
 import { changesQueryOptions, type ChangeFilters } from './queries';
 
 export function HistoryPage() {
@@ -35,6 +35,19 @@ export function HistoryPage() {
       departments: byId(departments.data),
       employmentTypes: byId(employmentTypes.data),
     };
+  // Another admin may have added what a change tells of after the names were loaded.
+  const isNameMissing = names !== undefined && changes?.some((change) => lacksName(change, names));
+  const refreshNames = useEffectEvent(() => {
+    for (const query of [staff, departments, employmentTypes]) {
+      void query.refetch();
+    }
+  });
+  useEffect(() => {
+    if (isNameMissing) {
+      refreshNames();
+    }
+  }, [isNameMissing, history.dataUpdatedAt]);
+
   const failed = [history, staff, departments, employmentTypes].filter(
     (query) => query.isError && !query.data,
   );
@@ -68,6 +81,9 @@ export function HistoryPage() {
                 {name}
               </option>
             ))}
+            {filters.actor !== undefined && !names.staff.has(filters.actor) && (
+              <option value={filters.actor}>{nameOf(names.staff, filters.actor)}</option>
+            )}
           </NativeSelect>
         </div>
       )}
@@ -142,10 +158,10 @@ interface ChangeListProps {
 }
 
 function ChangeList({ changes, names, nextBefore, onMore, isLoadingMore, error }: ChangeListProps) {
-  const [wentOnBelow, setWentOnBelow] = useState<number | null>(null);
+  const [newRowsBelow, setNewRowsBelow] = useState<number | null>(null);
   // The button moves away or goes, so focus moves to where the list goes on.
   const firstNew =
-    wentOnBelow === null ? undefined : changes.find(({ id }) => id < wentOnBelow)?.id;
+    newRowsBelow === null ? undefined : changes.find(({ id }) => id < newRowsBelow)?.id;
 
   return (
     <>
@@ -176,7 +192,7 @@ function ChangeList({ changes, names, nextBefore, onMore, isLoadingMore, error }
               variant="outline"
               disabled={isLoadingMore}
               onClick={() => {
-                setWentOnBelow(nextBefore);
+                setNewRowsBelow(nextBefore);
                 onMore();
               }}
             >

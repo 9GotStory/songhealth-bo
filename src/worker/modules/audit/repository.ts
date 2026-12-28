@@ -1,23 +1,25 @@
 import {
   changeSchema,
   type Change,
-  type ChangedType,
   type ChangeList,
   type ChangeQuery,
 } from '@shared/schemas/audit';
 
-/** One change that a Staff is making. */
-interface NewChange {
-  actorStaffId: number;
-  /** The kind of item and what happened to it, as in `department.update`. */
-  action: Change['action'];
-  entityType: ChangedType;
-  /** Leave it out for an item that the write just before this one adds. */
-  entityId?: number;
-  /** The item's values. Never a token, a session hash or any other secret. Reading gives only those that `changeSchema` names. */
-  before?: Record<string, unknown>;
-  after?: Record<string, unknown>;
-}
+/** One change that a Staff is making. Each action takes the values that reading it back expects. */
+type NewChange = NewChangeOf<Change>;
+
+type NewChangeOf<Kind extends Change> = Kind extends Change
+  ? {
+      actorStaffId: number;
+      /** The kind of item and what happened to it, as in `department.update`. */
+      action: Kind['action'];
+      /** Leave it out for an item that the write just before this one adds. */
+      entityId?: number;
+      /** The item's values. Never a token, a session hash or any other secret. */
+      before?: NonNullable<Kind['before']>;
+      after?: NonNullable<Kind['after']>;
+    }
+  : never;
 
 /**
  * The write that records a change. Put it directly after the change itself in the same `db.batch`, so
@@ -35,7 +37,8 @@ export function recordChange(db: D1Database, change: NewChange): D1PreparedState
     .bind(
       change.actorStaffId,
       change.action,
-      change.entityType,
+      // The first half of the action.
+      change.action.split('.')[0],
       // As text: D1 sends a JavaScript number as a decimal, which would be stored as `5.0`.
       change.entityId?.toString() ?? null,
       change.before ? JSON.stringify(change.before) : null,
@@ -74,7 +77,8 @@ const toChange = (row: ChangeRow): Change =>
 
 const PAGE_SIZE = 50;
 
-// One statement for each set of filters, so that each reads straight from an index.
+// One statement for each set of filters, so that each finds its place in an index. With both filters
+// that is the person's, and the kind of item is checked row by row.
 function selectChanges(
   db: D1Database,
   { type, actor, before = Number.MAX_SAFE_INTEGER }: ChangeQuery,

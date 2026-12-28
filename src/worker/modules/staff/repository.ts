@@ -219,7 +219,6 @@ export async function addStaff(
     recordChange(db, {
       actorStaffId,
       action: 'staff.create',
-      entityType: 'staff',
       after: { ...staff, status: 'active' },
     }),
     db
@@ -233,6 +232,12 @@ export async function addStaff(
   ]);
   return added?.results[0]?.id ?? null;
 }
+
+/**
+ * The history names the person already, a Role Grant has a history of its own, and JSON leaves out what
+ * is undefined.
+ */
+const valuesForHistory = (staff: StaffRecord) => ({ ...staff, id: undefined, roles: undefined });
 
 /**
  * Returns whether it was saved. It is not when the code is taken, a new category is not open, the
@@ -287,12 +292,9 @@ export async function saveStaff(
     recordChange(db, {
       actorStaffId,
       action: 'staff.update',
-      entityType: 'staff',
       entityId: id,
-      // The history names the person already, a Role Grant has a history of its own, and JSON leaves
-      // out what is undefined.
-      before: { ...before, id: undefined, roles: undefined },
-      after: { ...after, id: undefined, roles: undefined },
+      before: valuesForHistory(before),
+      after: valuesForHistory(after),
     }),
     // Left out when there are none, because it would then change nothing and stop the next write.
     ...(after.assignedPositions.length > 0
@@ -334,7 +336,6 @@ export async function grantRole(
     recordChange(db, {
       actorStaffId,
       action: 'role_grant.create',
-      entityType: 'role_grant',
       entityId: staffId,
       after: { role },
     }),
@@ -364,7 +365,6 @@ export async function revokeRole(
     recordChange(db, {
       actorStaffId,
       action: 'role_grant.delete',
-      entityType: 'role_grant',
       entityId: staffId,
       before: { role },
     }),
@@ -455,7 +455,6 @@ export async function addCategory(
     recordChange(db, {
       actorStaffId,
       action: `${type}.create`,
-      entityType: type,
       after: { name, isActive: true },
     }),
   ]);
@@ -529,7 +528,6 @@ export async function saveCategory(
     recordChange(db, {
       actorStaffId,
       action: `${type}.update`,
-      entityType: type,
       entityId: id,
       before: values(before),
       after: values(after),

@@ -39,7 +39,7 @@ type Fields<Values> = {
   [Key in keyof Values]-?: { label: string; say: (value: NonNullable<Values>[Key]) => string };
 };
 
-const nameOf = (names: Map<number, string>, id: number) =>
+export const nameOf = (names: Map<number, string>, id: number) =>
   names.get(id) ?? `รายการที่ไม่พบชื่อ (เลขที่ ${id})`;
 
 const asItIs = (value: string | number | undefined) => String(value);
@@ -88,6 +88,33 @@ function changedValues<Values extends object>(
       return { label, before: inWords(before), after: inWords(after) };
     })
     .filter((value) => value.before !== value.after);
+}
+
+/** Whether the change tells of someone or something that the names do not hold. */
+export function lacksName({ actor, ...change }: Change, names: Names): boolean {
+  const isMissing = (list: Map<number, string>, id: number | null | undefined) =>
+    id !== null && id !== undefined && !list.has(id);
+
+  if (isMissing(names.staff, actor.staffId)) {
+    return true;
+  }
+  switch (change.entityType) {
+    case 'role_grant':
+      return isMissing(names.staff, change.entityId);
+    case 'department':
+      return isMissing(names.departments, change.entityId);
+    case 'employment_type':
+      return isMissing(names.employmentTypes, change.entityId);
+    case 'staff':
+      return (
+        isMissing(names.staff, change.entityId) ||
+        [change.before, change.after].some(
+          (values) =>
+            isMissing(names.departments, values?.departmentId) ||
+            isMissing(names.employmentTypes, values?.employmentTypeId),
+        )
+      );
+  }
 }
 
 export function describeChange(change: Change, names: Names): ChangeInWords {
