@@ -1,4 +1,4 @@
-import type { LineBindingSummary } from '@shared/schemas/auth';
+import { BINDING_REQUESTS_PER_HOUR, type LineBindingSummary } from '@shared/schemas/auth';
 import type { LineAccount } from '../../lib/line';
 
 export interface NewSession {
@@ -76,7 +76,7 @@ export async function findLineBinding(
     .first<LineBinding>();
 }
 
-interface NewBindingRequest {
+interface BindingRequestRow {
   staffId: number | null;
   /** As it was typed. */
   staffCode: string;
@@ -85,8 +85,6 @@ interface NewBindingRequest {
   requestedAt: Date;
 }
 
-/** How many requests one LINE account may send, whatever became of them. */
-const REQUEST_LIMIT = 5;
 const LIMIT_PERIOD_MS = 60 * 60 * 1000;
 
 const limitPeriodStart = (now: Date) => new Date(now.getTime() - LIMIT_PERIOD_MS).toISOString();
@@ -97,7 +95,7 @@ const limitPeriodStart = (now: Date) => new Date(now.getTime() - LIMIT_PERIOD_MS
  */
 export async function addBindingRequest(
   db: D1Database,
-  { staffId, staffCode, account, requestId, requestedAt }: NewBindingRequest,
+  { staffId, staffCode, account, requestId, requestedAt }: BindingRequestRow,
 ): Promise<boolean> {
   const { meta } = await db
     .prepare(
@@ -116,7 +114,7 @@ export async function addBindingRequest(
       requestId,
       requestedAt.toISOString(),
       limitPeriodStart(requestedAt),
-      REQUEST_LIMIT,
+      BINDING_REQUESTS_PER_HOUR,
     )
     .run();
   return meta.changes > 0;
@@ -144,7 +142,7 @@ export async function findRequestObstacles(
               EXISTS (SELECT 1 FROM line_bindings WHERE line_user_id = ?1 AND status = 'pending') AS isWaiting,
               (SELECT count(*) FROM line_bindings WHERE line_user_id = ?1 AND requested_at > ?3) >= ?4 AS isOverLimit`,
     )
-    .bind(lineUserId, requestId, limitPeriodStart(now), REQUEST_LIMIT)
+    .bind(lineUserId, requestId, limitPeriodStart(now), BINDING_REQUESTS_PER_HOUR)
     .first<Record<keyof RequestObstacles, number>>();
   return {
     isRepeat: row?.isRepeat === 1,

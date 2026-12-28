@@ -198,6 +198,17 @@ describe('someone whose request waits', () => {
     expect(await screen.findByText('คำขอผูก LINE รออนุมัติ')).toBeInTheDocument();
   });
 
+  it('cannot sign in while the withdrawal is under way, which would show the old status', async () => {
+    const user = userEvent.setup();
+    const { api } = openAs({ outcome: 'pending' });
+    api[WITHDRAW] = () => new Promise(() => {});
+    await user.click(await screen.findByRole('button', { name: 'ยกเลิกคำขอ' }));
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกคำขอ' }));
+
+    expect(await screen.findByRole('button', { name: 'กำลังยกเลิก…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'เข้าใช้ด้วย LINE' })).toBeDisabled();
+  });
+
   it('is told why the request could not be withdrawn', async () => {
     const user = userEvent.setup();
     const { api } = openAs({ outcome: 'pending' });

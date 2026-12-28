@@ -14,6 +14,9 @@ export const lineConfigResponseSchema = z.object({ liffId: z.string().min(1) });
 /** All that the browser sends. LINE, not the browser, then says whose account it is. */
 export const lineSignInSchema = z.object({ idToken: z.string().min(1).max(4096) });
 
+/** How many Binding Requests one LINE account may send, whatever becomes of them. */
+export const BINDING_REQUESTS_PER_HOUR = 5;
+
 export const newBindingRequestSchema = lineSignInSchema.extend({
   staffCode: z.string().trim().min(1).max(STAFF_CODE_MAX_LENGTH),
   /** Made by the browser, so a request that it sends twice is kept once. */

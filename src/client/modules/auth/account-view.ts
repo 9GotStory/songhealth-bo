@@ -1,7 +1,7 @@
 import type { LineSignInResponse } from '@shared/schemas/auth';
 
-/** What the page knows about a LINE account that has no session. */
-export interface LineAccount {
+/** What the page shows about a LINE account that has no session. */
+export interface AccountView {
   /** Proves to the Worker whose account it is. LINE's own copy is gone, so the page holds it. */
   idToken: string;
   notice: { tone: 'attention' | 'success' | 'error'; title: string; advice: string };
@@ -9,7 +9,7 @@ export interface LineAccount {
   next: 'ask' | 'withdraw' | 'nothing';
 }
 
-export type AccountStatus = Omit<LineAccount, 'idToken'>;
+export type AccountStatus = Omit<AccountView, 'idToken'>;
 
 const WAITING = 'คำขอผูก LINE รออนุมัติ';
 

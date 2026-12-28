@@ -12,12 +12,12 @@ import {
   STATUS_BY_REFUSAL,
   WITHDRAWN,
   type AccountStatus,
-  type LineAccount,
-} from './line-account';
-import { useSendBindingRequest, useWithdrawBindingRequest } from './queries';
+  type AccountView,
+} from './account-view';
+import { useSendBindingRequest, type useWithdrawBindingRequest } from './queries';
 
 interface BindingRequestProps {
-  account: LineAccount;
+  account: AccountView;
   onChange: (status: AccountStatus) => void;
   /** LINE no longer accepts the token, so the person must sign in to LINE again. */
   onExpired: (error: Error) => void;
@@ -96,10 +96,13 @@ export function BindingRequestForm({ account, onChange, onExpired }: BindingRequ
   );
 }
 
-/** Lets the person take back the request that waits, to send another. */
-export function WithdrawRequest({ account, onChange, onExpired }: BindingRequestProps) {
-  const withdraw = useWithdrawBindingRequest();
+interface WithdrawRequestProps extends BindingRequestProps {
+  /** Held by the page, whose sign-in button waits for it. */
+  withdraw: ReturnType<typeof useWithdrawBindingRequest>;
+}
 
+/** Lets the person take back the request that waits, to send another. */
+export function WithdrawRequest({ account, onChange, onExpired, withdraw }: WithdrawRequestProps) {
   return (
     <div className="mt-3 grid">
       {withdraw.isError && (

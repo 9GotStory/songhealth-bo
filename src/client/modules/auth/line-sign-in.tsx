@@ -11,29 +11,31 @@ import {
 } from '@/lib/line';
 import { cn } from '@/lib/utils';
 import { BindingRequestForm, WithdrawRequest } from './binding-request';
-import { describeAnswer, type AccountStatus, type LineAccount } from './line-account';
-import { useLineSignIn } from './queries';
+import { describeAnswer, type AccountStatus, type AccountView } from './account-view';
+import { useLineSignIn, useWithdrawBindingRequest } from './queries';
 import { SessionEndedNotice } from './session-ended-notice';
 import { hasSignedOut } from './session-memory';
 
 /** Signs in by itself in the LINE app and on the way back from LINE, and with the button elsewhere. */
 export function LineSignIn() {
   const signIn = useLineSignIn();
+  const withdraw = useWithdrawBindingRequest();
   const [startsByItself] = useState(
     () => hasReturnedFromLine() || (isInLineApp() && !hasSignedOut()),
   );
   const hasStarted = useRef(false);
   /** Set once LINE has said whose account it is and the Worker gave it no session. */
-  const [account, setAccount] = useState<(LineAccount & { key: string }) | null>(null);
+  const [account, setAccount] = useState<(AccountView & { key: string }) | null>(null);
   const [expiry, setExpiry] = useState<Error | null>(null);
   const error = signIn.error ?? expiry;
 
   // A new key each time, so that what follows an answer starts afresh and takes the focus.
-  const show = (known: LineAccount) => setAccount({ ...known, key: crypto.randomUUID() });
+  const show = (known: AccountView) => setAccount({ ...known, key: crypto.randomUUID() });
 
   const enter = (renew: boolean) => {
     setAccount(null);
     setExpiry(null);
+    withdraw.reset();
     signIn.mutate(
       { renew },
       {
@@ -81,12 +83,15 @@ export function LineSignIn() {
           )}
           <Button
             className={cn('w-full', !account && 'mt-6')}
-            disabled={signIn.isPending}
+            // Signing in during a withdrawal would show the request as it was before.
+            disabled={signIn.isPending || withdraw.isPending}
             onClick={() => enter(hasErrorCode(error, 'LINE_TOKEN_REJECTED'))}
           >
             {signIn.isPending ? 'กำลังเข้าใช้…' : 'เข้าใช้ด้วย LINE'}
           </Button>
-          {requestProps && account?.next === 'withdraw' && <WithdrawRequest {...requestProps} />}
+          {requestProps && account?.next === 'withdraw' && (
+            <WithdrawRequest {...requestProps} withdraw={withdraw} />
+          )}
           {!account && (
             <p className="mt-4 text-15 text-pretty text-text-secondary">
               เข้าใช้ครั้งแรก เตรียมรหัสบุคลากรไว้ขอผูก LINE แล้วรอ admin อนุมัติ
