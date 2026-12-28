@@ -5,6 +5,8 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type MutationCacheNotifyEvent,
+  type QueryCacheNotifyEvent,
   type QueryClient,
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -18,26 +20,38 @@ const isSignInRequired = (error: unknown) =>
 /** Who is signed in, or `null` for nobody. */
 export const sessionQueryOptions = queryOptions({
   queryKey: ['session'] as const,
-  queryFn: async (): Promise<StaffIdentity | null> => {
-    const response = await apiClient.api.auth.session.$get();
-    if (!response.ok) {
-      const error = await apiErrorFrom(response);
-      if (isSignInRequired(error)) {
-        return null;
-      }
-      throw error;
+  queryFn: async ({ client }): Promise<StaffIdentity | null> => {
+    const staff = await loadSession();
+    // Another tab may have signed someone else in since this one last asked.
+    if (staff?.id !== client.getQueryData<StaffIdentity | null>(['session'])?.id) {
+      dropPersonalData(client);
     }
-    return parseApiResponse(sessionResponseSchema, await response.json()).staff;
+    return staff;
   },
 });
 
-/** Puts another person, or nobody, in charge of the screen. Nothing loaded for the last one stays. */
+async function loadSession(): Promise<StaffIdentity | null> {
+  const response = await apiClient.api.auth.session.$get();
+  if (!response.ok) {
+    const error = await apiErrorFrom(response);
+    if (isSignInRequired(error)) {
+      return null;
+    }
+    throw error;
+  }
+  return parseApiResponse(sessionResponseSchema, await response.json()).staff;
+}
+
+/** Forgets everything loaded for the person who was signed in. */
+function dropPersonalData(queryClient: QueryClient) {
+  queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'session' });
+}
+
+/** Puts another person, or nobody, in charge of the screen. */
 async function changePerson(queryClient: QueryClient, staff: StaffIdentity | null) {
   await queryClient.cancelQueries();
   queryClient.setQueryData(sessionQueryOptions.queryKey, staff);
-  queryClient.removeQueries({
-    predicate: ({ queryKey }) => queryKey[0] !== sessionQueryOptions.queryKey[0],
-  });
+  dropPersonalData(queryClient);
 }
 
 /**
@@ -56,21 +70,17 @@ export function useSession() {
   }, [isSignedIn]);
 
   useEffect(() => {
-    const endOn = (error: unknown) => {
-      if (isSignInRequired(error)) {
+    const watch = (event: QueryCacheNotifyEvent | MutationCacheNotifyEvent) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'error' &&
+        isSignInRequired(event.action.error)
+      ) {
         queryClient.setQueryData(sessionQueryOptions.queryKey, null);
       }
     };
-    const stopQueries = queryClient.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'error') {
-        endOn(event.action.error);
-      }
-    });
-    const stopMutations = queryClient.getMutationCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'error') {
-        endOn(event.action.error);
-      }
-    });
+    const stopQueries = queryClient.getQueryCache().subscribe(watch);
+    const stopMutations = queryClient.getMutationCache().subscribe(watch);
     return () => {
       stopQueries();
       stopMutations();
@@ -95,8 +105,14 @@ export function useSignOut() {
         }
       }
     },
-    onSuccess: async () => {
+    // Forgotten before the answer, because another request may learn first that the session is over.
+    onMutate: () => {
       forgetSignIn();
+    },
+    onError: () => {
+      rememberSignIn();
+    },
+    onSuccess: async () => {
       await changePerson(queryClient, null);
       // The next person starts at the first page, not at the last one's.
       await navigate('/', { replace: true });

@@ -1,7 +1,7 @@
 import type { StaffOption } from '@shared/schemas/staff';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FormField } from '@/components/form-field';
 import { Notice } from '@/components/notice';
 import { SignInFrame } from '@/components/sign-in-frame';
@@ -56,7 +56,15 @@ function LocalSignIn() {
         <Notice tone="error" title="โหลดรายชื่อบุคลากรสมมติไม่สำเร็จ">
           {failureAdvice(people.error)}
         </Notice>
-        <Button variant="outline" className="w-full" onClick={() => void people.refetch()}>
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={(event) => {
+            // What loads next replaces this button, so focus moves to the page before it goes.
+            event.currentTarget.closest('main')?.focus({ preventScroll: true });
+            void people.refetch();
+          }}
+        >
           <RefreshCw aria-hidden="true" />
           โหลดรายชื่ออีกครั้ง
         </Button>
@@ -73,26 +81,31 @@ function LocalSignIn() {
 function LocalSignInForm({ people }: { people: StaffOption[] }) {
   const signIn = useLocalSignIn();
   const [staffId, setStaffId] = useState(people[0]?.id ?? 0);
+  const choice = useRef<HTMLSelectElement>(null);
+  const hasLeft = signIn.error instanceof ApiError && signIn.error.code === 'STAFF_NOT_FOUND';
 
   return (
     <form
       className="mt-4"
       onSubmit={(event) => {
         event.preventDefault();
-        signIn.mutate(staffId);
+        signIn.mutate(staffId, { onError: () => choice.current?.focus() });
       }}
     >
       {signIn.isError && (
         <Notice tone="error" title="ยังเข้าใช้ไม่ได้">
-          {signIn.error instanceof ApiError && signIn.error.code === 'STAFF_NOT_FOUND'
-            ? 'บุคลากรคนนี้ไม่ปฏิบัติงานแล้ว เลือกคนอื่น'
-            : failureAdvice(signIn.error)}
+          {hasLeft ? 'แก้ช่องที่มีข้อความสีแดง แล้วเข้าใช้อีกครั้ง' : failureAdvice(signIn.error)}
         </Notice>
       )}
-      <FormField label="บุคลากรสมมติ" hint="มีเฉพาะในเครื่องนักพัฒนา">
+      <FormField
+        label="บุคลากรสมมติ"
+        hint="มีเฉพาะในเครื่องนักพัฒนา"
+        error={hasLeft ? 'บุคลากรคนนี้ไม่ปฏิบัติงานแล้ว เลือกคนอื่น' : undefined}
+      >
         {(control) => (
           <NativeSelect
             {...control}
+            ref={choice}
             value={staffId}
             onChange={(event) => setStaffId(Number(event.target.value))}
           >

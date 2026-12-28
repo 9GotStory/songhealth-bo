@@ -36,6 +36,7 @@ describe('SignInPage', () => {
 
     api['GET /api/auth/local/staff'] = localStaff;
     await user.click(screen.getByRole('button', { name: 'โหลดรายชื่ออีกครั้ง' }));
+    expect(screen.getByRole('main')).toHaveFocus();
     expect(await screen.findByRole('combobox', { name: 'บุคลากรสมมติ' })).toBeInTheDocument();
   });
 
@@ -47,19 +48,35 @@ describe('SignInPage', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['the person has left', errorAnswer(404, 'STAFF_NOT_FOUND'), 'เลือกคนอื่น'],
-    ['the server fails', errorAnswer(500, 'INTERNAL_SERVER_ERROR'), 'ถ้ายังไม่ได้ ให้แจ้ง admin'],
-  ])('says why sign-in failed when %s', async (_, failure, advice) => {
+  it('says beside the choice that the person has left', async () => {
     const user = userEvent.setup();
-    fakeApi({ 'GET /api/auth/local/staff': localStaff, 'POST /api/auth/local/sign-in': failure });
+    fakeApi({
+      'GET /api/auth/local/staff': localStaff,
+      'POST /api/auth/local/sign-in': errorAnswer(404, 'STAFF_NOT_FOUND'),
+    });
+    renderWithProviders(<SignInPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'เข้าใช้ระบบ' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ยังเข้าใช้ไม่ได้');
+    const choice = screen.getByRole('combobox', { name: 'บุคลากรสมมติ' });
+    expect(choice).toHaveAccessibleDescription(/บุคลากรคนนี้ไม่ปฏิบัติงานแล้ว เลือกคนอื่น/);
+    expect(choice).toHaveFocus();
+  });
+
+  it('says why sign-in failed', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      'GET /api/auth/local/staff': localStaff,
+      'POST /api/auth/local/sign-in': errorAnswer(500, 'INTERNAL_SERVER_ERROR'),
+    });
     renderWithProviders(<SignInPage />);
 
     await user.click(await screen.findByRole('button', { name: 'เข้าใช้ระบบ' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('ยังเข้าใช้ไม่ได้');
-    expect(alert).toHaveTextContent(advice);
+    expect(alert).toHaveTextContent('ถ้ายังไม่ได้ ให้แจ้ง admin');
     expect(screen.getByRole('button', { name: 'เข้าใช้ระบบ' })).toBeEnabled();
   });
 

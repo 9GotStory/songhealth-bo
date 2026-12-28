@@ -1,6 +1,6 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
 import { Building2, CircleUserRound, History, IdCard, Link2, Users } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell, type MenuItem, type MenuSection } from '@/components/app-shell';
 import { SYSTEM_NAME } from '@/components/brand';
@@ -44,19 +44,19 @@ export function App() {
 function Office() {
   const session = useSession();
   const isSignedIn = session.data === undefined ? undefined : session.data !== null;
-  const wasSignedIn = useRef(isSignedIn);
+  const shownSignedIn = useRef(isSignedIn);
 
   // Signing in or out replaces the whole screen without a reload, so this does what a reload would.
   useEffect(() => {
-    if (wasSignedIn.current !== undefined && wasSignedIn.current !== isSignedIn) {
+    if (shownSignedIn.current !== undefined && shownSignedIn.current !== isSignedIn) {
       document.documentElement.scrollTop = 0;
       document.querySelector('main')?.focus({ preventScroll: true });
     }
-    wasSignedIn.current = isSignedIn;
+    shownSignedIn.current = isSignedIn;
   }, [isSignedIn]);
 
   if (session.data) {
-    return <SignedInOffice staff={session.data} />;
+    return <SignedInOffice key={session.data.id} staff={session.data} />;
   }
   if (session.data === null) {
     return <SignInPage />;
@@ -101,8 +101,13 @@ const focusOnMount = (element: HTMLElement | null) => element?.focus();
 function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   const { pathname } = useLocation();
   const signOut = useSignOut();
-  const { reset: dropSignOutFailure } = signOut;
-  useEffect(() => dropSignOutFailure(), [pathname, dropSignOutFailure]);
+  // A failure belongs to the page it was shown on. A request still under way keeps its answer.
+  const dropSignOutFailure = useEffectEvent(() => {
+    if (signOut.isError) {
+      signOut.reset();
+    }
+  });
+  useEffect(() => dropSignOutFailure(), [pathname]);
 
   const isAdmin = staff.roles.includes('admin');
   const menu: MenuSection[] = [{ items: EVERYONE }];
@@ -112,7 +117,12 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
 
   return (
     <AppShell
-      person={{ ...staff, department: staff.department ?? undefined }}
+      person={{
+        name: staff.name,
+        // There is room for one position, so the main assigned one stands for the rest.
+        position: staff.assignedPositions[0] ?? staff.position,
+        department: staff.department ?? undefined,
+      }}
       menu={menu}
       onSignOut={() => signOut.mutate()}
       isSigningOut={signOut.isPending}

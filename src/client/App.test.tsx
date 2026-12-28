@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { App } from './App';
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  focusManager.setFocused(undefined);
 });
 
 describe('signing in on a developer machine', () => {
@@ -37,6 +39,15 @@ describe('signing in on a developer machine', () => {
     expect(within(header).getByText('กลุ่มงานส่งเสริมสุขภาพ')).toBeInTheDocument();
     expect(within(header).getByText('นักวิชาการสาธารณสุขชำนาญการ')).toBeInTheDocument();
   });
+});
+
+it('names someone by their main Assigned Position when they have one', async () => {
+  fakeApi(signedInAs({ ...ordinaryStaff, assignedPositions: ['สาธารณสุขอำเภอ', 'เลขานุการ'] }));
+  renderWithProviders(<App />);
+
+  const header = await screen.findByRole('banner');
+  expect(within(header).getByText('สาธารณสุขอำเภอ')).toBeInTheDocument();
+  expect(within(header).queryByText('นักวิชาการสาธารณสุขชำนาญการ')).not.toBeInTheDocument();
 });
 
 describe('menu', () => {
@@ -174,6 +185,36 @@ describe('signing out', () => {
     expect(menuButton).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('says that it did not work on whatever page is open by then', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    let loseConnection = () => {};
+    api['POST /api/auth/sign-out'] = () =>
+      new Promise((_, reject) => {
+        loseConnection = () => reject(new TypeError('Failed to fetch'));
+      });
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    loseConnection();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ยังออกจากระบบไม่ได้');
+  });
+
+  it('gives no other reason when a page learns of the end first', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    api['POST /api/auth/sign-out'] = () => new Promise(() => {});
+    api['GET /api/staff/me'] = signInRequired;
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    await user.click(screen.getAllByRole('link', { name: 'ข้อมูลของฉัน' })[0]!);
+
+    expect(await signInPage()).toBeInTheDocument();
+    expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
+  });
+
   it('works when the session had already ended', async () => {
     const user = userEvent.setup();
     const { api } = await openAs();
@@ -184,6 +225,20 @@ describe('signing out', () => {
     expect(await signInPage()).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+});
+
+it('drops what it loaded for one person when another signs in from a second tab', async () => {
+  const { api } = await openAs();
+  const next = { ...ordinaryStaff, id: 3, name: 'นายทดลอง ใจเย็น' };
+  api['GET /api/auth/session'] = () => Response.json({ staff: next });
+  api['GET /api/staff/me'] = () => new Promise(() => {});
+
+  // Coming back to this tab loads the session again.
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+
+  expect(await screen.findByText('นายทดลอง ใจเย็น')).toBeInTheDocument();
+  expect(screen.queryByText('EX002')).not.toBeInTheDocument();
 });
 
 describe('a session that has ended', () => {
