@@ -2,7 +2,14 @@ import { focusManager } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeApi, noConnection, ordinaryStaff, signedInAs, signInRequired } from '@/test/api';
+import {
+  errorAnswer,
+  fakeApi,
+  noConnection,
+  ordinaryStaff,
+  signedInAs,
+  signInRequired,
+} from '@/test/api';
 import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
@@ -90,6 +97,46 @@ describe('menu', () => {
       expect(await screen.findByText('EX002')).toBeInTheDocument();
     },
   );
+});
+
+describe('an admin who has just lost the Role Grant', () => {
+  const admin = { ...ordinaryStaff, roles: ['admin' as const] };
+
+  it('loses the menu and the page with the first request that is refused, and stays signed in', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs(admin);
+    Object.assign(api, signedInAs(ordinaryStaff), {
+      'GET /api/staff': errorAnswer(403, 'FORBIDDEN'),
+      'GET /api/staff/departments': errorAnswer(403, 'FORBIDDEN'),
+    });
+
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'หน้านี้สำหรับ admin' }),
+    ).toBeInTheDocument();
+    const menu = screen.getByRole('navigation', { name: 'เมนูหลัก' });
+    expect(within(menu).queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('loses the menu with the next page, even one that is open to everyone', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs(admin);
+    Object.assign(api, signedInAs(ordinaryStaff), {
+      'GET /api/staff/directory': () => Response.json({ staff: [] }),
+    });
+
+    await user.click(screen.getAllByRole('link', { name: 'ทำเนียบบุคลากร' })[0]!);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ทำเนียบบุคลากร' }),
+    ).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument(),
+    );
+  });
 });
 
 it('opens the Staff Directory from the menu and the bottom bar to someone with no Role Grant', async () => {

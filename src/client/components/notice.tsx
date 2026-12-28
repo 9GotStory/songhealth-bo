@@ -1,41 +1,59 @@
-import { CircleAlert, CircleCheckBig } from 'lucide-react';
+import { CircleAlert, CircleCheckBig, TriangleAlert } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { cn } from '@/lib/utils';
 
+type Tone = 'error' | 'success' | 'attention';
+
 interface NoticeProps {
-  /** `error` interrupts a screen reader; `success` waits for its turn. */
-  tone: 'error' | 'success';
+  /**
+   * `error` interrupts a screen reader and `success` waits for its turn. `attention` is something to
+   * act on that was there before the page opened, so it is read in its place.
+   */
+  tone: Tone;
   title: string;
   children?: ReactNode;
   /** To move focus here, when the notice stands away from the button that caused it. */
   ref?: Ref<HTMLDivElement>;
 }
 
-/** What just happened to the whole form or page. A field's own problem stands under the field. */
+const TONES = {
+  error: {
+    icon: CircleAlert,
+    role: 'alert',
+    box: 'border-status-error bg-status-error-soft',
+    iconColor: 'text-status-error',
+    titleColor: 'text-status-error',
+  },
+  success: {
+    icon: CircleCheckBig,
+    role: 'status',
+    box: 'border-brand-primary bg-surface-soft',
+    iconColor: 'text-brand-primary',
+    titleColor: 'text-brand-dark',
+  },
+  attention: {
+    icon: TriangleAlert,
+    role: 'note',
+    box: 'border-accent-warm bg-surface-base',
+    iconColor: 'text-brand-dark',
+    titleColor: 'text-brand-dark',
+  },
+} as const satisfies Record<Tone, unknown>;
+
+/** What just happened to the whole form or page, or what needs attention there. A field's own problem stands under the field. */
 export function Notice({ tone, title, children, ref }: NoticeProps) {
-  const isError = tone === 'error';
-  const Icon = isError ? CircleAlert : CircleCheckBig;
+  const { icon: Icon, role, box, iconColor, titleColor } = TONES[tone];
 
   return (
     <div
       ref={ref}
       tabIndex={-1}
-      role={isError ? 'alert' : 'status'}
-      className={cn(
-        'mb-6 flex items-start gap-3 rounded-18 border-[1.5px] p-4',
-        isError
-          ? 'border-status-error bg-status-error-soft'
-          : 'border-brand-primary bg-surface-soft',
-      )}
+      role={role}
+      className={cn('mb-6 flex items-start gap-3 rounded-18 border-[1.5px] p-4', box)}
     >
-      <Icon
-        aria-hidden="true"
-        className={cn('mt-1 size-5 shrink-0', isError ? 'text-status-error' : 'text-brand-primary')}
-      />
+      <Icon aria-hidden="true" className={cn('mt-1 size-5 shrink-0', iconColor)} />
       <div className="min-w-0 wrap-anywhere">
-        <p className={cn('font-semibold', isError ? 'text-status-error' : 'text-brand-dark')}>
-          {title}
-        </p>
+        <p className={cn('font-semibold', titleColor)}>{title}</p>
         {children && <p className="text-15">{children}</p>}
       </div>
     </div>

@@ -11,7 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { failureAdvice } from '@/lib/api';
 import { focusInPlace } from '@/lib/focus';
+import { activeAdmins } from './last-admin';
 import { categoriesQueryOptions, staffListQueryOptions } from './queries';
+import { ROLE_LABELS } from './role-labels';
 import { StaffFinder } from './staff-finder';
 import { STATUS_LABELS } from './staff-status';
 import { useAddressFilters } from './use-address-filters';
@@ -74,24 +76,33 @@ function StaffList({ staff, departments }: StaffListProps) {
   const status: StatusChoice =
     STATUS_CHOICES.find(({ value }) => value === params.get('status'))?.value ?? 'active';
 
+  const [onlyAdmin, secondAdmin] = activeAdmins(staff);
+
   return (
-    <StaffFinder
-      staff={staff.filter((person) => status === 'all' || person.status === status)}
-      departments={departments}
-      searchHint="ชื่อ หรือรหัสบุคลากร"
-      searched={({ name, code }) => [name, code]}
-      moreFilters={
-        <ChoiceChips
-          label="สถานะ"
-          name="status"
-          value={status}
-          choices={STATUS_CHOICES}
-          onChange={(value) => filter('status', value, 'active')}
-        />
-      }
-      advice="ลองพิมพ์ชื่อให้สั้นลง หรือเลือกกลุ่มงานและสถานะอื่น"
-      row={(person) => <StaffRow person={person} filters={filters} />}
-    />
+    <>
+      {onlyAdmin && !secondAdmin && (
+        <Notice tone="attention" title="เหลือ admin คนเดียว">
+          ตอนนี้มี {onlyAdmin.name} คนเดียว ให้สิทธิ์ admin กับบุคลากรอีกคน เพื่อให้มีคนดูแลระบบแทนกันได้
+        </Notice>
+      )}
+      <StaffFinder
+        staff={staff.filter((person) => status === 'all' || person.status === status)}
+        departments={departments}
+        searchHint="ชื่อ หรือรหัสบุคลากร"
+        searched={({ name, code }) => [name, code]}
+        moreFilters={
+          <ChoiceChips
+            label="สถานะ"
+            name="status"
+            value={status}
+            choices={STATUS_CHOICES}
+            onChange={(value) => filter('status', value, 'active')}
+          />
+        }
+        advice="ลองพิมพ์ชื่อให้สั้นลง หรือเลือกกลุ่มงานและสถานะอื่น"
+        row={(person) => <StaffRow person={person} filters={filters} />}
+      />
+    </>
   );
 }
 
@@ -110,11 +121,14 @@ function StaffRow({ person, filters }: { person: StaffListEntry; filters: string
       }
     >
       <p className="text-14 text-text-secondary-on-soft">รหัส {person.code}</p>
-      {/* Only the exception carries a badge: nearly everyone in the list is active. */}
-      {person.status === 'inactive' && (
-        <Badge variant="closed" className="mt-1">
-          {STATUS_LABELS.inactive}
-        </Badge>
+      {/* Only the exception carries a badge: nearly everyone is active and holds no Role Grant. */}
+      {(person.status === 'inactive' || person.roles.length > 0) && (
+        <p className="mt-1 flex flex-wrap gap-2">
+          {person.status === 'inactive' && <Badge variant="closed">{STATUS_LABELS.inactive}</Badge>}
+          {person.roles.map((role) => (
+            <Badge key={role}>{ROLE_LABELS[role]}</Badge>
+          ))}
+        </p>
       )}
     </RowLink>
   );

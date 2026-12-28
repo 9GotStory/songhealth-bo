@@ -12,8 +12,12 @@ import {
   categoriesQueryOptions,
   staffListQueryOptions,
   staffRecordQueryOptions,
+  useChangeRole,
   useChangeStaff,
 } from './queries';
+import { activeAdmins } from './last-admin';
+import { RoleGrantsCard } from './role-grants-card';
+import { GRANT_NAMES } from './role-labels';
 import { StaffForm, type FormChoices } from './staff-form';
 import { StaffListPage } from './staff-list-page';
 import { staffName } from './staff-name';
@@ -68,7 +72,12 @@ function EditStaff({ id }: { id: number }) {
 
 function EditStaffForm({ person }: { person: StaffRecord }) {
   const change = useChangeStaff();
+  const changeRole = useChangeRole(person.id);
+  const isChanging = change.isPending || changeRole.isPending;
   const name = staffName(person);
+  // The page works without the list. The API refuses to lose the last admin either way.
+  const admins = activeAdmins(useQuery(staffListQueryOptions).data ?? []);
+  const otherAdmins = admins.some(({ id }) => id === person.id) ? admins.length - 1 : undefined;
 
   return (
     <WithFormChoices>
@@ -82,14 +91,43 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
               ref={focusOnMount}
             />
           )}
+          {changeRole.isSuccess && (
+            <Notice
+              tone="success"
+              title={
+                changeRole.variables.action === 'grant'
+                  ? `ให้${GRANT_NAMES[changeRole.variables.role]} กับ ${name} แล้ว`
+                  : `ถอน${GRANT_NAMES[changeRole.variables.role]} ของ ${name} แล้ว`
+              }
+              ref={focusOnMount}
+            />
+          )}
           <StaffForm {...choices} person={person} />
+          <RoleGrantsCard
+            name={name}
+            person={person}
+            otherAdmins={otherAdmins}
+            onChange={(roleChange) => {
+              // Only the last thing that happened is told.
+              change.reset();
+              changeRole.mutate(roleChange);
+            }}
+            changing={changeRole.isPending ? changeRole.variables : undefined}
+            disabled={isChanging}
+            error={changeRole.error}
+          />
           <StaffStatusCard
             // Someone who left and came back is asked about from the start.
             key={person.status}
             name={name}
             status={person.status}
-            onChange={(status) => change.mutate({ id: person.id, change: { status } })}
+            otherAdmins={otherAdmins}
+            onChange={(status) => {
+              changeRole.reset();
+              change.mutate({ id: person.id, change: { status } });
+            }}
             isChanging={change.isPending}
+            disabled={isChanging}
             error={change.error}
           />
         </>

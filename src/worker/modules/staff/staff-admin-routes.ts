@@ -1,11 +1,16 @@
 import { zValidator } from '@hono/zod-validator';
-import { idParamSchema, newStaffSchema, staffChangeSchema } from '@shared/schemas/staff';
+import {
+  idParamSchema,
+  newStaffSchema,
+  roleParamSchema,
+  staffChangeSchema,
+} from '@shared/schemas/staff';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { rejectInvalid } from '../../lib/validation';
 import { requirePermission } from '../permissions';
-import { findStaffRecord, listStaff } from './repository';
-import { changeStaff, createStaff } from './service';
+import { findStaffRecord, grantRole, listStaff } from './repository';
+import { changeStaff, createStaff, withdrawRole } from './service';
 
 const REFUSALS = {
   STAFF_NOT_FOUND: { status: 404, message: 'No such staff' },
@@ -15,6 +20,7 @@ const REFUSALS = {
     status: 409,
     message: 'The employment type is closed or does not exist',
   },
+  LAST_ADMIN: { status: 409, message: 'Nobody else who works here is an admin' },
   CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this staff at the same time' },
 } as const;
 
@@ -25,6 +31,7 @@ function refuse(c: Context<AppEnv>, code: keyof typeof REFUSALS) {
 
 // Named on each route: this shares its address with `/me`, which is open to everyone signed in.
 const adminOnly = requirePermission('manage', { type: 'staff' });
+const grantsAdminOnly = requirePermission('manage', { type: 'role_grant' });
 
 /** What an admin does with Staff. */
 export const staffAdminRoutes = new Hono<AppEnv>()
@@ -48,6 +55,29 @@ export const staffAdminRoutes = new Hono<AppEnv>()
     async (c) => {
       const { id } = c.req.valid('param');
       const result = await changeStaff(c.env.DB, id, c.req.valid('json'), c.get('staff').id);
+      if ('staff' in result) {
+        return c.json(result);
+      }
+      return refuse(c, result.refusal);
+    },
+  )
+  .put(
+    '/:id/roles/:role',
+    grantsAdminOnly,
+    zValidator('param', roleParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, role } = c.req.valid('param');
+      const staff = await grantRole(c.env.DB, id, role, c.get('staff').id);
+      return staff ? c.json({ staff }) : refuse(c, 'STAFF_NOT_FOUND');
+    },
+  )
+  .delete(
+    '/:id/roles/:role',
+    grantsAdminOnly,
+    zValidator('param', roleParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, role } = c.req.valid('param');
+      const result = await withdrawRole(c.env.DB, id, role, c.get('staff').id);
       if ('staff' in result) {
         return c.json(result);
       }

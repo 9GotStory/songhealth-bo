@@ -9,13 +9,15 @@ import {
   type QueryCacheNotifyEvent,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { ApiError, apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 import { forgetSignIn, rememberSignIn } from './session-memory';
 
 const isSignInRequired = (error: unknown) =>
   error instanceof ApiError && error.code === 'UNAUTHENTICATED';
+
+const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
 
 /** Who is signed in, or `null` for nobody. */
 export const sessionQueryOptions = queryOptions({
@@ -56,12 +58,22 @@ async function changePerson(queryClient: QueryClient, staff: StaffIdentity | nul
 
 /**
  * Who is signed in, kept true for as long as the app is open: when the API answers any request with
- * "sign-in required", the session is over.
+ * "sign-in required", the session is over. Each page that opens, and each answer of "forbidden", asks for
+ * the Role Grants again, so the menu follows them.
  */
 export function useSession() {
   const queryClient = useQueryClient();
   const session = useQuery(sessionQueryOptions);
   const isSignedIn = Boolean(session.data);
+  const { pathname } = useLocation();
+  const shownPath = useRef(pathname);
+
+  useEffect(() => {
+    if (shownPath.current !== pathname && isSignedIn) {
+      void queryClient.invalidateQueries({ queryKey: sessionQueryOptions.queryKey });
+    }
+    shownPath.current = pathname;
+  }, [queryClient, pathname, isSignedIn]);
 
   useEffect(() => {
     if (isSignedIn) {
@@ -71,12 +83,13 @@ export function useSession() {
 
   useEffect(() => {
     const watch = (event: QueryCacheNotifyEvent | MutationCacheNotifyEvent) => {
-      if (
-        event.type === 'updated' &&
-        event.action.type === 'error' &&
-        isSignInRequired(event.action.error)
-      ) {
+      if (event.type !== 'updated' || event.action.type !== 'error') {
+        return;
+      }
+      if (isSignInRequired(event.action.error)) {
         queryClient.setQueryData(sessionQueryOptions.queryKey, null);
+      } else if (isForbidden(event.action.error)) {
+        void queryClient.invalidateQueries({ queryKey: sessionQueryOptions.queryKey });
       }
     };
     const stopQueries = queryClient.getQueryCache().subscribe(watch);

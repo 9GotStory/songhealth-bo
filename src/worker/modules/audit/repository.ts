@@ -3,7 +3,7 @@ export interface Change {
   actorStaffId: number;
   /** The kind of item and what happened to it, as in `department.update`. */
   action: string;
-  entityType: 'staff' | 'department' | 'employment_type';
+  entityType: 'staff' | 'role_grant' | 'department' | 'employment_type';
   /** Leave it out for an item that the write just before this one adds. */
   entityId?: number;
   /** The item's values. Never a token, a session hash or any other secret. */

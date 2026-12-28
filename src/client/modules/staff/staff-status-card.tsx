@@ -1,20 +1,23 @@
 import type { StaffStatus } from '@shared/schemas/staff';
-import { useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { ConfirmStep } from '@/components/confirm-step';
 import { Notice } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
+import { adminChangeAdvice, lastAdminReason, LEAVES_ONE_ADMIN } from './last-admin';
 import { STATUS_LABELS } from './staff-status';
 
 interface StaffStatusCardProps {
   name: string;
   status: StaffStatus;
+  /** How many others are an admin, for someone who counts as one. Left out while nobody knows. */
+  otherAdmins?: number;
   /** Asks for the change. What follows a success is up to the page. */
   onChange: (status: StaffStatus) => void;
   isChanging: boolean;
+  /** While anything about this person is being changed. */
+  disabled: boolean;
   /** Why the last change did not happen. */
   error: Error | null;
 }
@@ -23,13 +26,12 @@ interface StaffStatusCardProps {
 export function StaffStatusCard({
   name,
   status,
+  otherAdmins,
   onChange,
   isChanging,
+  disabled,
   error,
 }: StaffStatusCardProps) {
-  const [isAsking, setIsAsking] = useState(false);
-  const questionId = useId();
-  const askRef = useRef<HTMLButtonElement>(null);
   const isActive = status === 'active';
 
   return (
@@ -43,49 +45,29 @@ export function StaffStatusCard({
       </p>
       {error && (
         <Notice tone="error" title="ยังเปลี่ยนสถานะไม่ได้" ref={focusOnMount}>
-          {failureAdvice(error)}
+          {adminChangeAdvice(error)}
         </Notice>
       )}
       {!isActive ? (
-        <Button variant="outline" disabled={isChanging} onClick={() => onChange('active')}>
+        <Button variant="outline" disabled={disabled} onClick={() => onChange('active')}>
           {isChanging ? 'กำลังเปลี่ยน…' : 'เปลี่ยนเป็นปฏิบัติงานอยู่'}
         </Button>
-      ) : !isAsking ? (
-        <Button ref={askRef} variant="outline" onClick={() => setIsAsking(true)}>
-          เปลี่ยนเป็นไม่ปฏิบัติงาน
-        </Button>
+      ) : otherAdmins === 0 ? (
+        <p className="max-w-[65ch] font-medium">{lastAdminReason('เปลี่ยนเป็นไม่ปฏิบัติงาน')}</p>
       ) : (
-        <div
-          ref={focusOnMount}
-          role="group"
-          tabIndex={-1}
-          aria-labelledby={questionId}
-          className="border-t pt-4"
-        >
-          <p id={questionId} className="max-w-[65ch] font-medium wrap-anywhere">
-            เปลี่ยน {name} เป็นไม่ปฏิบัติงาน คนนี้จะหลุดจากระบบทันที และเข้าใช้ไม่ได้จนกว่าจะเปลี่ยนกลับ
-          </p>
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <Button
-              variant="destructive"
-              disabled={isChanging}
-              onClick={() => onChange('inactive')}
-            >
-              {isChanging ? 'กำลังเปลี่ยน…' : 'เปลี่ยนเป็นไม่ปฏิบัติงาน'}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={isChanging}
-              onClick={() => {
-                // The button that asked must be back before it can take focus.
-                flushSync(() => setIsAsking(false));
-                askRef.current?.focus();
-              }}
-            >
-              ยกเลิกการเปลี่ยน
-            </Button>
-          </div>
-        </div>
+        <ConfirmStep
+          action="เปลี่ยนเป็นไม่ปฏิบัติงาน"
+          question={[
+            `เปลี่ยน ${name} เป็นไม่ปฏิบัติงาน`,
+            'คนนี้จะหลุดจากระบบทันที และเข้าใช้ไม่ได้จนกว่าจะเปลี่ยนกลับ',
+            ...(otherAdmins === 1 ? [LEAVES_ONE_ADMIN] : []),
+          ].join(' ')}
+          cancelLabel="ยกเลิกการเปลี่ยน"
+          pendingLabel="กำลังเปลี่ยน…"
+          isPending={isChanging}
+          disabled={disabled}
+          onConfirm={() => onChange('inactive')}
+        />
       )}
     </Card>
   );

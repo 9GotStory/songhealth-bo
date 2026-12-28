@@ -2,6 +2,7 @@ import type {
   Category,
   CategoryChange,
   NewStaff,
+  Role,
   StaffChange,
   StaffRecord,
 } from '@shared/schemas/staff';
@@ -10,6 +11,7 @@ import {
   findAvailability,
   findStaffRecord,
   listCategories,
+  revokeRole,
   saveCategory,
   saveStaff,
   type CategoryType,
@@ -71,6 +73,7 @@ type StaffRefusal =
   | 'STAFF_CODE_TAKEN'
   | 'DEPARTMENT_UNAVAILABLE'
   | 'EMPLOYMENT_TYPE_UNAVAILABLE'
+  | 'LAST_ADMIN'
   | 'CHANGED_MEANWHILE';
 
 export async function createStaff(
@@ -81,7 +84,7 @@ export async function createStaff(
   const id = await addStaff(db, values, actorStaffId);
   return id === null
     ? { refusal: await whyNotSaved(db, null, values) }
-    : { staff: { id, ...values, status: 'active' } };
+    : { staff: { id, ...values, status: 'active', roles: [] } };
 }
 
 /** Saves everything sent, the status included, as one change in the history. */
@@ -104,6 +107,20 @@ export async function changeStaff(
     : { refusal: await whyNotSaved(db, before, after) };
 }
 
+export async function withdrawRole(
+  db: D1Database,
+  id: number,
+  role: Role,
+  actorStaffId: number,
+): Promise<{ staff: StaffRecord } | { refusal: StaffRefusal }> {
+  const staff = await revokeRole(db, id, role, actorStaffId);
+  if (!staff) {
+    return { refusal: 'STAFF_NOT_FOUND' };
+  }
+  // Only the last admin keeps a role that was to go.
+  return staff.roles.includes(role) ? { refusal: 'LAST_ADMIN' } : { staff };
+}
+
 /** The write itself refuses the values. This looks afterwards for the reason to give. */
 async function whyNotSaved(
   db: D1Database,
@@ -124,6 +141,9 @@ async function whyNotSaved(
   }
   if (employmentTypeId !== before?.employmentTypeId && !available.isEmploymentTypeOpen) {
     return 'EMPLOYMENT_TYPE_UNAVAILABLE';
+  }
+  if (available.isLastAdmin && 'status' in values && values.status === 'inactive') {
+    return 'LAST_ADMIN';
   }
   return 'CHANGED_MEANWHILE';
 }

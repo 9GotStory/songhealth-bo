@@ -99,10 +99,20 @@ type RowOf<Person extends { assignedPositions: string[] }> = Omit<Person, 'assig
   assignedPositions: string;
 };
 
+/** A row whose Role Grants are one JSON text too. */
+type RowWithRoles<Person extends { assignedPositions: string[]; roles: Role[] }> = Omit<
+  RowOf<Person>,
+  'roles'
+> & { roles: string };
+
 const readPositions = <Row extends { assignedPositions: string }>(row: Row) => ({
   ...row,
   assignedPositions: JSON.parse(row.assignedPositions) as string[],
 });
+
+const readPositionsAndRoles = <Row extends { assignedPositions: string; roles: string }>(
+  row: Row,
+) => ({ ...readPositions(row), roles: JSON.parse(row.roles) as Role[] });
 
 export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
   const { results } = await db
@@ -115,15 +125,17 @@ export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
               staff.position,
               (SELECT json_group_array(title ORDER BY sort_order, id)
                  FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
+              (SELECT json_group_array(role ORDER BY role)
+                 FROM role_grants WHERE staff_id = staff.id) AS roles,
               staff.status
          FROM staff
          LEFT JOIN departments ON departments.id = staff.department_id
         ORDER BY staff.status, staff.staff_code
         LIMIT 500`,
     )
-    .all<RowOf<StaffListEntry>>();
+    .all<RowWithRoles<StaffListEntry>>();
 
-  return results.map(readPositions);
+  return results.map(readPositionsAndRoles);
 }
 
 /** Whatever this selects reaches every Staff, so it never selects a year of birth or a Staff Code. */
@@ -149,11 +161,8 @@ export async function listStaffDirectory(db: D1Database): Promise<StaffDirectory
   return results.map(readPositions);
 }
 
-export async function findStaffRecord(
-  db: D1Database,
-  staffId: number,
-): Promise<StaffRecord | null> {
-  const row = await db
+const staffRecordQuery = (db: D1Database, staffId: number) =>
+  db
     .prepare(
       `SELECT id,
               staff_code AS code,
@@ -166,13 +175,24 @@ export async function findStaffRecord(
                  FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
               employment_type_id AS employmentTypeId,
               birth_date AS birthDate,
-              status
+              status,
+              (SELECT json_group_array(role ORDER BY role)
+                 FROM role_grants WHERE staff_id = staff.id) AS roles
          FROM staff
         WHERE id = ?1`,
     )
-    .bind(staffId)
-    .first<RowOf<StaffRecord>>();
-  return row && readPositions(row);
+    .bind(staffId);
+
+type StaffRecordRow = RowWithRoles<StaffRecord>;
+
+const readStaffRecord = (row: StaffRecordRow | null | undefined): StaffRecord | null =>
+  row ? readPositionsAndRoles(row) : null;
+
+export async function findStaffRecord(
+  db: D1Database,
+  staffId: number,
+): Promise<StaffRecord | null> {
+  return readStaffRecord(await staffRecordQuery(db, staffId).first<StaffRecordRow>());
 }
 
 /** Returns the new id, or `null` when the code is taken or a category is not open. */
@@ -215,8 +235,8 @@ export async function addStaff(
 }
 
 /**
- * Returns whether it was saved. It is not when the code is taken, a new category is not open, or
- * someone else changed this person after `before` was read.
+ * Returns whether it was saved. It is not when the code is taken, a new category is not open, the
+ * last admin would stop working here, or someone else changed this person after `before` was read.
  */
 export async function saveStaff(
   db: D1Database,
@@ -260,6 +280,7 @@ export async function saveStaff(
                  OR EXISTS (SELECT 1 FROM departments WHERE id = ?3 ->> 'departmentId' AND is_active = 1))
             AND (?3 ->> 'employmentTypeId' = employment_type_id
                  OR EXISTS (SELECT 1 FROM employment_types WHERE id = ?3 ->> 'employmentTypeId' AND is_active = 1))
+            AND (?3 ->> 'status' = 'active' OR ?1 NOT IN (SELECT staff_id FROM last_admin))
          RETURNING id`,
       )
       .bind(id, JSON.stringify(before), JSON.stringify(after)),
@@ -268,9 +289,10 @@ export async function saveStaff(
       action: 'staff.update',
       entityType: 'staff',
       entityId: id,
-      // The history names the person already, and JSON leaves out what is undefined.
-      before: { ...before, id: undefined },
-      after: { ...after, id: undefined },
+      // The history names the person already, a Role Grant has a history of its own, and JSON leaves
+      // out what is undefined.
+      before: { ...before, id: undefined, roles: undefined },
+      after: { ...after, id: undefined, roles: undefined },
     }),
     // Left out when there are none, because it would then change nothing and stop the next write.
     ...(after.assignedPositions.length > 0
@@ -294,13 +316,71 @@ export async function saveStaff(
   return (saved?.results.length ?? 0) > 0;
 }
 
+/** Returns the person as they are after it, or `null` when there is no such person. */
+export async function grantRole(
+  db: D1Database,
+  staffId: number,
+  role: Role,
+  actorStaffId: number,
+): Promise<StaffRecord | null> {
+  const [, , found] = await db.batch<StaffRecordRow>([
+    db
+      .prepare(
+        `INSERT INTO role_grants (staff_id, role, granted_by_staff_id)
+         SELECT id, ?2, ?3 FROM staff WHERE id = ?1
+         ON CONFLICT (staff_id, role) DO NOTHING`,
+      )
+      .bind(staffId, role, actorStaffId),
+    recordChange(db, {
+      actorStaffId,
+      action: 'role_grant.create',
+      entityType: 'role_grant',
+      entityId: staffId,
+      after: { role },
+    }),
+    staffRecordQuery(db, staffId),
+  ]);
+  return readStaffRecord(found?.results[0]);
+}
+
+/**
+ * Returns the person as they are after it, or `null` when there is no such person. The last admin
+ * still has the role.
+ */
+export async function revokeRole(
+  db: D1Database,
+  staffId: number,
+  role: Role,
+  actorStaffId: number,
+): Promise<StaffRecord | null> {
+  const [, , found] = await db.batch<StaffRecordRow>([
+    db
+      .prepare(
+        `DELETE FROM role_grants
+          WHERE staff_id = ?1 AND role = ?2
+            AND (?2 <> 'admin' OR ?1 NOT IN (SELECT staff_id FROM last_admin))`,
+      )
+      .bind(staffId, role),
+    recordChange(db, {
+      actorStaffId,
+      action: 'role_grant.delete',
+      entityType: 'role_grant',
+      entityId: staffId,
+      before: { role },
+    }),
+    staffRecordQuery(db, staffId),
+  ]);
+  return readStaffRecord(found?.results[0]);
+}
+
 interface Availability {
+  isLastAdmin: boolean;
   isCodeFree: boolean;
   isDepartmentOpen: boolean;
   isEmploymentTypeOpen: boolean;
 }
 
-/** Whether each of these values can be taken, for someone who has the id `staffId` or none yet. */
+/** What decides if these values can be saved, for someone who has the id `staffId` or none yet. */
 export async function findAvailability(
   db: D1Database,
   staffId: number | null,
@@ -312,13 +392,15 @@ export async function findAvailability(
 ): Promise<Availability> {
   const row = await db
     .prepare(
-      `SELECT NOT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?2 AND id IS NOT ?1) AS isCodeFree,
+      `SELECT EXISTS (SELECT 1 FROM last_admin WHERE staff_id = ?1) AS isLastAdmin,
+              NOT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?2 AND id IS NOT ?1) AS isCodeFree,
               EXISTS (SELECT 1 FROM departments WHERE id = ?3 AND is_active = 1) AS isDepartmentOpen,
               EXISTS (SELECT 1 FROM employment_types WHERE id = ?4 AND is_active = 1) AS isEmploymentTypeOpen`,
     )
     .bind(staffId, code, departmentId, employmentTypeId)
     .first<Record<keyof Availability, number>>();
   return {
+    isLastAdmin: row?.isLastAdmin === 1,
     isCodeFree: row?.isCodeFree === 1,
     isDepartmentOpen: row?.isDepartmentOpen === 1,
     isEmploymentTypeOpen: row?.isEmploymentTypeOpen === 1,
