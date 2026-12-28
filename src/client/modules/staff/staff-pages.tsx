@@ -94,7 +94,8 @@ function EditStaffForm({ person, accountCard }: StaffPagesProps & { person: Staf
         <>
           {change.data && (
             <Notice
-              key={change.data.status}
+              // The status card below is a sibling with the status as its key, so this one must differ.
+              key={`changed-to-${change.data.status}`}
               tone="success"
               title={`เปลี่ยน ${name} เป็น${STATUS_LABELS[change.data.status]}แล้ว`}
               ref={focusOnMount}

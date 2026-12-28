@@ -621,6 +621,36 @@ describe('changing a Staff', () => {
     expect(field('ชื่อและนามสกุล')).toHaveValue('จำลอง ย้ายแล้วกลับมา');
   });
 
+  it('tells every change of status, and asks from the start after a return', async () => {
+    const consoleError = vi.spyOn(console, 'error');
+    const user = userEvent.setup();
+    let record = officerRecord;
+    fakeApi({
+      ...officerAnswers(),
+      'GET /api/staff/2': () => Response.json({ staff: record }),
+      'PATCH /api/staff/2': (body: unknown) => {
+        record = { ...record, ...(body as object) };
+        return Response.json({ staff: record });
+      },
+    });
+    open('/2');
+
+    await user.click(await screen.findByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' }));
+    await user.click(screen.getByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' }));
+    const left = await screen.findByText('เปลี่ยน นางสาวสมมติ ตั้งใจงาน เป็นไม่ปฏิบัติงานแล้ว');
+    expect(left.closest('[role=status]')).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'เปลี่ยนเป็นปฏิบัติงานอยู่' }));
+    const returned = await screen.findByText('เปลี่ยน นางสาวสมมติ ตั้งใจงาน เป็นปฏิบัติงานอยู่แล้ว');
+    expect(returned.closest('[role=status]')).toHaveFocus();
+    expect(left).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /เป็นไม่ปฏิบัติงาน/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' })).toBeEnabled();
+
+    // React warns here about siblings that share a key.
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
   it('says so when the status could not be changed', async () => {
     const user = userEvent.setup();
     fakeApi({ ...officerAnswers(), 'PATCH /api/staff/2': noConnection });
