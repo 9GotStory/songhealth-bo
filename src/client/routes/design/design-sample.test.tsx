@@ -61,6 +61,16 @@ describe('sample bottom bar', () => {
       'page',
     );
   });
+
+  it('marks the main action while its own page is open', async () => {
+    renderWithProviders(<App />, ['/design/new-task']);
+
+    const bar = await screen.findByRole('navigation', { name: 'เมนูลัด' });
+    expect(within(bar).getByRole('link', { name: 'เพิ่มงาน' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
 });
 
 describe('sample schedule', () => {

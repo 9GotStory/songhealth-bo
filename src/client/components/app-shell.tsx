@@ -1,6 +1,6 @@
 import { LogOut, Menu, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { BrandMark, BrandName } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -22,7 +22,7 @@ export interface MenuSection {
 interface AppShellProps {
   person: { name: string; position: string; department?: string };
   menu: MenuSection[];
-  /** What people come to do most. It stands in the middle of the bottom bar. */
+  /** What people come to do most. It follows the second tab, so three tabs put it in the middle. */
   action?: Omit<MenuItem, 'tab'>;
   onSignOut: () => void;
   children: ReactNode;
@@ -30,7 +30,7 @@ interface AppShellProps {
 
 /**
  * The frame of every page behind sign-in. Below `lg` a bar at the bottom of the screen, in reach of
- * the thumb, holds the pages used most and the button that opens the whole menu above it. From `lg`
+ * the thumb, holds the pages used most and the button that opens the rest of the menu above it. From `lg`
  * the menu stands at the left and there is no bar.
  */
 export function AppShell({ person, menu, action, onSignOut, children }: AppShellProps) {
@@ -108,7 +108,7 @@ export function AppShell({ person, menu, action, onSignOut, children }: AppShell
         <div className="fixed inset-x-0 bottom-0 lg:static">
           <nav
             aria-label="เมนูลัด"
-            className="border-t bg-surface-base px-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)] lg:hidden"
+            className="border-t bg-surface-base pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
           >
             <ul className="mx-auto grid max-w-xl auto-cols-fr grid-flow-col">
               {beforeAction.map((item) => (
@@ -116,12 +116,16 @@ export function AppShell({ person, menu, action, onSignOut, children }: AppShell
               ))}
               {action && (
                 <li>
-                  <Link to={action.to} onClick={showPage} className={cn(tabClass, 'font-semibold')}>
+                  <NavLink
+                    to={action.to}
+                    onClick={showPage}
+                    className={cn(tabClass, 'font-semibold')}
+                  >
                     <span className="-mt-6 flex size-[52px] items-center justify-center rounded-pill border-2 border-surface-base bg-brand-dark text-surface-base shadow-lift group-hover:bg-brand-primary motion-safe:transition-colors">
                       <action.icon aria-hidden="true" className="size-[24px]" />
                     </span>
                     {action.label}
-                  </Link>
+                  </NavLink>
                 </li>
               )}
               {afterAction.map((item) => (
@@ -156,9 +160,15 @@ export function AppShell({ person, menu, action, onSignOut, children }: AppShell
                 <p className="text-14 text-text-secondary">{person.department}</p>
               )}
             </div>
-            <nav aria-label="เมนูหลัก" className="mt-3">
+            <nav
+              aria-label="เมนูหลัก"
+              className={cn('mt-3', menu.every(isAllTabs) && 'max-lg:hidden')}
+            >
               {menu.map((section) => (
-                <div key={section.label ?? 'everyone'} className="not-first:mt-4">
+                <div
+                  key={section.label ?? 'everyone'}
+                  className={cn('not-first:mt-4', isAllTabs(section) && 'max-lg:hidden')}
+                >
                   {section.label && (
                     <h2 className="px-3 pb-1 font-sans text-14 font-medium text-text-secondary">
                       {section.label}
@@ -205,6 +215,9 @@ export function AppShell({ person, menu, action, onSignOut, children }: AppShell
   );
 }
 
+/** Such a group stands in the bottom bar whole, so the phone's menu leaves it out, heading and all. */
+const isAllTabs = (section: MenuSection) => section.items.every((item) => item.tab);
+
 const tabClass =
   'group flex min-h-16 flex-col items-center rounded-14 -outline-offset-3 justify-end gap-1 px-0.5 pt-2 pb-1.5 text-center text-tab text-brand-dark';
 
@@ -235,7 +248,7 @@ function TabIcon({ icon: Icon, marked }: { icon: LucideIcon; marked: boolean }) 
         marked && 'bg-brand-dark text-surface-base group-hover:bg-brand-dark',
       )}
     >
-      <Icon aria-hidden="true" className="size-[22px]" />
+      <Icon aria-hidden="true" className="size-[20px]" />
     </span>
   );
 }
