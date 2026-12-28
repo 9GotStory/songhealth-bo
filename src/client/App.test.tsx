@@ -120,6 +120,23 @@ describe('an admin who has just lost the Role Grant', () => {
     expect(within(menu).getByRole('link', { name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveFocus();
   });
+
+  it('loses the menu with the next page, even one that is open to everyone', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs(admin);
+    Object.assign(api, signedInAs(ordinaryStaff), {
+      'GET /api/staff/directory': () => Response.json({ staff: [] }),
+    });
+
+    await user.click(screen.getAllByRole('link', { name: 'ทำเนียบบุคลากร' })[0]!);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ทำเนียบบุคลากร' }),
+    ).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument(),
+    );
+  });
 });
 
 it('opens the Staff Directory from the menu and the bottom bar to someone with no Role Grant', async () => {

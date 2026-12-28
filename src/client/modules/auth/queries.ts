@@ -9,8 +9,8 @@ import {
   type QueryCacheNotifyEvent,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { ApiError, apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 import { forgetSignIn, rememberSignIn } from './session-memory';
 
@@ -58,13 +58,22 @@ async function changePerson(queryClient: QueryClient, staff: StaffIdentity | nul
 
 /**
  * Who is signed in, kept true for as long as the app is open: when the API answers any request with
- * "sign-in required", the session is over, and when it answers "forbidden", a Role Grant that the menu
- * still counts on is gone.
+ * "sign-in required", the session is over. Each page that opens, and each answer of "forbidden", asks for
+ * the Role Grants again, so the menu follows them.
  */
 export function useSession() {
   const queryClient = useQueryClient();
   const session = useQuery(sessionQueryOptions);
   const isSignedIn = Boolean(session.data);
+  const { pathname } = useLocation();
+  const shownPath = useRef(pathname);
+
+  useEffect(() => {
+    if (shownPath.current !== pathname && isSignedIn) {
+      void queryClient.invalidateQueries({ queryKey: sessionQueryOptions.queryKey });
+    }
+    shownPath.current = pathname;
+  }, [queryClient, pathname, isSignedIn]);
 
   useEffect(() => {
     if (isSignedIn) {

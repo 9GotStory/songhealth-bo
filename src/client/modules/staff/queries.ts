@@ -17,6 +17,7 @@ import {
 } from '@shared/schemas/staff';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
+import { isLastAdminRefusal } from './last-admin';
 
 export const myProfileQueryOptions = queryOptions({
   queryKey: ['my-profile'] as const,
@@ -105,17 +106,16 @@ export const useChangeStaff = () =>
     readStaff,
   );
 
-/** One Role Grant to give, or to take away. */
 export interface RoleChange {
   role: Role;
-  isGranted: boolean;
+  action: 'grant' | 'revoke';
 }
 
 export const useChangeRole = (id: number) =>
-  useSave(({ role, isGranted }: RoleChange) => {
+  useSave(({ role, action }: RoleChange) => {
     const grant = apiClient.api.staff[':id'].roles[':role'];
     const address = { param: { id: String(id), role } };
-    return isGranted ? grant.$put(address) : grant.$delete(address);
+    return action === 'grant' ? grant.$put(address) : grant.$delete(address);
   }, readStaff);
 
 function useSave<Input, Saved>(
@@ -135,5 +135,11 @@ function useSave<Input, Saved>(
     // The name stands in many places, the menu among them, so everything loads again. That includes the
     // list, which is off screen now and must hold the change when the form leads back to it.
     onSuccess: () => queryClient.invalidateQueries({ refetchType: 'all' }),
+    onError: (error) => {
+      // The other admins on the screen are gone, and so must be the buttons that counted on them.
+      if (isLastAdminRefusal(error)) {
+        void queryClient.invalidateQueries();
+      }
+    },
   });
 }

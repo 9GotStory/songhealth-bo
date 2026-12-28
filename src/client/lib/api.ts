@@ -43,7 +43,6 @@ export function failureAdvice(error: unknown): string {
 
 const ADVICE_BY_CODE: Partial<Record<string, string>> = {
   FORBIDDEN: 'ไม่มีสิทธิ์ทำรายการนี้ ถ้าต้องใช้ ให้แจ้ง admin',
-  LAST_ADMIN: 'คนนี้เป็น admin คนเดียวที่เหลือ ให้สิทธิ์ admin กับบุคลากรอีกคนก่อน',
   CHANGED_MEANWHILE: 'มีคนแก้รายการนี้พร้อมกัน ลองอีกครั้ง',
 };
 

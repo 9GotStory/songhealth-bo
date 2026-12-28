@@ -10,7 +10,7 @@ import type { AppEnv } from '../../lib/app-env';
 import { rejectInvalid } from '../../lib/validation';
 import { requirePermission } from '../permissions';
 import { findStaffRecord, grantRole, listStaff } from './repository';
-import { changeStaff, createStaff, takeRole } from './service';
+import { changeStaff, createStaff, withdrawRole } from './service';
 
 const REFUSALS = {
   STAFF_NOT_FOUND: { status: 404, message: 'No such staff' },
@@ -77,7 +77,7 @@ export const staffAdminRoutes = new Hono<AppEnv>()
     zValidator('param', roleParamSchema, rejectInvalid),
     async (c) => {
       const { id, role } = c.req.valid('param');
-      const result = await takeRole(c.env.DB, id, role, c.get('staff').id);
+      const result = await withdrawRole(c.env.DB, id, role, c.get('staff').id);
       if ('staff' in result) {
         return c.json(result);
       }

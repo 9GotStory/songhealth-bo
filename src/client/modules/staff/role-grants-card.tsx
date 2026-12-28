@@ -4,9 +4,8 @@ import { Notice } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
-import { LEAVES_ONE_ADMIN } from './active-admins';
+import { adminChangeAdvice, lastAdminReason, LEAVES_ONE_ADMIN } from './last-admin';
 import { GRANT_NAMES, ROLE_LABELS } from './role-labels';
 import type { RoleChange } from './queries';
 
@@ -31,6 +30,8 @@ interface RoleGrantsCardProps {
   onChange: (change: RoleChange) => void;
   /** The change under way. */
   changing?: RoleChange;
+  /** While anything about this person is being changed. */
+  disabled: boolean;
   /** Why the last change did not happen. */
   error: Error | null;
 }
@@ -41,6 +42,7 @@ export function RoleGrantsCard({
   otherAdmins,
   onChange,
   changing,
+  disabled,
   error,
 }: RoleGrantsCardProps) {
   return (
@@ -54,14 +56,14 @@ export function RoleGrantsCard({
       {error && (
         <div className="mt-4">
           <Notice tone="error" title="ยังเปลี่ยนสิทธิ์ไม่ได้" ref={focusOnMount}>
-            {failureAdvice(error)}
+            {adminChangeAdvice(error)}
           </Notice>
         </div>
       )}
       <ul className="mt-4 divide-y border-t">
         {roleSchema.options.map((role) => {
           const isHeld = person.roles.includes(role);
-          const isChanging = changing?.role === role;
+          const underWay = changing?.role === role ? changing.action : undefined;
           return (
             <li key={role} className="space-y-3 py-5 last:pb-0">
               <div>
@@ -74,15 +76,13 @@ export function RoleGrantsCard({
               {!isHeld ? (
                 <Button
                   variant="outline"
-                  disabled={changing !== undefined}
-                  onClick={() => onChange({ role, isGranted: true })}
+                  disabled={disabled}
+                  onClick={() => onChange({ role, action: 'grant' })}
                 >
-                  {isChanging ? 'กำลังให้สิทธิ์…' : `ให้${GRANT_NAMES[role]}`}
+                  {underWay === 'grant' ? 'กำลังให้สิทธิ์…' : `ให้${GRANT_NAMES[role]}`}
                 </Button>
               ) : role === 'admin' && otherAdmins === 0 ? (
-                <p className="max-w-[65ch] font-medium">
-                  คนนี้เป็น admin คนเดียว จึงถอนสิทธิ์ไม่ได้ ให้สิทธิ์ admin กับบุคลากรอีกคนก่อน
-                </p>
+                <p className="max-w-[65ch] font-medium">{lastAdminReason('ถอนสิทธิ์')}</p>
               ) : (
                 <ConfirmStep
                   action={`ถอน${GRANT_NAMES[role]}`}
@@ -93,9 +93,9 @@ export function RoleGrantsCard({
                   ].join(' ')}
                   cancelLabel="ยกเลิกการถอน"
                   pendingLabel="กำลังถอนสิทธิ์…"
-                  isPending={isChanging}
-                  disabled={changing !== undefined}
-                  onConfirm={() => onChange({ role, isGranted: false })}
+                  isPending={underWay === 'revoke'}
+                  disabled={disabled}
+                  onConfirm={() => onChange({ role, action: 'revoke' })}
                 />
               )}
             </li>

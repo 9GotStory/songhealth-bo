@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { failureAdvice } from '@/lib/api';
 import { focusInPlace } from '@/lib/focus';
-import { activeAdmins } from './active-admins';
+import { activeAdmins } from './last-admin';
 import { categoriesQueryOptions, staffListQueryOptions } from './queries';
 import { ROLE_LABELS } from './role-labels';
 import { StaffFinder } from './staff-finder';

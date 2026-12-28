@@ -107,7 +107,7 @@ export async function changeStaff(
     : { refusal: await whyNotSaved(db, before, after) };
 }
 
-export async function takeRole(
+export async function withdrawRole(
   db: D1Database,
   id: number,
   role: Role,

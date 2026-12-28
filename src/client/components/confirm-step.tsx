@@ -10,8 +10,10 @@ interface ConfirmStepProps {
   question: string;
   cancelLabel: string;
   pendingLabel: string;
+  /** While this very action is under way. */
   isPending: boolean;
-  disabled?: boolean;
+  /** While this action or another one that it must wait for is under way. */
+  disabled: boolean;
   onConfirm: () => void;
 }
 
@@ -22,7 +24,7 @@ export function ConfirmStep({
   cancelLabel,
   pendingLabel,
   isPending,
-  disabled = isPending,
+  disabled,
   onConfirm,
 }: ConfirmStepProps) {
   const [isAsking, setIsAsking] = useState(false);

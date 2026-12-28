@@ -763,6 +763,63 @@ describe('Role Grants', () => {
     expect(alert).toHaveFocus();
   });
 
+  it('show the reason in place of the buttons once the API has refused', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(answersFor(officerRecord));
+    open('/2');
+
+    const grants = await card();
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+    // The other admin left after this page had loaded.
+    api['DELETE /api/staff/2/roles/admin'] = errorAnswer(409, 'LAST_ADMIN');
+    Object.assign(api, answersFor(officerRecord, [{ ...head, roles: [] }]));
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+
+    expect(await grants.findByText(/จึงถอนสิทธิ์ไม่ได้/)).toBeInTheDocument();
+    expect(grants.queryByRole('button', { name: 'ถอนสิทธิ์ admin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('ยังเปลี่ยนสิทธิ์ไม่ได้');
+  });
+
+  it('never call a Role Grant that has just gone one that is being given', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...answersFor(officerRecord),
+      'DELETE /api/staff/2/roles/admin': () => Response.json({ staff: onlyScheduleManager }),
+    });
+    open('/2');
+
+    const grants = await card();
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+    // The person has loaded again, and the list has not.
+    Object.assign(api, answersFor(onlyScheduleManager), {
+      'GET /api/staff': () => new Promise(() => {}),
+    });
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+
+    expect(await grants.findByRole('button', { name: 'ให้สิทธิ์ admin' })).toBeDisabled();
+  });
+
+  it('wait for each other and for the status, so no failure goes untold', async () => {
+    const user = userEvent.setup();
+    let fail = () => {};
+    fakeApi({
+      ...answersFor({ ...officerRecord, roles: [] }),
+      'PUT /api/staff/2/roles/admin': () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new TypeError('Failed to fetch'));
+        }),
+    });
+    open('/2');
+
+    const grants = await card();
+    await user.click(grants.getByRole('button', { name: 'ให้สิทธิ์ admin' }));
+    expect(screen.getByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' })).toBeDisabled();
+    fail();
+    expect(await screen.findByRole('alert')).toHaveTextContent('ยังเปลี่ยนสิทธิ์ไม่ได้');
+    expect(screen.getByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' })).toBeEnabled();
+  });
+
   it('cannot be sent twice while one is under way', async () => {
     const user = userEvent.setup();
     fakeApi({

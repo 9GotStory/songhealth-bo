@@ -15,7 +15,7 @@ import {
   useChangeRole,
   useChangeStaff,
 } from './queries';
-import { activeAdmins } from './active-admins';
+import { activeAdmins } from './last-admin';
 import { RoleGrantsCard } from './role-grants-card';
 import { GRANT_NAMES } from './role-labels';
 import { StaffForm, type FormChoices } from './staff-form';
@@ -73,6 +73,7 @@ function EditStaff({ id }: { id: number }) {
 function EditStaffForm({ person }: { person: StaffRecord }) {
   const change = useChangeStaff();
   const changeRole = useChangeRole(person.id);
+  const isChanging = change.isPending || changeRole.isPending;
   const name = staffName(person);
   // The page works without the list. The API refuses to lose the last admin either way.
   const admins = activeAdmins(useQuery(staffListQueryOptions).data ?? []);
@@ -94,7 +95,7 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
             <Notice
               tone="success"
               title={
-                changeRole.variables.isGranted
+                changeRole.variables.action === 'grant'
                   ? `ให้${GRANT_NAMES[changeRole.variables.role]} กับ ${name} แล้ว`
                   : `ถอน${GRANT_NAMES[changeRole.variables.role]} ของ ${name} แล้ว`
               }
@@ -112,6 +113,7 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
               changeRole.mutate(roleChange);
             }}
             changing={changeRole.isPending ? changeRole.variables : undefined}
+            disabled={isChanging}
             error={changeRole.error}
           />
           <StaffStatusCard
@@ -125,6 +127,7 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
               change.mutate({ id: person.id, change: { status } });
             }}
             isChanging={change.isPending}
+            disabled={isChanging}
             error={change.error}
           />
         </>

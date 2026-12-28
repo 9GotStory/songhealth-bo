@@ -4,9 +4,8 @@ import { Notice } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
-import { LEAVES_ONE_ADMIN } from './active-admins';
+import { adminChangeAdvice, lastAdminReason, LEAVES_ONE_ADMIN } from './last-admin';
 import { STATUS_LABELS } from './staff-status';
 
 interface StaffStatusCardProps {
@@ -17,6 +16,8 @@ interface StaffStatusCardProps {
   /** Asks for the change. What follows a success is up to the page. */
   onChange: (status: StaffStatus) => void;
   isChanging: boolean;
+  /** While anything about this person is being changed. */
+  disabled: boolean;
   /** Why the last change did not happen. */
   error: Error | null;
 }
@@ -28,6 +29,7 @@ export function StaffStatusCard({
   otherAdmins,
   onChange,
   isChanging,
+  disabled,
   error,
 }: StaffStatusCardProps) {
   const isActive = status === 'active';
@@ -43,17 +45,15 @@ export function StaffStatusCard({
       </p>
       {error && (
         <Notice tone="error" title="ยังเปลี่ยนสถานะไม่ได้" ref={focusOnMount}>
-          {failureAdvice(error)}
+          {adminChangeAdvice(error)}
         </Notice>
       )}
       {!isActive ? (
-        <Button variant="outline" disabled={isChanging} onClick={() => onChange('active')}>
+        <Button variant="outline" disabled={disabled} onClick={() => onChange('active')}>
           {isChanging ? 'กำลังเปลี่ยน…' : 'เปลี่ยนเป็นปฏิบัติงานอยู่'}
         </Button>
       ) : otherAdmins === 0 ? (
-        <p className="max-w-[65ch] font-medium">
-          คนนี้เป็น admin คนเดียว จึงเปลี่ยนเป็นไม่ปฏิบัติงานไม่ได้ ให้สิทธิ์ admin กับบุคลากรอีกคนก่อน
-        </p>
+        <p className="max-w-[65ch] font-medium">{lastAdminReason('เปลี่ยนเป็นไม่ปฏิบัติงาน')}</p>
       ) : (
         <ConfirmStep
           action="เปลี่ยนเป็นไม่ปฏิบัติงาน"
@@ -65,6 +65,7 @@ export function StaffStatusCard({
           cancelLabel="ยกเลิกการเปลี่ยน"
           pendingLabel="กำลังเปลี่ยน…"
           isPending={isChanging}
+          disabled={disabled}
           onConfirm={() => onChange('inactive')}
         />
       )}
