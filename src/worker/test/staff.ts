@@ -48,7 +48,7 @@ export async function addStaff({
       .bind(row.id, role)
       .run();
   }
-  // Written last to first, so a test notices when the order does not come from sort_order.
+  // Written last to first, so the order can only come from sort_order.
   for (const [index, title] of [...assignedPositions.entries()].reverse()) {
     await db
       .prepare(

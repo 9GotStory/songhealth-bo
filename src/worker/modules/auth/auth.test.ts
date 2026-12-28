@@ -19,7 +19,7 @@ describe('session', () => {
     const staffId = await addStaff({
       firstName: 'ตัวอย่าง',
       department: 'กลุ่มงานควบคุมโรค',
-      assignedPositions: ['หัวหน้ากลุ่มงาน', 'เลขานุการ'],
+      assignedPositions: ['เลขานุการ', 'หัวหน้ากลุ่มงาน'],
       roles: ['schedule_manager', 'admin'],
     });
 
@@ -34,7 +34,7 @@ describe('session', () => {
         name: 'นายตัวอย่าง ทดสอบ',
         department: 'กลุ่มงานควบคุมโรค',
         position: 'นักวิชาการสาธารณสุข',
-        assignedPositions: ['หัวหน้ากลุ่มงาน', 'เลขานุการ'],
+        assignedPositions: ['เลขานุการ', 'หัวหน้ากลุ่มงาน'],
         roles: ['admin', 'schedule_manager'],
       },
     };
