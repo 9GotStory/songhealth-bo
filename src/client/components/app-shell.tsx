@@ -65,7 +65,7 @@ export function AppShell({ person, menu, onSignOut, children }: AppShellProps) {
     <div className="min-h-dvh lg:grid lg:grid-cols-[18rem_minmax(0,1fr)]">
       <a
         href="#main"
-        className="pointer-events-none fixed top-20 left-4 z-30 rounded-pill bg-accent-warm px-4 py-2 text-14 font-medium text-text-primary opacity-0 focus:pointer-events-auto focus:opacity-100"
+        className="pointer-events-none fixed top-20 left-4 z-30 flex min-h-11 items-center rounded-pill bg-accent-warm px-4 py-2 text-14 font-medium text-text-primary opacity-0 focus:pointer-events-auto focus:opacity-100"
       >
         ข้ามไปยังเนื้อหาหลัก
       </a>
@@ -118,9 +118,9 @@ export function AppShell({ person, menu, onSignOut, children }: AppShellProps) {
         >
           <div className="border-b px-3 pt-1 pb-4 wrap-anywhere">
             <p className="font-heading text-row-title text-brand-dark">{person.name}</p>
-            <p className="text-14 text-text-secondary-on-soft">{person.position}</p>
+            <p className="text-14 text-text-secondary">{person.position}</p>
             {person.department && (
-              <p className="text-14 text-text-secondary-on-soft">{person.department}</p>
+              <p className="text-14 text-text-secondary">{person.department}</p>
             )}
           </div>
           <nav aria-label="เมนูหลัก" className="mt-3">
@@ -136,10 +136,14 @@ export function AppShell({ person, menu, onSignOut, children }: AppShellProps) {
                     <li key={to}>
                       <NavLink
                         to={to}
-                        onClick={() => setOpen(false)}
+                        onClick={() => {
+                          setOpen(false);
+                          // The current page's own link changes no path, and closing the menu hides it.
+                          mainRef.current?.focus({ preventScroll: true });
+                        }}
                         className={({ isActive }) =>
                           cn(
-                            'flex min-h-12 items-center gap-3 rounded-14 px-3 py-2 text-brand-dark -outline-offset-3 hover:bg-surface-soft motion-safe:transition-colors',
+                            'flex min-h-12 items-center gap-3 rounded-14 px-3 py-2 text-brand-dark hover:bg-surface-soft motion-safe:transition-colors',
                             isActive ? 'bg-surface-soft font-semibold' : 'font-medium',
                           )
                         }

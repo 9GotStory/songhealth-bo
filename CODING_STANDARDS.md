@@ -41,7 +41,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **Zero-codegen boundaries**: keep React Router in Library mode and API calls on Hono RPC (`hc<AppType>`).
 - **Server state in TanStack Query**: define reusable `queryOptions` and mutation hooks in `src/client/modules/<name>/queries.ts`.
 - **Validate API responses**: parse every success response with a schema from `src/shared/schemas/` via `parseApiResponse` (`src/client/lib/api.ts`) before a query or mutation returns it; Hono RPC types describe what the Worker should send, not what arrived. Cover each response schema in the Module's Worker tests against real Worker output so the client never rejects a valid response.
-- **UI primitives**: place shadcn/ui primitives under `src/client/components/ui/` and add new ones via `pnpm dlx shadcn@latest add ...`.
+- **UI primitives**: place shadcn/ui primitives under `src/client/components/ui/` and start new ones from the shadcn/ui source. `shadcn add` installs packages of its own, so follow `DESIGN.md` ("การเพิ่มส่วนประกอบจาก shadcn/ui") before running it.
 - **Project design system**: honor a committed project-level `DESIGN.md` (Open `DESIGN.md` Spec) when present; never invent or silently overwrite established design tokens, and keep `.impeccable/` runtime artifacts ignored.
 - **Accessible forms**: provide labels (`<label>` or `aria-label`), `role="alert"` for errors, and disable submit buttons while mutations are pending.
 

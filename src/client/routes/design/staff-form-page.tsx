@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { FormField, OptionalMark } from '@/components/form-field';
 import { Notice } from '@/components/notice';
@@ -25,7 +25,13 @@ export function StaffFormPage() {
     [...NAME_PREFIXES].reverse().find((word) => person?.name.startsWith(word)) ?? NAME_PREFIXES[0];
   const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Partial<Record<RequiredField, string>>>({});
-  const [savedName, setSavedName] = useState<string | null>(null);
+  const savedRef = useRef<HTMLDivElement>(null);
+  const [saved, setSaved] = useState<{ name: string } | null>(null);
+
+  // The notice stands above the form, out of sight of the button at its end.
+  useEffect(() => {
+    savedRef.current?.focus();
+  }, [saved]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -35,7 +41,7 @@ export function StaffFormPage() {
     );
 
     setErrors(Object.fromEntries(missing.map((field) => [field, REQUIRED[field]])));
-    setSavedName(missing.length === 0 ? String(values.get('name')) : null);
+    setSaved(missing.length === 0 ? { name: String(values.get('name')) } : null);
 
     const first = missing[0] && formRef.current?.elements.namedItem(missing[0]);
     if (first instanceof HTMLElement) {
@@ -55,9 +61,9 @@ export function StaffFormPage() {
             กรอกช่องที่มีข้อความสีแดงให้ครบ แล้วบันทึกอีกครั้ง
           </Notice>
         )}
-        {savedName && <Notice tone="success" title={`บันทึก ${savedName} แล้ว`} />}
+        {saved && <Notice ref={savedRef} tone="success" title={`บันทึก ${saved.name} แล้ว`} />}
         <Card className="space-y-8 p-5 sm:p-7">
-          <section className="space-y-5">
+          <section className="space-y-6">
             <h2 className="text-card-title">ตัวบุคลากร</h2>
             <FormField
               label="รหัสบุคลากร"
@@ -77,7 +83,7 @@ export function StaffFormPage() {
                 />
               )}
             </FormField>
-            <div className="grid gap-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+            <div className="grid gap-6 sm:grid-cols-[11rem_minmax(0,1fr)]">
               <FormField label="คำนำหน้า">
                 {(control) => (
                   <NativeSelect {...control} name="prefix" defaultValue={prefix}>
@@ -104,40 +110,50 @@ export function StaffFormPage() {
                 วันเกิด
                 <OptionalMark />
               </legend>
-              <div className="mt-1.5 flex flex-wrap gap-2 sm:max-w-md">
-                <Input
-                  aria-label="วันที่"
-                  name="birthDay"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  placeholder="วันที่"
-                  className="w-auto flex-[1_1_4rem] px-3"
-                />
-                <NativeSelect
-                  aria-label="เดือน"
-                  name="birthMonth"
-                  defaultValue=""
-                  className="flex-[3_1_8rem] [&_select]:pr-9 [&_select]:pl-3"
-                >
-                  <option value="">เดือน</option>
-                  {MONTHS.map((month, index) => (
-                    <option key={month} value={index + 1}>
-                      {month}
-                    </option>
-                  ))}
-                </NativeSelect>
-                <Input
-                  aria-label="ปี พ.ศ."
-                  name="birthYear"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  placeholder="ปี พ.ศ."
-                  className="w-auto flex-[1_1_5.5rem] px-3"
-                />
+              <div className="mt-1 flex flex-wrap gap-2 sm:max-w-md">
+                <FormField label="วันที่" className="flex-[1_1_4rem]">
+                  {(control) => (
+                    <Input
+                      {...control}
+                      name="birthDay"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="px-3"
+                    />
+                  )}
+                </FormField>
+                <FormField label="เดือน" className="flex-[3_1_8rem]">
+                  {(control) => (
+                    <NativeSelect
+                      {...control}
+                      name="birthMonth"
+                      defaultValue=""
+                      className="[&_select]:pr-9 [&_select]:pl-3"
+                    >
+                      <option value="">ยังไม่เลือก</option>
+                      {MONTHS.map((month, index) => (
+                        <option key={month} value={index + 1}>
+                          {month}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  )}
+                </FormField>
+                <FormField label="ปี พ.ศ." className="flex-[1_1_5.5rem]">
+                  {(control) => (
+                    <Input
+                      {...control}
+                      name="birthYear"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="px-3"
+                    />
+                  )}
+                </FormField>
               </div>
             </fieldset>
           </section>
-          <section className="space-y-5 border-t pt-7">
+          <section className="space-y-6 border-t pt-8">
             <h2 className="text-card-title">งานและตำแหน่ง</h2>
             <FormField label="กลุ่มงาน">
               {(control) => (

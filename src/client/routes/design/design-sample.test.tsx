@@ -37,6 +37,16 @@ describe('sample shell', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('main')).toHaveFocus();
   });
+
+  it('keeps focus on the page when its own menu link is chosen', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    await user.click(await screen.findByRole('button', { name: 'เมนู' }));
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
 });
 
 describe('sample list', () => {
@@ -60,6 +70,7 @@ describe('sample list', () => {
 
     await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
     expect(screen.getByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'ค้นหาบุคลากร' })).toHaveFocus();
   });
 
   it('shows someone who has left only under their own status', async () => {
@@ -89,6 +100,7 @@ describe('sample list', () => {
 
     await user.click(screen.getByRole('button', { name: 'โหลดรายชื่ออีกครั้ง' }));
     expect(screen.getByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('invites the first entry when there is nobody yet', async () => {
@@ -116,7 +128,17 @@ describe('sample form', () => {
     );
   });
 
-  it('says what was saved', async () => {
+  it('groups the three parts of a birth date under one name', async () => {
+    renderWithProviders(<App />, ['/design/staff/new']);
+
+    const birthDate = await screen.findByRole('group', { name: /วันเกิด/ });
+    expect(within(birthDate).getByText('วันที่')).toBeVisible();
+    expect(within(birthDate).getByRole('textbox', { name: 'วันที่' })).toBeInTheDocument();
+    expect(within(birthDate).getByRole('combobox', { name: 'เดือน' })).toBeInTheDocument();
+    expect(within(birthDate).getByRole('textbox', { name: 'ปี พ.ศ.' })).toBeInTheDocument();
+  });
+
+  it('says what was saved and moves focus to it', async () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/design/staff/new']);
 
@@ -127,6 +149,7 @@ describe('sample form', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('บันทึก ทดสอบ บันทึกแล้ว แล้ว');
+    expect(screen.getByRole('status')).toHaveFocus();
   });
 });
 

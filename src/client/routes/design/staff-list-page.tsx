@@ -1,5 +1,5 @@
 import { ChevronRight, Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChoiceChips } from '@/components/choice-chips';
 import { PeopleDrawing } from '@/components/illustrations';
@@ -66,6 +66,7 @@ function AddStaffLink() {
 }
 
 function StaffList() {
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [status, setStatus] = useState<StaffStatus | 'all'>('active');
@@ -88,6 +89,7 @@ function StaffList() {
               className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-brand-dark"
             />
             <Input
+              ref={searchRef}
               type="search"
               aria-label="ค้นหาบุคลากร"
               placeholder="ชื่อ หรือรหัสบุคลากร"
@@ -136,6 +138,7 @@ function StaffList() {
                 setSearch('');
                 setDepartment('');
                 setStatus('active');
+                searchRef.current?.focus();
               }}
             >
               ล้างตัวกรอง

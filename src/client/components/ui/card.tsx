@@ -34,7 +34,7 @@ export function CardDescription({
   className,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>): React.JSX.Element {
-  return <p className={cn('text-15 text-text-secondary-on-soft', className)} {...props} />;
+  return <p className={cn('text-15 text-text-secondary', className)} {...props} />;
 }
 
 export function CardContent({

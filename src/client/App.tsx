@@ -33,11 +33,11 @@ function StarterApp() {
   const { pathname } = useLocation();
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div lang="en" className="min-h-screen bg-background text-foreground">
       <header className="border-b">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <span className="text-sm font-semibold tracking-tight">songhealth-bo</span>
-          <nav aria-label="Primary" className="flex items-center gap-4 text-sm">
+          <span className="text-14 font-semibold tracking-tight">songhealth-bo</span>
+          <nav aria-label="Primary" className="flex items-center gap-4 text-14">
             <NavLink
               to="/"
               end

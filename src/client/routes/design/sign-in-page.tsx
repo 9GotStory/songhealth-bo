@@ -9,6 +9,7 @@ import {
   ShieldDrawing,
 } from '@/components/illustrations';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 
 export function SignInPage() {
   const navigate = useNavigate();
@@ -30,8 +31,8 @@ export function SignInPage() {
           <PeopleDrawing className="size-24" />
           <ShieldDrawing className="size-18 rotate-8" />
         </div>
-        <h1 className="mt-5 text-headline wrap-anywhere">{SYSTEM_NAME}</h1>
-        <div className="mt-7 rounded-28 border border-transparent bg-surface-base p-5 text-left shadow-lift sm:p-7">
+        <h1 className="mt-6 text-headline wrap-anywhere">{SYSTEM_NAME}</h1>
+        <Card className="mt-8 rounded-28 p-5 text-left shadow-lift sm:p-7">
           <div className="flex items-center gap-3">
             <BrandMark />
             <p className="min-w-0 font-heading text-row-title text-brand-dark">
@@ -39,13 +40,13 @@ export function SignInPage() {
             </p>
           </div>
           <p className="mt-4 text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน เข้าใช้ด้วยบัญชี LINE ของตัวเอง</p>
-          <Button className="mt-5 w-full" onClick={() => void navigate('/design/staff')}>
+          <Button className="mt-6 w-full" onClick={() => void navigate('/design/staff')}>
             เข้าใช้ด้วย LINE
           </Button>
           <p className="mt-4 text-15 text-pretty text-text-secondary">
             เข้าใช้ครั้งแรก เตรียมรหัสบุคลากรไว้ขอผูก LINE แล้วรอ admin อนุมัติ
           </p>
-        </div>
+        </Card>
       </div>
     </main>
   );

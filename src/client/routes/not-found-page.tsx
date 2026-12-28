@@ -4,14 +4,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 export function NotFoundPage() {
   return (
-    <Card>
+    <Card lang="th">
       <CardHeader>
-        <CardTitle>Page not found</CardTitle>
-        <CardDescription>The page you are looking for does not exist.</CardDescription>
+        <CardTitle>ไม่พบหน้านี้</CardTitle>
+        <CardDescription>ที่อยู่ของหน้าอาจผิด หรือหน้านี้ไม่มีแล้ว</CardDescription>
       </CardHeader>
       <CardContent>
         <Button asChild>
-          <Link to="/">Back to Items</Link>
+          <Link to="/">กลับหน้าแรก</Link>
         </Button>
       </CardContent>
     </Card>

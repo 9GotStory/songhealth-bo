@@ -26,8 +26,8 @@ describe('App when a page crashes', () => {
   it('shows the error fallback and keeps the primary navigation', () => {
     renderWithProviders(<App />, ['/']);
 
-    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'โหลดหน้านี้อีกครั้ง' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
   });
 
@@ -35,11 +35,11 @@ describe('App when a page crashes', () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/']);
 
-    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Health' }));
 
     expect(await screen.findByText('connected')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).not.toBeInTheDocument();
   });
 });

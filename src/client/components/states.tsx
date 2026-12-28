@@ -30,10 +30,9 @@ interface LoadErrorProps {
   children: ReactNode;
   retryLabel: string;
   onRetry: () => void;
-  retrying?: boolean;
 }
 
-export function LoadError({ title, children, retryLabel, onRetry, retrying }: LoadErrorProps) {
+export function LoadError({ title, children, retryLabel, onRetry }: LoadErrorProps) {
   return (
     <Card className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:p-7">
       <span className="flex size-12 shrink-0 items-center justify-center rounded-14 bg-status-error-soft text-status-error">
@@ -44,7 +43,15 @@ export function LoadError({ title, children, retryLabel, onRetry, retrying }: Lo
           <h2 className="text-card-title">{title}</h2>
           <p className="mt-1 max-w-[65ch]">{children}</p>
         </div>
-        <Button variant="outline" className="mt-4" onClick={onRetry} disabled={retrying}>
+        <Button
+          variant="outline"
+          className="mt-4"
+          onClick={(event) => {
+            // What loads next replaces this button, so focus moves to the page before it goes.
+            event.currentTarget.closest('main')?.focus({ preventScroll: true });
+            onRetry();
+          }}
+        >
           <RefreshCw aria-hidden="true" />
           {retryLabel}
         </Button>
@@ -54,14 +61,14 @@ export function LoadError({ title, children, retryLabel, onRetry, retrying }: Lo
 }
 
 /** Holds a list's place while it loads. The words are for a screen reader. */
-export function ListSkeleton({ label, rows = 5 }: { label: string; rows?: number }) {
+export function ListSkeleton({ label }: { label: string }) {
   return (
     <Card>
       <p role="status" className="sr-only">
         {label}
       </p>
       <div aria-hidden="true" className="divide-y px-5 sm:px-7">
-        {Array.from({ length: rows }, (_, row) => (
+        {Array.from({ length: 5 }, (_, row) => (
           <div key={row} className="space-y-2.5 py-5">
             <Skeleton className="h-5 w-3/5 max-w-64" />
             <Skeleton className="h-4 w-4/5 max-w-96" />
