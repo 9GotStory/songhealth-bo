@@ -83,11 +83,12 @@ describe('the Staff Directory', () => {
       .run();
 
     const text = await readBy(await signInAs(await addStaff()));
-    const { staff } = staffDirectoryResponseSchema.parse(JSON.parse(text));
+    const body: unknown = JSON.parse(text);
+    const { staff } = staffDirectoryResponseSchema.parse(body);
 
-    // The raw answer, so a field that nobody allowed fails here even when the schema drops it.
-    const raw = (JSON.parse(text) as { staff: { id: number }[] }).staff;
-    expect(raw.find(({ id }) => id === colleague)).toEqual({
+    // The schema drops what it does not name, so an answer with any other field differs from it.
+    expect(body).toEqual({ staff });
+    expect(staff.find(({ id }) => id === colleague)).toEqual({
       id: colleague,
       name: 'นายเพื่อนร่วมงาน ทดสอบ',
       departmentId: expect.any(Number),
@@ -96,7 +97,6 @@ describe('the Staff Directory', () => {
       assignedPositions: ['หัวหน้ากลุ่มงาน', 'เลขานุการ'],
       birthday: '04-02',
     });
-    expect(staff).toEqual(raw);
     expect(text).not.toMatch(/1985|SECRET-CODE|secret-line-user/);
   });
 

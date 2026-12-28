@@ -94,7 +94,15 @@ export async function findStaffDetails(
     .first<StaffDetails>();
 }
 
-type StaffListRow = Omit<StaffListEntry, 'assignedPositions'> & { assignedPositions: string };
+/** A row whose Assigned Positions are still one JSON text. */
+type RowOf<Person extends { assignedPositions: string[] }> = Omit<Person, 'assignedPositions'> & {
+  assignedPositions: string;
+};
+
+const readPositions = <Row extends { assignedPositions: string }>(row: Row) => ({
+  ...row,
+  assignedPositions: JSON.parse(row.assignedPositions) as string[],
+});
 
 export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
   const { results } = await db
@@ -113,17 +121,10 @@ export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
         ORDER BY staff.status, staff.staff_code
         LIMIT 500`,
     )
-    .all<StaffListRow>();
+    .all<RowOf<StaffListEntry>>();
 
-  return results.map((row) => ({
-    ...row,
-    assignedPositions: JSON.parse(row.assignedPositions) as string[],
-  }));
+  return results.map(readPositions);
 }
-
-type StaffDirectoryRow = Omit<StaffDirectoryEntry, 'assignedPositions'> & {
-  assignedPositions: string;
-};
 
 /** Whatever this selects reaches every Staff, so it never selects a year of birth or a Staff Code. */
 export async function listStaffDirectory(db: D1Database): Promise<StaffDirectoryEntry[]> {
@@ -143,15 +144,10 @@ export async function listStaffDirectory(db: D1Database): Promise<StaffDirectory
         ORDER BY departments.sort_order, departments.id, staff.staff_code
         LIMIT 500`,
     )
-    .all<StaffDirectoryRow>();
+    .all<RowOf<StaffDirectoryEntry>>();
 
-  return results.map((row) => ({
-    ...row,
-    assignedPositions: JSON.parse(row.assignedPositions) as string[],
-  }));
+  return results.map(readPositions);
 }
-
-type StaffRecordRow = Omit<StaffRecord, 'assignedPositions'> & { assignedPositions: string };
 
 export async function findStaffRecord(
   db: D1Database,
@@ -175,8 +171,8 @@ export async function findStaffRecord(
         WHERE id = ?1`,
     )
     .bind(staffId)
-    .first<StaffRecordRow>();
-  return row && { ...row, assignedPositions: JSON.parse(row.assignedPositions) as string[] };
+    .first<RowOf<StaffRecord>>();
+  return row && readPositions(row);
 }
 
 /** Returns the new id, or `null` when the code is taken or a category is not open. */
