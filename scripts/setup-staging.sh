@@ -245,15 +245,30 @@ staging_value() {
 
 is_set() { [[ -n "$1" && "$1" != REPLACE_WITH_* ]]; }
 
-# fill_config PLACEHOLDER VALUE. Callers check VALUE first, so it is safe inside sed.
+# fill_config PLACEHOLDER VALUE [PLACEHOLDER VALUE]... writes the file once, so values that
+# belong together are never half there. Callers check each VALUE first, so it is safe inside sed.
 fill_config() {
-  local tmp
-  grep -q "'$1'" "$CONFIG" || stop "ไม่พบ $1 ใน $CONFIG ตรวจไฟล์นี้ก่อน"
+  local tmp edits=() values=()
+  while (( $# )); do
+    grep -q "'$1'" "$CONFIG" || stop "ไม่พบ $1 ใน $CONFIG ตรวจไฟล์นี้ก่อน"
+    edits+=(-e "s/'$1'/'$2'/")
+    values+=("$2")
+    shift 2
+  done
   tmp=$(mktemp)
-  sed "s/'$1'/'$2'/" "$CONFIG" > "$tmp"
+  sed "${edits[@]}" "$CONFIG" > "$tmp"
   cat "$tmp" > "$CONFIG"
   rm -f "$tmp"
-  ok "ใส่ $2 ใน $CONFIG"
+  ok "ใส่ ${values[*]} ใน $CONFIG"
+}
+
+# variable_of NAME [--env staging] prints a GitHub variable, or nothing when it is not set.
+# It fails only when GitHub does not answer.
+variable_of() {
+  local name="$1"
+  shift
+  gh variable list "$@" --repo "$REPO" --json name,value \
+    --jq ".[] | select(.name == \"$name\") | .value"
 }
 
 find_database() {
@@ -290,7 +305,9 @@ main_problems() {
       break
     fi
   done
-  [[ "$main_app" == *requireSession* ]] || echo "API ใน main ยังไม่ได้บังคับให้ล็อกอิน (ข้อ 90)"
+  # The line that closes every route; a mention of requireSession elsewhere is not enough.
+  grep -qE "^baseApp\.use\('/api/\*', .*requireSession" <<< "$main_app" ||
+    echo "API ใน main ยังไม่ได้บังคับให้ล็อกอิน (ข้อ 90)"
   if git cat-file -e origin/main:src/worker/modules/items 2>/dev/null; then
     echo "Module ตัวอย่าง items ยังอยู่ใน main (ข้อ 90)"
   fi
@@ -317,7 +334,7 @@ banner "ตั้งค่า Staging ของ songhealth-bo"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
 stage "บัญชีที่ใช้"
-local tool access who accounts count choice account_name
+local tool access who accounts count choice account account_name
 for tool in node pnpm git gh curl; do
   command -v "$tool" >/dev/null 2>&1 || stop "ไม่พบคำสั่ง $tool ในเครื่องนี้ ติดตั้งก่อน"
 done
@@ -348,9 +365,9 @@ if (( count > 1 )); then
   ask_valid choice "เลขของบัญชี:" "^[1-9][0-9]{0,3}$" "พิมพ์เฉพาะตัวเลข"
   (( choice <= count )) || stop "ไม่มีบัญชีเลข $choice"
 fi
-accounts=$(sed -n "${choice}p" <<< "$accounts")
-account_name=${accounts#* }
-export CLOUDFLARE_ACCOUNT_ID=${accounts%% *}
+account=$(sed -n "${choice}p" <<< "$accounts")
+account_name=${account#* }
+export CLOUDFLARE_ACCOUNT_ID=${account%% *}
 
 say "repo ใน GitHub:  $REPO"
 say "บัญชี Cloudflare: $account_name"
@@ -374,8 +391,7 @@ else
   fi
   [[ "$database_id" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
     stop "อ่านรหัสของฐานข้อมูลไม่ได้"
-  fill_config REPLACE_WITH_STAGING_D1_NAME "$DATABASE"
-  fill_config REPLACE_WITH_STAGING_D1_ID "$database_id"
+  fill_config REPLACE_WITH_STAGING_D1_NAME "$DATABASE" REPLACE_WITH_STAGING_D1_ID "$database_id"
   note "ตรวจเอง: git diff $CONFIG ต้องเปลี่ยนเฉพาะ name กับ id ของ staging"
   next
 fi
@@ -383,13 +399,13 @@ fi
 # ── 3 ─────────────────────────────────────────────────────────────────────
 stage "GitHub Environment และที่อยู่ของ Staging"
 local app_url subdomain
-app_url=$(gh variable get APP_URL --env staging --repo "$REPO" 2>/dev/null || true)
+gh api "repos/$REPO/environments/staging" >/dev/null 2>&1 ||
+  gh api --method PUT "repos/$REPO/environments/staging" >/dev/null ||
+  stop "สร้าง Environment staging ใน GitHub ไม่สำเร็จ"
+app_url=$(variable_of APP_URL --env staging) || stop "อ่านตัวแปรจาก GitHub ไม่ได้"
 if [[ -n "$app_url" ]]; then
   already "Environment staging มี APP_URL เป็น $app_url"
 else
-  gh api "repos/$REPO/environments/staging" >/dev/null 2>&1 ||
-    gh api --method PUT "repos/$REPO/environments/staging" >/dev/null ||
-    stop "สร้าง Environment staging ใน GitHub ไม่สำเร็จ"
   ok "มี Environment staging ใน GitHub แล้ว"
   say "ที่อยู่ของ Staging ลงท้ายด้วยชื่อ workers.dev ของบัญชี Cloudflare"
   open_url "https://dash.cloudflare.com/?to=/:account/workers-and-pages"
@@ -398,10 +414,14 @@ else
   while true; do
     ask subdomain "ชื่อ subdomain:" || stop "ยังไม่ได้รับชื่อ subdomain"
     subdomain=${subdomain#https://}; subdomain=${subdomain%/}; subdomain=${subdomain%.workers.dev}
-    [[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && break
-    warn "ใส่เฉพาะชื่อ เช่น my-office จาก my-office.workers.dev"
+    if [[ ! "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+      warn "ใส่เฉพาะชื่อ เช่น my-office จาก my-office.workers.dev"
+      continue
+    fi
+    app_url="https://$WORKER.$subdomain.workers.dev"
+    say "ที่อยู่ของ Staging จะเป็น $app_url"
+    confirm "ชื่อ $subdomain ตรงกับหน้าจอของ Cloudflare ใช่ไหม" && break
   done
-  app_url="https://$WORKER.$subdomain.workers.dev"
   gh variable set APP_URL --env staging --repo "$REPO" --body "$app_url" >/dev/null ||
     stop "ใส่ APP_URL ใน GitHub ไม่สำเร็จ"
   ok "ใส่ APP_URL เป็น $app_url"
@@ -421,6 +441,7 @@ else
   if ! grep -qx CLOUDFLARE_API_TOKEN <<< "$secret_names"; then
     say "สร้าง API token ที่ทำได้เฉพาะ deploy ระบบนี้"
     open_url "https://dash.cloudflare.com/profile/api-tokens"
+    note "ถ้ารอบก่อนสร้างไว้แล้วแต่ยังไม่ได้วาง ให้กดเมนูสามจุดของ token นั้นแล้วเลือก Roll แทน"
     step "กด Create token แล้วเลือกสร้างเองแบบเริ่มจากว่าง (Start from scratch หรือ Custom token)"
     step "ชื่อ: $WORKER deploy"
     step "สิทธิ์ระดับ Account 2 ข้อ: Workers Scripts เป็น Edit และ D1 เป็น Edit"
@@ -437,7 +458,7 @@ else
     unset api_token
   fi
   set_env_secret CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
-  note "ตรวจเอง: gh secret list --env staging ต้องมีชื่อครบ 2 ค่า"
+  note "ตรวจเอง: gh secret list --env staging --repo $REPO ต้องมีชื่อครบ 2 ค่า"
   next
 fi
 
@@ -453,6 +474,7 @@ else
   step "เลือก Provider เดียวกับที่ระบบเดิมใช้อยู่"
   warn "ช่องทางที่สร้างแล้วย้าย Provider ไม่ได้ และรหัสผู้ใช้ LINE เหมือนกันเฉพาะใต้ Provider เดียวกัน"
   confirm "หน้าจออยู่ที่ Provider ของระบบเดิมแล้วใช่ไหม" || stop "ยังไม่ได้สร้างช่องทาง LINE"
+  note "ถ้ารอบก่อนสร้างช่องทางของ Staging ไว้แล้ว ให้เปิดช่องทางนั้น ไม่ต้องสร้างใหม่"
   step "ในแท็บ Channels เลือกสร้างช่องทางแบบ LINE Login"
   step "Region to provide the service: Thailand"
   step "Channel name: SongHealth Office Staging (LINE ไม่ให้มีคำว่า LINE ในชื่อ)"
@@ -462,6 +484,7 @@ else
   note "Channel secret ไม่ต้องคัดลอก ระบบนี้ไม่ได้ใช้"
   ask_valid channel_id "Channel ID:" "^[0-9]{6,20}$" "Channel ID มีเฉพาะตัวเลข"
   fill_config REPLACE_WITH_STAGING_LINE_CHANNEL_ID "$channel_id"
+  note "ตรวจเอง: Channel ID ข้างบนต้องตรงกับแท็บ Basic settings ของ SongHealth Office Staging"
   note "สถานะ Developing: เข้าใช้ได้เฉพาะบัญชี LINE ที่มีบทบาท Admin หรือ Tester ในแท็บ Roles"
   note "ให้คนอื่นช่วยทดสอบ: เชิญเป็น Tester ในแท็บ Roles ไม่ต้องกด Published ซึ่งย้อนกลับไม่ได้"
   next
@@ -476,7 +499,8 @@ if is_set "$liff_id"; then
 else
   say "LIFF app ทำให้เปิด Staging จากในแอป LINE ได้"
   open_url "https://developers.line.biz/console/"
-  step "ในช่องทางที่เพิ่งสร้าง เปิดแท็บ LIFF แล้วกด Add"
+  note "ถ้ารอบก่อนเพิ่ม LIFF app ของ Staging ไว้แล้ว ให้คัดลอก LIFF ID ของอันนั้น ไม่ต้องเพิ่มใหม่"
+  step "เปิดช่องทางของ Staging ($channel_id) ไปที่แท็บ LIFF แล้วกด Add"
   step "LIFF app name: SongHealth Office Staging"
   step "Size: Full"
   step "Endpoint URL: $app_url"
@@ -513,7 +537,7 @@ fi
 # ── 8 ─────────────────────────────────────────────────────────────────────
 stage "เปิด deploy และขึ้น Staging ครั้งแรก"
 local deploys session_status local_status
-deploys=$(gh variable get ENABLE_CLOUDFLARE_DEPLOY --repo "$REPO" 2>/dev/null || true)
+deploys=$(variable_of ENABLE_CLOUDFLARE_DEPLOY) || stop "อ่านตัวแปรจาก GitHub ไม่ได้"
 if [[ "$deploys" != true ]]; then
   say "เมื่อเปิดแล้ว ทุกครั้งที่งานถูกรวมเข้า main ระบบจะขึ้น Staging เอง"
   note "production ยังขึ้นไม่ได้ เพราะยังไม่มีฐานข้อมูลและค่าลับของตัวเอง"
@@ -533,17 +557,23 @@ if ! staging_answers "$app_url"; then
   pause "เมื่อเป็นสีเขียวแล้วกด Enter"
   until staging_answers "$app_url"; do
     warn "Staging ยังไม่ตอบ ที่อยู่ใหม่อาจใช้เวลาสักครู่กว่าจะเปิดได้"
+    note "ถ้า deploy เป็นสีเขียวแต่ยังไม่ตอบ ตรวจว่า $app_url ตรงกับที่อยู่ใน Cloudflare"
+    note "ถ้าไม่ตรง ลบด้วย gh variable delete APP_URL --env staging --repo $REPO"
+    note "แล้วรันสคริปต์นี้ใหม่ และแก้ Endpoint URL ในแท็บ LIFF ของ LINE ให้ตรงกัน"
     confirm "ตรวจอีกครั้งไหม" || stop "Staging ยังไม่ขึ้น"
   done
 fi
 ok "Staging ทำงานและต่อฐานข้อมูลได้"
 session_status=$(status_of "$app_url/api/auth/session")
 local_status=$(status_of "$app_url/api/auth/local/staff")
+if [[ "$session_status" == 000 || "$local_status" == 000 ]]; then
+  stop "ตรวจการล็อกอินของ Staging ไม่ได้ เพราะ Staging ไม่ตอบ"
+fi
 if [[ "$session_status" != 401 || "$local_status" != 403 ]]; then
   warn "เส้นทางที่ต้องล็อกอินตอบ $session_status (ต้องเป็น 401)"
   warn "ทางเข้าแบบบุคลากรสมมติตอบ $local_status (ต้องเป็น 403)"
-  say "ปิด deploy: gh variable set ENABLE_CLOUDFLARE_DEPLOY --body false"
-  stop "Staging ยังไม่ปลอดภัย อย่าใส่ข้อมูลจริง และแจ้งปัญหานี้เป็น issue"
+  say "ปิด deploy: gh variable set ENABLE_CLOUDFLARE_DEPLOY --body false --repo $REPO"
+  stop "Staging ยังไม่ปลอดภัย อย่าใส่ข้อมูลจริง ให้ Claude Code แก้ก่อน และอย่าเปิด issue สาธารณะจนกว่าจะแก้เสร็จ"
 fi
 ok "คนที่ไม่ได้ล็อกอินเรียก API ไม่ได้ และไม่มีทางเข้าแบบบุคลากรสมมติ"
 note "ตรวจเอง: เปิด $app_url/api/health ในเบราว์เซอร์"

@@ -39,6 +39,8 @@ interface State {
   };
   github: {
     repository: string;
+    /** Start of the commands that GitHub does not answer. */
+    failing: string;
     environments: string[];
     variables: Record<string, string>;
     secrets: Record<string, string>;
@@ -83,7 +85,13 @@ function createProject(change: (state: State) => void = () => {}, config = empty
       nextDatabaseId: databaseId,
       validToken: 'example-token-for-the-tests',
     },
-    github: { repository: 'example/project', environments: [], variables: {}, secrets: {} },
+    github: {
+      repository: 'example/project',
+      failing: '',
+      environments: [],
+      variables: {},
+      secrets: {},
+    },
     worker: { deployed: false, sessionStatus: 401, secrets: {} },
     main: {},
   };
@@ -231,7 +239,8 @@ function mainReady(state: State) {
   gitHubReady(state);
   state.main = {
     'cloudflare.config.ts': fill(emptyConfig, withLine),
-    'src/worker/app.ts': "baseApp.use('/api/*', except(PUBLIC_ROUTES, requireSession));",
+    // The real file: the wizard has to recognise how this app closes its routes.
+    'src/worker/app.ts': fs.readFileSync(path.join(scriptsDir, '../src/worker/app.ts'), 'utf8'),
   };
 }
 
@@ -259,12 +268,33 @@ describe.concurrent('setup-staging.sh: GitHub Environment', () => {
     async (typed) => {
       const project = start();
 
-      await project.run(...toEnvironment, typed);
+      await project.run(...toEnvironment, typed, 'y');
 
       expect(project.state().github.environments).toEqual(['staging']);
       expect(project.state().github.variables).toEqual({ 'staging/APP_URL': appUrl });
     },
   );
+
+  it('asks again for the address when the System Owner sees that it is wrong', async () => {
+    const project = start();
+
+    await project.run(...toEnvironment, 'exmaple-office', 'n', 'example-office', 'y');
+
+    expect(project.state().github.variables).toEqual({ 'staging/APP_URL': appUrl });
+  });
+
+  it('keeps the address when GitHub does not answer', async () => {
+    const project = createProject(
+      (state) => {
+        gitHubReady(state);
+        state.github.failing = 'gh variable list';
+      },
+      fill(emptyConfig, withDatabase),
+    );
+
+    expect((await project.run(...toEnvironment, 'other-office', 'y')).status).toBe(1);
+    expect(project.state().github.variables).toEqual({ 'staging/APP_URL': appUrl });
+  });
 
   it('asks again for a token that Cloudflare refuses, and shows neither', async () => {
     const project = start();
@@ -273,6 +303,7 @@ describe.concurrent('setup-staging.sh: GitHub Environment', () => {
     const { screen } = await project.run(
       ...toEnvironment,
       'example-office',
+      'y',
       enter,
       mistyped,
       token,
@@ -347,7 +378,11 @@ describe.concurrent('setup-staging.sh: deploys', () => {
     [
       'has routes that need no session',
       (state) => {
-        state.main['src/worker/app.ts'] = 'const apiRoutes = new Hono();';
+        state.main['src/worker/app.ts'] = [
+          "import { requireSession } from './modules/auth';",
+          "// baseApp.use('/api/*', except(PUBLIC_ROUTES, requireSession));",
+          'const apiRoutes = new Hono();',
+        ].join('\n');
       },
     ],
     [
@@ -405,6 +440,19 @@ describe.concurrent('setup-staging.sh: deploys', () => {
 
     expect(status).toBe(1);
     expect(screen).not.toContain('Setup complete');
+    expect(screen).toContain('--body false --repo example/project');
+  });
+
+  it('does not call Staging unsafe when a check gets no answer', async () => {
+    const project = start((state) => {
+      deployed(state);
+      state.worker.sessionStatus = 0;
+    });
+
+    const { status, screen } = await project.run(...toMain, enter, enter, enter);
+
+    expect(status).toBe(1);
+    expect(screen).not.toContain('--body false');
   });
 });
 

@@ -30,6 +30,7 @@ const env = JSON.parse(fs.readFileSync(workerConfigPath, 'utf8')).env ?? {};
 const databases = Object.entries(env).filter(([, binding]) => binding.type === 'd1');
 
 const errors = [];
+const isPlaceholder = (value) => String(value).includes('REPLACE_WITH_');
 
 if (mode !== MODES[targetEnv]) {
   errors.push(`The output was built with mode "${mode}", expected "${MODES[targetEnv]}".`);
@@ -40,16 +41,16 @@ if (databases.length === 0) {
 }
 
 for (const [binding, { name, id }] of databases) {
-  if (!name || name.includes('REPLACE_WITH_')) {
+  if (!name || isPlaceholder(name)) {
     errors.push(`D1 binding ${binding}: name is missing or still contains a placeholder.`);
   }
-  if (!id || id.includes('REPLACE_WITH_') || DUMMY_D1_IDS.includes(id)) {
+  if (!id || isPlaceholder(id) || DUMMY_D1_IDS.includes(id)) {
     errors.push(`D1 binding ${binding}: id is not bound to a real D1 database.`);
   }
 }
 
 for (const [binding, { type, value }] of Object.entries(env)) {
-  if (type === 'text' && String(value).includes('REPLACE_WITH_')) {
+  if (type === 'text' && isPlaceholder(value)) {
     errors.push(`Text binding ${binding}: still contains a placeholder.`);
   }
 }

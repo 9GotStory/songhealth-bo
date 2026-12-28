@@ -63,6 +63,7 @@ if (tool === 'pnpm' && args[0] === 'preflight:staging') {
 if (tool === 'gh') {
   const { environments, variables, secrets } = state.github;
   if (command.startsWith('gh auth status')) finish(0);
+  if (state.github.failing && command.startsWith(state.github.failing)) finish(1);
   if (command.startsWith('gh repo view')) finish(0, `${state.github.repository} ADMIN\n`);
   if (command.startsWith('gh api --method PUT')) {
     environments.push(args.at(-1).split('/').at(-1));
@@ -71,9 +72,11 @@ if (tool === 'gh') {
   if (command.startsWith('gh api')) {
     finish(environments.includes(args[1].split('/').at(-1)) ? 0 : 1);
   }
-  if (command.startsWith('gh variable get')) {
-    const value = variables[`${scope()}/${args[2]}`];
-    finish(value === undefined ? 1 : 0, value ? `${value}\n` : '');
+  if (command.startsWith('gh variable list')) {
+    if (scope() !== 'repository' && !environments.includes(scope())) finish(1);
+    const wanted = /"([A-Z_]+)"/.exec(option('--jq'))[1];
+    const value = variables[`${scope()}/${wanted}`];
+    finish(0, value ? `${value}\n` : '');
   }
   if (command.startsWith('gh variable set')) {
     variables[`${scope()}/${args[2]}`] = option('--body');
@@ -111,7 +114,10 @@ if (tool === 'curl') {
   }
   if (!state.worker.deployed) finish(22);
   if (url.endsWith('/api/health')) json({ status: 'ok', environment: 'staging' });
-  if (url.endsWith('/api/auth/session')) finish(0, String(state.worker.sessionStatus));
+  if (url.endsWith('/api/auth/session')) {
+    // curl prints 000 when there is no answer.
+    finish(state.worker.sessionStatus ? 0 : 28, String(state.worker.sessionStatus || '000'));
+  }
   if (url.endsWith('/api/auth/local/staff')) finish(0, '403');
 }
 
