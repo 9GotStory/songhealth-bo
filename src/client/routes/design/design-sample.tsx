@@ -1,0 +1,84 @@
+import {
+  Building2,
+  CircleUserRound,
+  ContactRound,
+  History,
+  IdCard,
+  Link2,
+  Users,
+} from 'lucide-react';
+import { Link, Outlet, Route, Routes, useNavigate } from 'react-router';
+import { AppShell, type MenuSection } from '@/components/app-shell';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { OverviewPage } from './overview-page';
+import { ProfilePage } from './profile-page';
+import { SignInPage } from './sign-in-page';
+import { StaffFormPage } from './staff-form-page';
+import { StaffListPage } from './staff-list-page';
+
+const MENU: MenuSection[] = [
+  {
+    items: [
+      { to: '/design/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound },
+      { to: '/design/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound },
+    ],
+  },
+  {
+    label: 'สำหรับ admin',
+    items: [
+      { to: '/design/staff', label: 'บุคลากร', icon: Users },
+      { to: '/design/departments', label: 'กลุ่มงาน', icon: Building2 },
+      { to: '/design/employment-types', label: 'ประเภทบุคลากร', icon: IdCard },
+      { to: '/design/binding-requests', label: 'คำขอผูก LINE', icon: Link2 },
+      { to: '/design/history', label: 'ประวัติการแก้ไข', icon: History },
+    ],
+  },
+];
+
+function SampleShell() {
+  const navigate = useNavigate();
+
+  return (
+    <AppShell
+      person={{
+        name: 'นางสาวสมมติ ตั้งใจงาน',
+        position: 'นักวิชาการสาธารณสุขชำนาญการ',
+        department: 'กลุ่มงานส่งเสริมสุขภาพ',
+      }}
+      menu={MENU}
+      onSignOut={() => {
+        void navigate('/design/sign-in');
+      }}
+    >
+      <Outlet />
+    </AppShell>
+  );
+}
+
+function NoSamplePage() {
+  return (
+    <>
+      <PageHeader title="หน้านี้ไม่มีตัวอย่าง" lead="แบบของหน้านี้ใช้หน้ารายการกับแบบฟอร์มที่มีอยู่" />
+      <Button asChild variant="outline">
+        <Link to="/design">ดูหน้าตัวอย่างทั้งหมด</Link>
+      </Button>
+    </>
+  );
+}
+
+/** The design samples the System Owner approves (DESIGN.md). Only the local dev server has them. */
+export function DesignSample() {
+  return (
+    <Routes>
+      <Route path="sign-in" element={<SignInPage />} />
+      <Route element={<SampleShell />}>
+        <Route index element={<OverviewPage />} />
+        <Route path="me" element={<ProfilePage />} />
+        <Route path="staff" element={<StaffListPage />} />
+        <Route path="staff/:code" element={<StaffFormPage />} />
+        <Route path="*" element={<NoSamplePage />} />
+      </Route>
+    </Routes>
+  );
+}

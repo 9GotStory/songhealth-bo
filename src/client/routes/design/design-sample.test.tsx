@@ -1,0 +1,142 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { App } from '@/App';
+import { renderWithProviders } from '@/test/render';
+
+describe('sample shell', () => {
+  it('opens the menu, marks the current page and closes with Escape', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    const button = await screen.findByRole('button', { name: 'เมนู' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('navigation', { name: 'เมนูหลัก' });
+    expect(within(menu).getByRole('link', { name: 'บุคลากร' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    await user.keyboard('{Escape}');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
+  it('closes the menu and moves focus to the new page when a link is followed', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    const button = await screen.findByRole('button', { name: 'เมนู' });
+    await user.click(button);
+    await user.click(screen.getByRole('link', { name: 'ข้อมูลของฉัน' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'ข้อมูลของฉัน' })).toBeVisible();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+});
+
+describe('sample list', () => {
+  it('narrows the people by search and says how many are left', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    await user.type(await screen.findByRole('searchbox', { name: 'ค้นหาบุคลากร' }), 'ex003');
+
+    expect(screen.getByRole('status')).toHaveTextContent('พบ 1 คน');
+    expect(screen.getByRole('link', { name: 'นายทดลอง ใจเย็น' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).not.toBeInTheDocument();
+  });
+
+  it('offers a way back when nothing matches', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    await user.type(await screen.findByRole('searchbox', { name: 'ค้นหาบุคลากร' }), 'ไม่มีคนนี้');
+    expect(screen.getByRole('heading', { name: 'ไม่พบบุคลากรที่ตรงกับตัวกรอง' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+    expect(screen.getByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).toBeInTheDocument();
+  });
+
+  it('shows someone who has left only under their own status', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    const status = await screen.findByRole('group', { name: 'สถานะ' });
+    expect(screen.queryByRole('link', { name: 'นายจำลอง ย้ายแล้ว' })).not.toBeInTheDocument();
+
+    await user.click(within(status).getByRole('radio', { name: 'ไม่ปฏิบัติงาน' }));
+    expect(screen.getByRole('link', { name: 'นายจำลอง ย้ายแล้ว' })).toBeInTheDocument();
+  });
+
+  it('announces loading', async () => {
+    renderWithProviders(<App />, ['/design/staff?state=loading']);
+
+    expect(await screen.findByText('กำลังโหลดรายชื่อบุคลากร')).toBeInTheDocument();
+  });
+
+  it('says why loading failed and loads again on request', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff?state=error']);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('โหลดรายชื่อบุคลากรไม่สำเร็จ');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ต');
+
+    await user.click(screen.getByRole('button', { name: 'โหลดรายชื่ออีกครั้ง' }));
+    expect(screen.getByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).toBeInTheDocument();
+  });
+
+  it('invites the first entry when there is nobody yet', async () => {
+    renderWithProviders(<App />, ['/design/staff?state=empty']);
+
+    expect(await screen.findByRole('heading', { name: 'ยังไม่มีบุคลากรในระบบ' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'เพิ่มบุคลากร' })).toHaveLength(1);
+  });
+});
+
+describe('sample form', () => {
+  it('names each problem beside its field and moves focus to the first', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff/new']);
+
+    await user.click(await screen.findByRole('button', { name: 'บันทึกบุคลากร' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('ยังบันทึกบุคลากรไม่ได้');
+    const code = screen.getByRole('textbox', { name: 'รหัสบุคลากร' });
+    expect(code).toHaveFocus();
+    expect(code).toBeInvalid();
+    expect(code).toHaveAccessibleDescription(/กรอกรหัสบุคลากร/);
+    expect(screen.getByRole('textbox', { name: 'ชื่อและนามสกุล' })).toHaveAccessibleDescription(
+      'กรอกชื่อและนามสกุล',
+    );
+  });
+
+  it('says what was saved', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff/new']);
+
+    await user.type(await screen.findByRole('textbox', { name: 'รหัสบุคลากร' }), 'EX007');
+    await user.type(screen.getByRole('textbox', { name: 'ชื่อและนามสกุล' }), 'ทดสอบ บันทึกแล้ว');
+    await user.type(screen.getByRole('textbox', { name: 'ตำแหน่งจริง' }), 'นักวิชาการสาธารณสุข');
+    await user.click(screen.getByRole('button', { name: 'บันทึกบุคลากร' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('บันทึก ทดสอบ บันทึกแล้ว แล้ว');
+  });
+});
+
+describe('sample sign-in', () => {
+  it('says who may sign in and offers one way to do it', async () => {
+    renderWithProviders(<App />, ['/design/sign-in']);
+
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('ระบบงานภายใน');
+    expect(screen.getByText(/ส่วนนี้สำหรับบุคลากร/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'เข้าใช้ด้วย LINE' })).toBeInTheDocument();
+  });
+});

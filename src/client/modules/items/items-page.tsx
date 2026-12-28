@@ -42,7 +42,7 @@ export function ItemsPage() {
                 End-to-end starter example: React + TanStack Query + Hono RPC + Zod + Cloudflare D1.
               </CardDescription>
             </div>
-            <Badge variant="secondary">Offline-first</Badge>
+            <Badge>Offline-first</Badge>
           </div>
         </CardHeader>
         <CardContent>
