@@ -25,14 +25,16 @@ export function SignInPage() {
       <ClipboardDrawing className="absolute bottom-[26%] left-[14%] max-lg:hidden" />
       <ShieldDrawing className="absolute top-[14%] right-[9%] rotate-8 max-lg:hidden" />
       <PeopleDrawing className="absolute right-[14%] bottom-[25%] max-lg:hidden" />
-      <div className="w-full max-w-md text-center">
+      <div className="w-full text-center">
         <div className="flex items-end justify-center gap-8 lg:hidden">
           <HeartDrawing className="size-18 -rotate-8" />
           <PeopleDrawing className="size-24" />
           <ShieldDrawing className="size-18 rotate-8" />
         </div>
-        <h1 className="mt-6 text-headline wrap-anywhere">{SYSTEM_NAME}</h1>
-        <Card className="mt-8 rounded-28 p-5 text-left shadow-lift sm:p-7">
+        <h1 lang="en" className="mt-6 text-headline wrap-anywhere">
+          {SYSTEM_NAME}
+        </h1>
+        <Card className="mx-auto mt-8 max-w-md rounded-28 p-5 text-left shadow-lift sm:p-7">
           <div className="flex items-center gap-3">
             <BrandMark />
             <p className="min-w-0 font-heading text-row-title text-brand-dark">

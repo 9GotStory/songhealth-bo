@@ -157,7 +157,7 @@ describe('sample sign-in', () => {
   it('says who may sign in and offers one way to do it', async () => {
     renderWithProviders(<App />, ['/design/sign-in']);
 
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('ระบบงานภายใน');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('SongHealth Office');
     expect(screen.getByText(/ส่วนนี้สำหรับบุคลากร/)).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'เข้าใช้ด้วย LINE' })).toBeInTheDocument();

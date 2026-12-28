@@ -1,5 +1,5 @@
 /** The name people see. The project's code name stays out of the screen. */
-export const SYSTEM_NAME = 'ระบบงานภายใน';
+export const SYSTEM_NAME = 'SongHealth Office';
 
 /** Browsers break อำเภอ|สอง, so the district's name is held together. */
 export function OfficeName() {
@@ -33,7 +33,9 @@ export function BrandName() {
       <span className="block font-heading text-14 leading-[1.35] font-medium wrap-anywhere text-brand-dark">
         <OfficeName />
       </span>
-      <span className="block text-13 leading-[1.4] text-text-secondary">{SYSTEM_NAME}</span>
+      <span lang="en" className="block text-13 leading-[1.4] text-text-secondary">
+        {SYSTEM_NAME}
+      </span>
     </span>
   );
 }
