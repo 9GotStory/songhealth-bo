@@ -108,6 +108,9 @@ export function OverviewPage() {
             </div>
             <div>
               <Notice tone="success" title="บันทึกกลุ่มงานแล้ว" />
+              <Notice tone="attention" title="เหลือ admin คนเดียว">
+                ให้สิทธิ์ admin กับบุคลากรอีกคน เพื่อให้มีคนดูแลระบบแทนกันได้
+              </Notice>
               <Notice tone="error" title="ยังบันทึกบุคลากรไม่ได้">
                 รหัส EX002 มีบุคลากรคนอื่นใช้อยู่แล้ว ใส่รหัสอื่นแล้วบันทึกอีกครั้ง
               </Notice>

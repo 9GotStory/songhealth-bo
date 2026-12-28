@@ -142,6 +142,15 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   useEffect(() => dropSignOutFailure(), [pathname]);
 
   const isAdmin = staff.roles.includes('admin');
+  const shownAdmin = useRef(isAdmin);
+  // A Role Grant that goes takes the open page with it, and whatever had focus there.
+  useEffect(() => {
+    if (shownAdmin.current !== isAdmin && document.activeElement === document.body) {
+      document.querySelector('main')?.focus({ preventScroll: true });
+    }
+    shownAdmin.current = isAdmin;
+  }, [isAdmin]);
+
   const menu: MenuSection[] = [{ items: EVERYONE }];
   if (isAdmin) {
     menu.push({ label: 'สำหรับ admin', items: ADMIN_ONLY });

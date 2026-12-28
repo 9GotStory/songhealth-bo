@@ -17,6 +17,8 @@ import { forgetSignIn, rememberSignIn } from './session-memory';
 const isSignInRequired = (error: unknown) =>
   error instanceof ApiError && error.code === 'UNAUTHENTICATED';
 
+const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+
 /** Who is signed in, or `null` for nobody. */
 export const sessionQueryOptions = queryOptions({
   queryKey: ['session'] as const,
@@ -56,7 +58,8 @@ async function changePerson(queryClient: QueryClient, staff: StaffIdentity | nul
 
 /**
  * Who is signed in, kept true for as long as the app is open: when the API answers any request with
- * "sign-in required", the session is over.
+ * "sign-in required", the session is over, and when it answers "forbidden", a Role Grant that the menu
+ * still counts on is gone.
  */
 export function useSession() {
   const queryClient = useQueryClient();
@@ -71,12 +74,13 @@ export function useSession() {
 
   useEffect(() => {
     const watch = (event: QueryCacheNotifyEvent | MutationCacheNotifyEvent) => {
-      if (
-        event.type === 'updated' &&
-        event.action.type === 'error' &&
-        isSignInRequired(event.action.error)
-      ) {
+      if (event.type !== 'updated' || event.action.type !== 'error') {
+        return;
+      }
+      if (isSignInRequired(event.action.error)) {
         queryClient.setQueryData(sessionQueryOptions.queryKey, null);
+      } else if (isForbidden(event.action.error)) {
+        void queryClient.invalidateQueries({ queryKey: sessionQueryOptions.queryKey });
       }
     };
     const stopQueries = queryClient.getQueryCache().subscribe(watch);

@@ -158,6 +158,31 @@ describe('the list', () => {
     expect(address()).toBe('/staff?q=จำลอง&department=12&status=inactive');
   });
 
+  it('marks who holds a Role Grant', async () => {
+    fakeApi(answers());
+    open();
+
+    const row = (await screen.findByRole('link', { name: officer.name })).closest('li')!;
+    expect(within(row).getByText('admin')).toBeInTheDocument();
+    expect(within(row).getByText('ผู้ดูแลตารางงาน')).toBeInTheDocument();
+  });
+
+  it('warns by name when one admin is left, whatever the filters, and not while there are two', async () => {
+    const api = fakeApi(answers());
+    const { unmount } = open();
+    await searchBox();
+    expect(screen.queryByText('เหลือ admin คนเดียว')).not.toBeInTheDocument();
+    unmount();
+
+    // The one who left is an admin too, but cannot manage anything.
+    api['GET /api/staff'] = () =>
+      Response.json({ staff: [head, { ...officer, roles: [] }, former] });
+    open('?status=inactive');
+    const warning = (await screen.findByText('เหลือ admin คนเดียว')).closest('[role=note]');
+    expect(warning).toHaveTextContent('นายตัวอย่าง นำทาง');
+    expect(warning).toHaveTextContent('ให้สิทธิ์ admin กับบุคลากรอีกคน');
+  });
+
   it('offers a way back when nothing matches', async () => {
     const user = userEvent.setup();
     fakeApi(answers());
@@ -628,5 +653,133 @@ describe('changing a Staff', () => {
     fakeApi({ ...answers(), 'GET /api/staff/99': errorAnswer(404, 'STAFF_NOT_FOUND') });
     open(path);
     expect(await screen.findByRole('heading', { level: 1, name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
+  });
+});
+
+describe('Role Grants', () => {
+  const onlyScheduleManager = { ...officerRecord, roles: ['schedule_manager'] } as StaffRecord;
+  const answersFor = (record: StaffRecord, others: StaffListEntry[] = [head]) => ({
+    ...answers(),
+    'GET /api/staff': () =>
+      Response.json({ staff: [...others, { ...officer, roles: record.roles }, former] }),
+    'GET /api/staff/2': () => Response.json({ staff: record }),
+  });
+  const card = async () =>
+    within((await screen.findByRole('heading', { name: 'สิทธิ์เสริม' })).parentElement!);
+
+  it('are given in one step, beside the one that is held', async () => {
+    const user = userEvent.setup();
+    const put = vi.fn(() => Response.json({ staff: officerRecord }));
+    const api = fakeApi({
+      ...answersFor(onlyScheduleManager),
+      'PUT /api/staff/2/roles/admin': put,
+    });
+    open('/2');
+
+    const grants = await card();
+    expect(grants.getByRole('button', { name: 'ถอนสิทธิ์ผู้ดูแลตารางงาน' })).toBeInTheDocument();
+    Object.assign(api, answersFor(officerRecord));
+    await user.click(grants.getByRole('button', { name: 'ให้สิทธิ์ admin' }));
+
+    const notice = await screen.findByText('ให้สิทธิ์ admin กับ นางสาวสมมติ ตั้งใจงาน แล้ว');
+    expect(notice.closest('[role=status]')).toHaveFocus();
+    expect(put).toHaveBeenCalledOnce();
+    expect(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' })).toBeInTheDocument();
+  });
+
+  it('are taken away only after a question that says what follows', async () => {
+    const user = userEvent.setup();
+    const remove = vi.fn(() => Response.json({ staff: onlyScheduleManager }));
+    const api = fakeApi({
+      ...answersFor(officerRecord, [head, { ...head, id: 3 }]),
+      'DELETE /api/staff/2/roles/admin': remove,
+    });
+    open('/2');
+
+    const grants = await card();
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+    const question = grants.getByRole('group', { name: /ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน/ });
+    expect(question).toHaveFocus();
+    expect(question).toHaveTextContent('ใช้หน้าของ admin ไม่ได้ทันที');
+    expect(question).not.toHaveTextContent('เหลือ admin คนเดียว');
+    await user.click(within(question).getByRole('button', { name: 'ยกเลิกการถอน' }));
+    expect(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' })).toHaveFocus();
+    expect(remove).not.toHaveBeenCalled();
+
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+    Object.assign(api, answersFor(onlyScheduleManager));
+    await user.click(grants.getByRole('button', { name: 'ถอนสิทธิ์ admin' }));
+
+    const notice = await screen.findByText('ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน แล้ว');
+    expect(notice.closest('[role=status]')).toHaveFocus();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(grants.getByRole('button', { name: 'ให้สิทธิ์ admin' })).toBeInTheDocument();
+  });
+
+  it.each(['ถอนสิทธิ์ admin', 'เปลี่ยนเป็นไม่ปฏิบัติงาน'])(
+    'warn before one admin is left by: %s',
+    async (action) => {
+      const user = userEvent.setup();
+      fakeApi(answersFor(officerRecord));
+      open('/2');
+
+      await screen.findByRole('heading', { name: 'สิทธิ์เสริม' });
+      await user.click(screen.getByRole('button', { name: action }));
+      expect(screen.getByRole('group', { name: /นางสาวสมมติ/ })).toHaveTextContent(
+        'หลังจากนี้จะเหลือ admin คนเดียว',
+      );
+    },
+  );
+
+  it('keep the last admin, and say what to do first', async () => {
+    fakeApi(answersFor(officerRecord, [{ ...head, roles: [] }]));
+    open('/2');
+
+    const grants = await card();
+    expect(await grants.findByText(/เป็น admin คนเดียว/)).toHaveTextContent(
+      'ให้สิทธิ์ admin กับบุคลากรอีกคนก่อน',
+    );
+    expect(grants.queryByRole('button', { name: 'ถอนสิทธิ์ admin' })).not.toBeInTheDocument();
+    expect(grants.getByRole('button', { name: 'ถอนสิทธิ์ผู้ดูแลตารางงาน' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'เปลี่ยนเป็นไม่ปฏิบัติงาน' })).not.toBeInTheDocument();
+    expect(screen.getByText(/จึงเปลี่ยนเป็นไม่ปฏิบัติงานไม่ได้/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['DELETE /api/staff/2/roles/admin', 'ถอนสิทธิ์ admin', 'ยังเปลี่ยนสิทธิ์ไม่ได้'],
+    ['PATCH /api/staff/2', 'เปลี่ยนเป็นไม่ปฏิบัติงาน', 'ยังเปลี่ยนสถานะไม่ได้'],
+  ])('say why when the API keeps the last admin from %s', async (request, action, title) => {
+    const user = userEvent.setup();
+    fakeApi({ ...answersFor(officerRecord), [request]: errorAnswer(409, 'LAST_ADMIN') });
+    open('/2');
+
+    await screen.findByRole('heading', { name: 'สิทธิ์เสริม' });
+    await user.click(screen.getByRole('button', { name: action }));
+    await user.click(screen.getByRole('button', { name: action }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent('ให้สิทธิ์ admin กับบุคลากรอีกคนก่อน');
+    expect(alert).toHaveFocus();
+  });
+
+  it('cannot be sent twice while one is under way', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...answersFor({ ...officerRecord, roles: [] }),
+      'PUT /api/staff/2/roles/admin': () => new Promise(() => {}),
+    });
+    open('/2');
+
+    const grants = await card();
+    await user.click(grants.getByRole('button', { name: 'ให้สิทธิ์ admin' }));
+    expect(grants.getByRole('button', { name: 'กำลังให้สิทธิ์…' })).toBeDisabled();
+    expect(grants.getByRole('button', { name: 'ให้สิทธิ์ผู้ดูแลตารางงาน' })).toBeDisabled();
+  });
+
+  it('of someone who left are said to wait for their return', async () => {
+    fakeApi({ ...answers(), 'GET /api/staff/6': () => Response.json({ staff: formerRecord }) });
+    open('/6');
+    expect((await card()).getByText(/สิทธิ์จะใช้ได้เมื่อเปลี่ยนกลับเป็นปฏิบัติงานอยู่/)).toBeInTheDocument();
   });
 });

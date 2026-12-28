@@ -8,6 +8,7 @@ import {
   type Category,
   type CategoryChange,
   type NewStaff,
+  type Role,
   type StaffChange,
   type StaffDirectoryEntry,
   type StaffListEntry,
@@ -103,6 +104,19 @@ export const useChangeStaff = () =>
       apiClient.api.staff[':id'].$patch({ param: { id: String(id) }, json: change }),
     readStaff,
   );
+
+/** One Role Grant to give, or to take away. */
+export interface RoleChange {
+  role: Role;
+  isGranted: boolean;
+}
+
+export const useChangeRole = (id: number) =>
+  useSave(({ role, isGranted }: RoleChange) => {
+    const grant = apiClient.api.staff[':id'].roles[':role'];
+    const address = { param: { id: String(id), role } };
+    return isGranted ? grant.$put(address) : grant.$delete(address);
+  }, readStaff);
 
 function useSave<Input, Saved>(
   send: (input: Input) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
