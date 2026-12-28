@@ -1,6 +1,7 @@
 import {
   categoryListResponseSchema,
   categoryResponseSchema,
+  staffDirectoryResponseSchema,
   staffListResponseSchema,
   staffProfileResponseSchema,
   staffRecordResponseSchema,
@@ -8,6 +9,7 @@ import {
   type CategoryChange,
   type NewStaff,
   type StaffChange,
+  type StaffDirectoryEntry,
   type StaffListEntry,
   type StaffProfile,
   type StaffRecord,
@@ -23,6 +25,18 @@ export const myProfileQueryOptions = queryOptions({
       throw await apiErrorFrom(response);
     }
     return parseApiResponse(staffProfileResponseSchema, await response.json()).profile;
+  },
+});
+
+/** Who works here, for everyone. */
+export const staffDirectoryQueryOptions = queryOptions({
+  queryKey: ['staff-directory'] as const,
+  queryFn: async (): Promise<StaffDirectoryEntry[]> => {
+    const response = await apiClient.api.staff.directory.$get();
+    if (!response.ok) {
+      throw await apiErrorFrom(response);
+    }
+    return parseApiResponse(staffDirectoryResponseSchema, await response.json()).staff;
   },
 });
 

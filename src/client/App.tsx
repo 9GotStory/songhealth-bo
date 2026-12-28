@@ -1,5 +1,13 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
-import { Building2, CircleUserRound, History, IdCard, Link2, Users } from 'lucide-react';
+import {
+  Building2,
+  CircleUserRound,
+  ContactRound,
+  History,
+  IdCard,
+  Link2,
+  Users,
+} from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell, type MenuItem, type MenuSection } from '@/components/app-shell';
@@ -12,6 +20,7 @@ import { focusOnMount } from '@/lib/focus';
 import { useSession, useSignOut } from '@/modules/auth/queries';
 import { SignInPage } from '@/modules/auth/sign-in-page';
 import { CategoryPages } from '@/modules/staff/category-pages';
+import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
@@ -89,6 +98,7 @@ function Office() {
 
 const EVERYONE: MenuItem[] = [
   { to: '/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound, tab: 'ข้อมูลของฉัน' },
+  { to: '/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound, tab: 'ทำเนียบ' },
 ];
 
 // Hiding these is a convenience. The API is what refuses someone who is not an admin.
@@ -159,6 +169,7 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         <Routes>
           <Route path="/" element={<Navigate to="/me" replace />} />
           <Route path="/me" element={<ProfilePage />} />
+          <Route path="/directory" element={<DirectoryPage />} />
           {ADMIN_ONLY.map(({ to, page }) => (
             <Route key={to} path={`${to}/*`} element={isAdmin ? page : <AdminOnlyPage />} />
           ))}
