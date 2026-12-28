@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { failureAdvice } from '@/lib/api';
+import { focusInPlace } from '@/lib/focus';
 import { categoriesQueryOptions, staffListQueryOptions } from './queries';
 import { STATUS_LABELS } from './staff-status';
 import { useJustSaved } from './use-just-saved';
@@ -23,6 +24,9 @@ const STATUS_CHOICES = [
   { value: 'inactive', label: STATUS_LABELS.inactive },
   { value: 'all', label: 'ทั้งหมด' },
 ] as const;
+
+/** Stands in the address for people who belong to none. */
+const NO_DEPARTMENT = 'none';
 
 type StatusChoice = (typeof STATUS_CHOICES)[number]['value'];
 
@@ -46,7 +50,7 @@ export function StaffListPage() {
           </Button>
         }
       />
-      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusOnMount} />}
+      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusInPlace} />}
       {staff.data && departments.data ? (
         <StaffList staff={staff.data} departments={departments.data} />
       ) : failed.length > 0 ? (
@@ -63,8 +67,6 @@ export function StaffListPage() {
     </>
   );
 }
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
 
 interface StaffListProps {
   staff: StaffListEntry[];
@@ -98,7 +100,7 @@ function StaffList({ staff, departments }: StaffListProps) {
   const found = staff.filter(
     (person) =>
       (status === 'all' || person.status === status) &&
-      (department === '' || String(person.departmentId) === department) &&
+      (department === '' || String(person.departmentId ?? NO_DEPARTMENT) === department) &&
       (person.name.toLowerCase().includes(words) || person.code.toLowerCase().includes(words)),
   );
 
@@ -133,6 +135,7 @@ function StaffList({ staff, departments }: StaffListProps) {
                 {name}
               </option>
             ))}
+            <option value={NO_DEPARTMENT}>ไม่สังกัดกลุ่มงาน</option>
           </NativeSelect>
         </div>
         <ChoiceChips

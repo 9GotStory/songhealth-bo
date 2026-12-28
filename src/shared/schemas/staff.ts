@@ -122,6 +122,9 @@ const staffTextSchema = z.string().trim().min(1).max(STAFF_TEXT_MAX_LENGTH);
 
 const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
 
+/** Far more than anyone holds. It bounds what one request can write. */
+export const ASSIGNED_POSITIONS_MAX = 20;
+
 /** Refuses a year typed in the wrong era and a day that has not come yet in Thailand. */
 export const birthDateSchema = z.iso
   .date()
@@ -141,7 +144,7 @@ export const newStaffSchema = z.object({
   /** The main one first. */
   assignedPositions: z
     .array(staffTextSchema)
-    .max(20)
+    .max(ASSIGNED_POSITIONS_MAX)
     .refine((titles) => new Set(titles).size === titles.length),
   employmentTypeId: z.number().int().positive(),
   birthDate: birthDateSchema.nullable(),

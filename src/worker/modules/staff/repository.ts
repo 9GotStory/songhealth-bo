@@ -267,14 +267,14 @@ export async function saveStaff(
   return (saved?.results.length ?? 0) > 0;
 }
 
-interface Obstacles {
-  isCodeTaken: boolean;
+interface Availability {
+  isCodeFree: boolean;
   isDepartmentOpen: boolean;
   isEmploymentTypeOpen: boolean;
 }
 
-/** What may have stood in the way of saving these values, for someone who has the id `staffId` or none yet. */
-export async function findObstacles(
+/** Whether each of these values can be taken, for someone who has the id `staffId` or none yet. */
+export async function findAvailability(
   db: D1Database,
   staffId: number | null,
   {
@@ -282,17 +282,17 @@ export async function findObstacles(
     departmentId,
     employmentTypeId,
   }: Pick<StaffRecord, 'code' | 'departmentId' | 'employmentTypeId'>,
-): Promise<Obstacles> {
+): Promise<Availability> {
   const row = await db
     .prepare(
-      `SELECT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?2 AND id IS NOT ?1) AS isCodeTaken,
+      `SELECT NOT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?2 AND id IS NOT ?1) AS isCodeFree,
               EXISTS (SELECT 1 FROM departments WHERE id = ?3 AND is_active = 1) AS isDepartmentOpen,
               EXISTS (SELECT 1 FROM employment_types WHERE id = ?4 AND is_active = 1) AS isEmploymentTypeOpen`,
     )
     .bind(staffId, code, departmentId, employmentTypeId)
-    .first<Record<keyof Obstacles, number>>();
+    .first<Record<keyof Availability, number>>();
   return {
-    isCodeTaken: row?.isCodeTaken === 1,
+    isCodeFree: row?.isCodeFree === 1,
     isDepartmentOpen: row?.isDepartmentOpen === 1,
     isEmploymentTypeOpen: row?.isEmploymentTypeOpen === 1,
   };

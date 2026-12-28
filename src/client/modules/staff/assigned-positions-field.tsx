@@ -71,7 +71,9 @@ export function AssignedPositionsField({
                     onChange={() => onChange({ rows, mainKey: key })}
                     className="size-5 cursor-pointer accent-brand-dark"
                   />
-                  ตำแหน่งหลัก
+                  <span>
+                    ตำแหน่งหลัก <span className="sr-only">คือตำแหน่งที่ {index + 1}</span>
+                  </span>
                 </label>
               )}
               <Button

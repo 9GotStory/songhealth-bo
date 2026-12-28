@@ -1,3 +1,5 @@
+import { ASSIGNED_POSITIONS_MAX } from '@shared/schemas/staff';
+
 /** The rows of the form. The one marked as main goes first when they are saved. */
 export interface AssignedRows {
   rows: { key: number; title: string }[];
@@ -20,6 +22,10 @@ export function titlesOf({ rows, mainKey }: AssignedRows): string[] {
     ...filled.filter(({ key }) => key !== mainKey),
   ].map(({ title }) => title.trim());
 }
+
+/** The first row past what the API takes. */
+export const rowPastLimit = ({ rows }: AssignedRows): number | undefined =>
+  rows.filter(({ title }) => title.trim() !== '')[ASSIGNED_POSITIONS_MAX]?.key;
 
 /** The first row that repeats one above it. */
 export function repeatedRow({ rows }: AssignedRows): number | undefined {

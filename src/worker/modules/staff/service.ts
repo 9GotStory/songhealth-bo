@@ -7,7 +7,7 @@ import type {
 } from '@shared/schemas/staff';
 import {
   addStaff,
-  findObstacles,
+  findAvailability,
   findStaffRecord,
   listCategories,
   saveCategory,
@@ -110,19 +110,19 @@ async function whyNotSaved(
   before: StaffRecord | null,
   values: NewStaff | StaffRecord,
 ): Promise<StaffRefusal> {
-  const obstacles = await findObstacles(db, before?.id ?? null, values);
-  if (obstacles.isCodeTaken) {
+  const available = await findAvailability(db, before?.id ?? null, values);
+  if (!available.isCodeFree) {
     return 'STAFF_CODE_TAKEN';
   }
   const { departmentId, employmentTypeId } = values;
   if (
     departmentId !== null &&
     departmentId !== before?.departmentId &&
-    !obstacles.isDepartmentOpen
+    !available.isDepartmentOpen
   ) {
     return 'DEPARTMENT_UNAVAILABLE';
   }
-  if (employmentTypeId !== before?.employmentTypeId && !obstacles.isEmploymentTypeOpen) {
+  if (employmentTypeId !== before?.employmentTypeId && !available.isEmploymentTypeOpen) {
     return 'EMPLOYMENT_TYPE_UNAVAILABLE';
   }
   return 'CHANGED_MEANWHILE';

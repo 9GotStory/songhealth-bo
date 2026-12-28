@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
+import { focusOnMount } from '@/lib/focus';
 import { STATUS_LABELS } from './staff-status';
 
 interface StaffStatusCardProps {
@@ -89,5 +90,3 @@ export function StaffStatusCard({
     </Card>
   );
 }
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();

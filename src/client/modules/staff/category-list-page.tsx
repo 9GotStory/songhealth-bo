@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
+import { focusInPlace } from '@/lib/focus';
 import { CATEGORY_NOUNS } from './category-nouns';
 import { categoriesQueryOptions, type CategoryType } from './queries';
 import { useJustSaved } from './use-just-saved';
@@ -36,7 +37,7 @@ export function CategoryListPage({ type }: { type: CategoryType }) {
         lead={`เพิ่ม แก้ชื่อ จัดลำดับ และปิดใช้${noun}ของหน่วยงาน`}
         action={!isEmpty && addLink}
       />
-      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusOnMount} />}
+      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusInPlace} />}
       {isEmpty ? (
         <EmptyState title={`ยังไม่มี${noun}`} drawing={<ClipboardDrawing />} action={addLink}>
           เพิ่มรายการแรก แล้วจึงเลือกให้บุคลากรได้
@@ -63,8 +64,6 @@ export function CategoryListPage({ type }: { type: CategoryType }) {
     </>
   );
 }
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
 
 interface CategoryLoadErrorProps {
   type: CategoryType;

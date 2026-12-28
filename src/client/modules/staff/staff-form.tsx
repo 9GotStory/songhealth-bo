@@ -1,4 +1,5 @@
 import {
+  ASSIGNED_POSITIONS_MAX,
   NAME_PREFIXES,
   STAFF_CODE_MAX_LENGTH,
   STAFF_TEXT_MAX_LENGTH,
@@ -16,11 +17,13 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ApiError, failureAdvice } from '@/lib/api';
+import { focusOnMount } from '@/lib/focus';
 import { THAI_MONTHS } from '@/lib/thai-date';
 import {
   assignedInputName,
   assignedRowsOf,
   repeatedRow,
+  rowPastLimit,
   titlesOf,
   type AssignedRows,
 } from './assigned-positions';
@@ -29,11 +32,15 @@ import { birthDateParts, readBirthDate, type BirthDateParts } from './birth-date
 import { useAddStaff, useChangeStaff } from './queries';
 import { staffName } from './staff-name';
 
-interface StaffFormProps {
+/** What the form offers to choose from. */
+export interface FormChoices {
   departments: Category[];
   employmentTypes: Category[];
   /** Positions that people have, to spell a new one the same way. */
   positions: string[];
+}
+
+interface StaffFormProps extends FormChoices {
   /** Who is being edited. Without it the form adds someone. */
   person?: StaffRecord;
 }
@@ -65,7 +72,7 @@ const valuesOf = (person: StaffRecord | undefined): FormValues => ({
 /** What is wrong, by the name of the field, in the order the fields stand. */
 type Problems = Record<string, string>;
 
-function problemsIn(values: FormValues): Problems {
+function problemsIn(values: FormValues, person: StaffRecord | undefined): Problems {
   const problems: Problems = {};
   if (!values.code.trim()) {
     problems.code = 'กรอกรหัสบุคลากร';
@@ -75,7 +82,7 @@ function problemsIn(values: FormValues): Problems {
   }
   if (!values.name.trim()) {
     problems.name = 'กรอกชื่อและนามสกุล';
-  } else if (!splitName(values.name).lastName) {
+  } else if (!splitName(values.name, person).lastName) {
     problems.name = 'กรอกนามสกุลต่อจากชื่อ โดยเว้นวรรคคั่น';
   }
   const birthDate = readBirthDate(values);
@@ -92,14 +99,33 @@ function problemsIn(values: FormValues): Problems {
   if (repeated !== undefined) {
     problems[assignedInputName(repeated)] = 'ตำแหน่งนี้ซ้ำกับตำแหน่งข้างบน แก้หรือลบออก';
   }
+  const extra = rowPastLimit(values.assigned);
+  if (extra !== undefined) {
+    problems[assignedInputName(extra)] =
+      `ใส่ได้ไม่เกิน ${ASSIGNED_POSITIONS_MAX} ตำแหน่ง ลบตำแหน่งที่ไม่ใช้ออก`;
+  }
   if (!values.employmentTypeId) {
     problems.employmentTypeId = 'เลือกประเภทบุคลากร';
   }
   return problems;
 }
 
-/** The first word is the first name. A last name may be several words, as in `ณ ตัวอย่าง`. */
-function splitName(name: string): Pick<StaffRecord, 'firstName' | 'lastName'> {
+/**
+ * The first word is the first name, unless the name still starts with the first name that the person has.
+ * A last name may be several words, as in `ณ ตัวอย่าง`.
+ */
+function splitName(
+  name: string,
+  person?: StaffRecord,
+): Pick<StaffRecord, 'firstName' | 'lastName'> {
+  if (person && name.startsWith(`${person.firstName} `)) {
+    const lastName = name.slice(person.firstName.length).trim();
+    // Untouched, it stays as it is, spaces included.
+    return {
+      firstName: person.firstName,
+      lastName: lastName === person.lastName ? lastName : lastName.replace(/\s+/g, ' '),
+    };
+  }
   const [firstName = '', ...rest] = name.trim().split(/\s+/);
   return { firstName, lastName: rest.join(' ') };
 }
@@ -107,15 +133,11 @@ function splitName(name: string): Pick<StaffRecord, 'firstName' | 'lastName'> {
 /** For values that have no problems. */
 function toStaff(values: FormValues, person: StaffRecord | undefined): NewStaff {
   const birthDate = readBirthDate(values);
-  // A first name of two words must not move to the last name when nobody touched it.
-  const isNameKept = person !== undefined && values.name === valuesOf(person).name;
   return {
     code: values.code.trim(),
     // The field offers no other prefix, except the one that this person has already.
     prefix: values.prefix as NewStaff['prefix'],
-    ...(isNameKept
-      ? { firstName: person.firstName, lastName: person.lastName }
-      : splitName(values.name)),
+    ...splitName(values.name, person),
     departmentId: values.departmentId === NO_DEPARTMENT ? null : Number(values.departmentId),
     position: values.position.trim(),
     assignedPositions: titlesOf(values.assigned),
@@ -171,7 +193,7 @@ export function StaffForm({ departments, employmentTypes, positions, person }: S
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const found = problemsIn(values);
+    const found = problemsIn(values, person);
     setMissing(found);
     if (Object.keys(found).length > 0) {
       save.reset();
@@ -389,8 +411,6 @@ export function StaffForm({ departments, employmentTypes, positions, person }: S
 }
 
 const NOT_CHOSEN = 'ยังไม่เลือก';
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 interface CategoryOptionsProps {
   categories: Category[];

@@ -126,6 +126,17 @@ describe('the list', () => {
     expect(names()).toHaveLength(3);
   });
 
+  it('finds who belongs to no department', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open();
+
+    const department = await screen.findByRole('combobox', { name: 'กลุ่มงาน' });
+    await user.selectOptions(department, 'ไม่สังกัดกลุ่มงาน');
+    expect(names()).toEqual(['นายตัวอย่าง นำทาง']);
+    expect(address()).toBe('/staff?department=none');
+  });
+
   it('keeps what was chosen in the address, on the way to a person and back', async () => {
     const user = userEvent.setup();
     fakeApi({
@@ -432,6 +443,23 @@ describe('changing a Staff', () => {
     expect(address()).toBe('/staff?status=all');
   });
 
+  it('keeps a first name of two words together when the last name changes', async () => {
+    const user = userEvent.setup();
+    const record = { ...officerRecord, firstName: 'สมมติ เอ' };
+    const patch = changed(record);
+    fakeApi({
+      ...answers(),
+      'GET /api/staff/2': () => Response.json({ staff: record }),
+      'PATCH /api/staff/2': patch,
+    });
+    open('/2');
+
+    await formReady();
+    await user.type(field('ชื่อและนามสกุล'), 'ดี');
+    await user.click(save());
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledExactlyOnceWith({ lastName: 'ตั้งใจงานดี' }));
+  });
+
   it('keeps showing a closed category that the person is still in', async () => {
     fakeApi({ ...answers(), 'GET /api/staff/6': () => Response.json({ staff: formerRecord }) });
     open('/6');
@@ -455,8 +483,7 @@ describe('changing a Staff', () => {
       };
       return { user, saved };
     }
-    const main = (row: number) =>
-      screen.getAllByRole('radio', { name: 'ตำแหน่งหลัก' })[row - 1] as HTMLElement;
+    const main = (row: number) => screen.getByRole('radio', { name: `ตำแหน่งหลัก คือตำแหน่งที่ ${row}` });
 
     it('gain one, and another becomes the main one', async () => {
       const { user, saved } = await openPositions();
@@ -478,7 +505,7 @@ describe('changing a Staff', () => {
       await user.click(screen.getByRole('button', { name: 'ลบตำแหน่งที่ 1' }));
 
       expect(suggesting('ตำแหน่งที่ 1')).toHaveValue('เลขานุการ');
-      expect(screen.queryByRole('radio', { name: 'ตำแหน่งหลัก' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('radio', { name: /ตำแหน่งหลัก/ })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'เพิ่มตำแหน่งที่ได้รับมอบหมาย' })).toHaveFocus();
       expect(await saved()).toEqual({ assignedPositions: ['เลขานุการ'] });
     });
@@ -497,6 +524,23 @@ describe('changing a Staff', () => {
 
       expect(suggesting('ตำแหน่งที่ 3')).toHaveAccessibleDescription(/ซ้ำ/);
       expect(suggesting('ตำแหน่งที่ 3')).toHaveFocus();
+    });
+
+    it('cannot be more than the API takes', async () => {
+      const user = userEvent.setup();
+      const assignedPositions = Array.from({ length: 20 }, (_, index) => `กรรมการชุดที่ ${index + 1}`);
+      fakeApi({
+        ...answers(),
+        'GET /api/staff/2': () => Response.json({ staff: { ...officerRecord, assignedPositions } }),
+      });
+      open('/2');
+      await formReady();
+      await user.click(screen.getByRole('button', { name: 'เพิ่มตำแหน่งที่ได้รับมอบหมาย' }));
+      await user.keyboard('เลขานุการ');
+      await user.click(save());
+
+      expect(suggesting('ตำแหน่งที่ 21')).toHaveAccessibleDescription(/ไม่เกิน 20 ตำแหน่ง/);
+      expect(suggesting('ตำแหน่งที่ 21')).toHaveFocus();
     });
   });
 

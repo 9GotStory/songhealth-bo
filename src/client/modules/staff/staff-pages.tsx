@@ -1,4 +1,4 @@
-import type { Category, StaffListEntry, StaffRecord } from '@shared/schemas/staff';
+import type { StaffListEntry, StaffRecord } from '@shared/schemas/staff';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Route, Routes, useLocation, useParams } from 'react-router';
@@ -7,13 +7,14 @@ import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
 import { ListSkeleton, LoadError } from '@/components/states';
 import { ApiError, failureAdvice } from '@/lib/api';
+import { focusOnMount } from '@/lib/focus';
 import {
   categoriesQueryOptions,
   staffListQueryOptions,
   staffRecordQueryOptions,
   useChangeStaff,
 } from './queries';
-import { StaffForm } from './staff-form';
+import { StaffForm, type FormChoices } from './staff-form';
 import { StaffListPage } from './staff-list-page';
 import { staffName } from './staff-name';
 import { STATUS_LABELS } from './staff-status';
@@ -95,14 +96,6 @@ function EditStaffForm({ person }: { person: StaffRecord }) {
       )}
     </WithFormChoices>
   );
-}
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
-
-interface FormChoices {
-  departments: Category[];
-  employmentTypes: Category[];
-  positions: string[];
 }
 
 /** Loads what the form offers to choose from. */

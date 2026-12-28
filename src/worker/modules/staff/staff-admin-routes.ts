@@ -1,6 +1,6 @@
 import { zValidator } from '@hono/zod-validator';
 import { idParamSchema, newStaffSchema, staffChangeSchema } from '@shared/schemas/staff';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { rejectInvalid } from '../../lib/validation';
 import { requirePermission } from '../permissions';
@@ -18,6 +18,11 @@ const REFUSALS = {
   CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this staff at the same time' },
 } as const;
 
+function refuse(c: Context<AppEnv>, code: keyof typeof REFUSALS) {
+  const { status, message } = REFUSALS[code];
+  return c.json({ error: { code, message } }, status);
+}
+
 // Named on each route: this shares its address with `/me`, which is open to everyone signed in.
 const adminOnly = requirePermission('manage', { type: 'staff' });
 
@@ -29,16 +34,11 @@ export const staffAdminRoutes = new Hono<AppEnv>()
     if ('staff' in result) {
       return c.json(result, 201);
     }
-    const { status, message } = REFUSALS[result.refusal];
-    return c.json({ error: { code: result.refusal, message } }, status);
+    return refuse(c, result.refusal);
   })
   .get('/:id', adminOnly, zValidator('param', idParamSchema, rejectInvalid), async (c) => {
     const staff = await findStaffRecord(c.env.DB, c.req.valid('param').id);
-    if (staff) {
-      return c.json({ staff });
-    }
-    const { status, message } = REFUSALS.STAFF_NOT_FOUND;
-    return c.json({ error: { code: 'STAFF_NOT_FOUND', message } }, status);
+    return staff ? c.json({ staff }) : refuse(c, 'STAFF_NOT_FOUND');
   })
   .patch(
     '/:id',
@@ -51,7 +51,6 @@ export const staffAdminRoutes = new Hono<AppEnv>()
       if ('staff' in result) {
         return c.json(result);
       }
-      const { status, message } = REFUSALS[result.refusal];
-      return c.json({ error: { code: result.refusal, message } }, status);
+      return refuse(c, result.refusal);
     },
   );

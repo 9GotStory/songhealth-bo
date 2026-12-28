@@ -1,4 +1,5 @@
 import { birthDateSchema } from '@shared/schemas/staff';
+import { ERA_DIFFERENCE } from '@/lib/thai-date';
 
 /** What was typed or chosen. The month counts from 1 and the year is in the Buddhist Era. */
 export interface BirthDateParts {
@@ -6,8 +7,6 @@ export interface BirthDateParts {
   birthMonth: string;
   birthYear: string;
 }
-
-const ERA_DIFFERENCE = 543;
 
 export function birthDateParts(date: string | null): BirthDateParts {
   const [year, month, day] = date?.split('-').map(Number) ?? [];

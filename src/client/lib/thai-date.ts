@@ -13,8 +13,11 @@ export const THAI_MONTHS = [
   'ธันวาคม',
 ] as const;
 
+/** What the Buddhist Era adds to a year. */
+export const ERA_DIFFERENCE = 543;
+
 /** Writes `2026-12-28`, a date without a time zone, as `28 ธันวาคม 2569`. */
 export function formatThaiDate(date: string): string {
   const [year, month, day] = date.split('-').map(Number);
-  return `${day} ${THAI_MONTHS[(month ?? 1) - 1]} ${(year ?? 0) + 543}`;
+  return `${day} ${THAI_MONTHS[(month ?? 1) - 1]} ${(year ?? 0) + ERA_DIFFERENCE}`;
 }
