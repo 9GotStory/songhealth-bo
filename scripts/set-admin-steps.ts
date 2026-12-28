@@ -224,34 +224,36 @@ const addStaff = (person: NewPerson): Statement[] => [
   },
 ];
 
-const grantAdmin = (code: string): Statement[] => [
-  {
-    sql: `INSERT INTO role_grants (staff_id, role)
-          SELECT id, 'admin' FROM staff WHERE staff_code = ?1 AND status = 'active'
-          ON CONFLICT (staff_id, role) DO NOTHING`,
-    params: [code],
-  },
-  {
-    sql: `INSERT INTO audit_log (actor_kind, action, entity_type, entity_id, after_json)
-          SELECT 'owner', 'role_grant.create', 'role_grant', CAST(id AS TEXT), '{"role":"admin"}'
-            FROM staff
-           WHERE staff_code = ?1 AND changes() > 0`,
-    params: [code],
-  },
-];
+/** Whom the System Owner agreed to, as the writes below take them: by id, or by what was typed. */
+const personParam = (staff: State['staff'], person: NewPerson | null) =>
+  JSON.stringify(staff ? { id: staff.id } : person);
+
+/**
+ * Their id, from `personParam` as ?1. Never by the code alone: an admin may give the code to someone
+ * else while the System Owner reads the last question.
+ */
+const PERSON_ID = `(SELECT id FROM staff
+                     WHERE status = 'active'
+                       AND iif(?1 ->> 'id' IS NOT NULL,
+                               id = ?1 ->> 'id',
+                               staff_code = ?1 ->> 'code' AND first_name = ?1 ->> 'firstName'
+                                 AND last_name = ?1 ->> 'lastName'))`;
 
 /** Approves the request, and revokes the LINE Binding that the person has. Does both or neither. */
-const approve = (code: string, request: PendingRequest, current: State['current']): Statement[] => [
+const approve = (
+  person: string,
+  request: PendingRequest,
+  current: State['current'],
+): Statement[] => [
   ...(current
     ? [
         {
           sql: `UPDATE line_bindings
                    SET status = 'revoked', reviewed_by_staff_id = NULL,
                        reviewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), review_note = ''
-                 WHERE id = ?1 AND status = 'approved'
-                   AND staff_id IN (SELECT id FROM staff WHERE status = 'active')
-                   AND EXISTS (SELECT 1 FROM line_bindings WHERE id = ?2 AND status = 'pending')`,
-          params: [String(current.id), String(request.id)],
+                 WHERE id = ?2 AND status = 'approved' AND staff_id = ${PERSON_ID}
+                   AND EXISTS (SELECT 1 FROM line_bindings WHERE id = ?3 AND status = 'pending')`,
+          params: [person, String(current.id), String(request.id)],
         },
         recordReview('revoke', current.id, { status: 'approved', staffId: current.staffId }),
       ]
@@ -260,10 +262,10 @@ const approve = (code: string, request: PendingRequest, current: State['current'
     sql: `UPDATE line_bindings
              SET status = 'approved', staff_id = person.id, reviewed_by_staff_id = NULL,
                  reviewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), review_note = ''
-            FROM (SELECT id FROM staff WHERE staff_code = ?1 AND status = 'active') AS person
-           WHERE line_bindings.id = ?2 AND line_bindings.status = 'pending'
+            FROM (SELECT ${PERSON_ID} AS id) AS person
+           WHERE line_bindings.id = ?2 AND line_bindings.status = 'pending' AND person.id IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM line_bindings WHERE staff_id = person.id AND status = 'approved')`,
-    params: [code, String(request.id)],
+    params: [person, String(request.id)],
   },
   recordReview('approve', request.id, { status: 'pending', staffId: request.staffId }),
 ];
@@ -283,6 +285,33 @@ const recordReview = (
           FROM line_bindings
          WHERE id = ?1 AND changes() > 0`,
   params: [String(id), action, JSON.stringify(before)],
+});
+
+/** With a request, only once it is approved. Else another account could be the one that signs in. */
+const grantAdmin = (person: string, request: PendingRequest | undefined): Statement[] => [
+  {
+    sql: `INSERT INTO role_grants (staff_id, role)
+          SELECT id, 'admin' FROM staff
+           WHERE id = ${PERSON_ID}
+             AND (?2 = '' OR EXISTS (SELECT 1 FROM line_bindings
+                                      WHERE id = ?2 AND staff_id = staff.id AND status = 'approved'))
+          ON CONFLICT (staff_id, role) DO NOTHING`,
+    params: [person, String(request?.id ?? '')],
+  },
+  {
+    sql: `INSERT INTO audit_log (actor_kind, action, entity_type, entity_id, after_json)
+          SELECT 'owner', 'role_grant.create', 'role_grant', CAST(id AS TEXT), '{"role":"admin"}'
+            FROM staff
+           WHERE id = ${PERSON_ID} AND changes() > 0`,
+    params: [person],
+  },
+];
+
+/** What is in place for the person after the writes. */
+const outcomeQuery = (person: string): Statement => ({
+  sql: `SELECT EXISTS (SELECT 1 FROM role_grants WHERE staff_id = ${PERSON_ID} AND role = 'admin') AS isAdmin,
+               (SELECT id FROM line_bindings WHERE staff_id = ${PERSON_ID} AND status = 'approved') AS bindingId`,
+  params: [person],
 });
 
 interface Step {
@@ -314,24 +343,25 @@ export async function setAdmin(tools: Tools): Promise<boolean> {
   const person = staff ? null : await askPerson(tools, code);
   const name = staff?.name ?? `${person?.prefix}${person?.firstName} ${person?.lastName}`;
   const request = await pickRequest(tools, state);
+  const param = personParam(staff, person);
 
   const steps: Step[] = [];
   if (person?.employmentType.isNew) {
     const type = person.employmentType.name;
-    steps.push({ says: `เพิ่มประเภทบุคลากร ${type}`, writes: addEmploymentType(type) });
+    steps.push({ says: `เพิ่มประเภทบุคลากรใหม่ "${type}"`, writes: addEmploymentType(type) });
   }
   if (person) {
     steps.push({ says: `เพิ่มบุคลากร ${name} รหัส ${code}`, writes: addStaff(person) });
-  }
-  if (!staff?.isAdmin) {
-    steps.push({ says: `ให้สิทธิ์ admin กับ ${name}`, writes: grantAdmin(code) });
   }
   if (request) {
     const replacing = current ? ` และถอนบัญชีเดิม ${accountName(current)}` : '';
     steps.push({
       says: `อนุมัติให้ ${name} เข้าใช้ด้วยบัญชี LINE ${describeRequest(request)}${replacing}`,
-      writes: approve(code, request, current),
+      writes: approve(param, request, current),
     });
+  }
+  if (!staff?.isAdmin) {
+    steps.push({ says: `ให้สิทธิ์ admin กับ ${name}`, writes: grantAdmin(param, request) });
   }
 
   if (steps.length === 0) {
@@ -343,17 +373,17 @@ export async function setAdmin(tools: Tools): Promise<boolean> {
       say('หยุดแล้ว ไม่มีอะไรเปลี่ยน');
       return false;
     }
-    const queries = stateQueries(code);
-    const results = await batch([...steps.flatMap(({ writes }) => writes), ...queries]);
-    const saved = readState(results.slice(-queries.length));
-    if (!saved.staff?.isAdmin || (request && saved.current?.id !== request.id)) {
+    const results = await batch([...steps.flatMap(({ writes }) => writes), outcomeQuery(param)]);
+    const outcome = results.at(-1)?.[0];
+    if (!outcome?.isAdmin || (request && outcome.bindingId !== request.id)) {
       say('ทำได้ไม่ครบ เพราะมีคนแก้ข้อมูลหรือยกเลิกคำขอในเวลาเดียวกัน รันคำสั่งนี้อีกครั้ง');
       return false;
     }
     say(`เสร็จแล้ว ${name} เป็น admin`);
   }
   if (!request && !current) {
-    say(`${name} ยังเข้าใช้ไม่ได้ เปิดระบบจาก LINE ส่งคำขอผูก LINE ด้วยรหัส ${code} แล้วรันคำสั่งนี้อีกครั้ง`);
+    say(`${name} ยังเข้าใช้ไม่ได้ เพราะยังไม่ได้อนุมัติบัญชี LINE ใด`);
+    say(`เปิดระบบจาก LINE ส่งคำขอผูก LINE ด้วยรหัส ${code} ถ้ายังไม่ได้ส่ง แล้วรันคำสั่งนี้อีกครั้ง`);
   }
   return true;
 }

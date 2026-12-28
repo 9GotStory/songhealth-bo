@@ -82,7 +82,7 @@ const PAGE_SIZE = 50;
 
 // One statement for each set of filters, so that each finds its place in an index. With both filters
 // that is the person's, and the kind of item is checked row by row. The System Owner is no Staff, so their
-// rows are found among the few that name none.
+// rows are checked one by one among those that name none.
 function selectChanges(
   db: D1Database,
   { type, actor, before = Number.MAX_SAFE_INTEGER }: ChangeQuery,

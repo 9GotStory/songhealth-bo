@@ -107,16 +107,16 @@ it('gives an empty database an admin who can sign in and read what the System Ow
   expect(changes).toMatchObject([
     {
       actor: owner,
-      action: 'line_binding.approve',
-      before: { ...binding, staffId: null, status: 'pending' },
-      after: { ...binding, staffId, status: 'approved' },
-    },
-    {
-      actor: owner,
       action: 'role_grant.create',
       entityId: staffId,
       before: null,
       after: { role: 'admin' },
+    },
+    {
+      actor: owner,
+      action: 'line_binding.approve',
+      before: { ...binding, staffId: null, status: 'pending' },
+      after: { ...binding, staffId, status: 'approved' },
     },
     {
       actor: owner,
@@ -384,18 +384,79 @@ it('saves nothing when the history cannot be written', async () => {
   expect(await snapshot()).toEqual(before);
 });
 
-it('says so when the request is gone by the time it writes', async () => {
-  const { requests } = await addWithRequests('GONE-1', 'เปลี่ยนใจ');
-  const withdraw = () =>
-    env.DB.prepare("UPDATE line_bindings SET status = 'withdrawn' WHERE id = ?1")
-      .bind(requests[0])
+describe('a change between the answer and the write', () => {
+  const change = (sql: string, ...values: unknown[]) =>
+    env.DB.prepare(sql)
+      .bind(...values)
       .run();
 
-  const { isDone, screen } = await runWithOverlap(withdraw, 'GONE-1', 'y');
+  it('that withdraws the request leaves the person as they were, and the command says so', async () => {
+    const { staffId, requests } = await addWithRequests('GONE-1', 'เปลี่ยนใจ');
 
-  expect(isDone).toBe(false);
-  expect(screen).toContain('รันคำสั่งนี้อีกครั้ง');
-  expect(await historyOf('line_binding', requests[0] ?? 0)).toEqual([]);
+    const { isDone, screen } = await runWithOverlap(
+      () => change("UPDATE line_bindings SET status = 'withdrawn' WHERE id = ?1", requests[0]),
+      'GONE-1',
+      'y',
+    );
+
+    expect(isDone).toBe(false);
+    expect(screen).toContain('รันคำสั่งนี้อีกครั้ง');
+    expect(await rolesOf(staffId)).toEqual([]);
+    expect(await historyOf('line_binding', requests[0] ?? 0)).toEqual([]);
+  });
+
+  it('that binds another account does not make its owner an admin', async () => {
+    const { staffId } = await addWithRequests('GONE-2', 'ของเจ้าของระบบ');
+
+    const { isDone } = await runWithOverlap(
+      () => addLineBinding({ lineUserId: 'U-GONE-2-other', staffId, status: 'approved' }),
+      'GONE-2',
+      'y',
+    );
+
+    expect(isDone).toBe(false);
+    expect(await rolesOf(staffId)).toEqual([]);
+  });
+
+  it('that adds someone else with the code gives them nothing', async () => {
+    await env.DB.prepare("INSERT OR IGNORE INTO employment_types (name) VALUES ('ข้าราชการ')").run();
+    const request = await addLineBinding({
+      lineUserId: 'U-GONE-3',
+      status: 'pending',
+      enteredCode: 'GONE-3',
+    });
+    let other = 0;
+
+    const { isDone } = await runWithOverlap(
+      async () => {
+        other = await addStaff({ code: 'GONE-3', firstName: 'คนอื่น' });
+      },
+      ...['GONE-3', 'y', '1', 'ตัวจริง', 'ทดสอบ', 'นักวิชาการ', 'ข้าราชการ', 'y'],
+    );
+
+    expect(isDone).toBe(false);
+    expect(await rolesOf(other)).toEqual([]);
+    expect(await statusOf(request)).toBe('pending');
+  });
+
+  it('that gives the code to someone else still goes to the person who was shown', async () => {
+    const { staffId, requests } = await addWithRequests('GONE-4', 'ตัวจริง');
+    let other = 0;
+
+    const { isDone } = await runWithOverlap(
+      async () => {
+        await change("UPDATE staff SET staff_code = 'GONE-4-OLD' WHERE id = ?1", staffId);
+        other = await addStaff({ code: 'GONE-4' });
+      },
+      'GONE-4',
+      'y',
+    );
+
+    expect(isDone).toBe(true);
+    expect([await rolesOf(staffId), await rolesOf(other)]).toEqual([['admin'], []]);
+    expect(await statusOf(requests[0] ?? 0)).toBe('approved');
+    expect((await signInWithLine('U-GONE-4-0')).answer).toMatchObject({ staff: { id: staffId } });
+  });
 });
 
 it('shows a name in LINE without the characters that could change the screen', async () => {
