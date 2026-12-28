@@ -108,6 +108,11 @@ CREATE TABLE role_grants (            -- สิทธิ์เสริมรา
 - **สถานะ `withdrawn`:** ผู้ขอยกเลิกคำขอของตัวเองเพื่อส่งใหม่ แถวเดิมยังอยู่
   เพดาน 5 ครั้งต่อชั่วโมงต่อบัญชี LINE (ข้อ 57) จึงนับจากตารางนี้ได้โดยไม่ต้องมีตารางนับแยก
 - **อนุมัติคำขอที่รหัสไม่ตรง:** admin ต้องเลือกบุคลากรก่อน ฐานข้อมูลไม่ยอมให้แถวที่อนุมัติแล้วไม่มีบุคลากร
+- **อายุของคำขอที่รหัสไม่ตรง:** แถวที่ `staff_id` ว่างและสถานะเป็น `rejected` หรือ `withdrawn`
+  ลบหลัง 90 วัน ส่วนแถวที่ยังรออนุมัติเก็บไว้จนกว่า admin จะตัดสิน (ข้อ 87)
+- **session หมดเมื่อสิทธิ์เข้าใช้หมด:** trigger 2 ตัวในกลุ่มส่วนกลางลบ session ของบุคลากร
+  เมื่อถูกเปลี่ยนเป็น `inactive` หรือเมื่อการผูก LINE ที่อนุมัติแล้วเปลี่ยนเป็นสถานะอื่น (ข้อ 83)
+  โค้ดส่วนใดเป็นผู้แก้ก็ได้ผลเดียวกัน และ Module บุคลากรไม่ต้องเรียก Module การเข้าใช้
 - **สิทธิ์เป็นแถว:** การถอนสิทธิ์คือลบแถว แล้วบันทึกลง audit log
 - **ไม่ลบบุคลากร:** คนที่ย้ายออกเปลี่ยนเป็น `inactive` เพราะงานและใบลาเก่ายังอ้างถึง
 - **รหัสบุคลากรไม่สนตัวพิมพ์:** ข้อมูลเดิมมีทั้งตัวพิมพ์เล็กและพิมพ์ใหญ่
@@ -182,7 +187,8 @@ CREATE INDEX task_attachments_by_task ON task_attachments(task_id) WHERE removed
 SELECT public_id, title, start_date, end_date, start_time, end_time, location
 FROM tasks
 WHERE status = 'confirmed' AND end_date >= :first_day AND start_date <= :last_day
-ORDER BY start_date, start_time;
+ORDER BY start_date, start_time
+LIMIT 2001;   -- เพดาน 2,000 งานต่อคำขอ (ข้อ 81) แถวที่ 2,001 ใช้บอกว่าถูกตัด
 ```
 
 ### เหตุผลของการออกแบบ
@@ -447,6 +453,12 @@ CREATE TABLE sessions (               -- session ของผู้ที่ล�
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX sessions_by_staff  ON sessions(staff_id);
 CREATE INDEX sessions_by_expiry ON sessions(expires_at);
+CREATE TRIGGER staff_inactive_ends_sessions AFTER UPDATE OF status ON staff
+WHEN NEW.status = 'inactive'
+BEGIN DELETE FROM sessions WHERE staff_id = NEW.id; END;
+CREATE TRIGGER line_binding_ended_ends_sessions AFTER UPDATE OF status ON line_bindings
+WHEN OLD.status = 'approved' AND NEW.status <> 'approved'
+BEGIN DELETE FROM sessions WHERE staff_id = OLD.staff_id; END;
 
 CREATE TABLE audit_log (              -- ประวัติการแก้ไข เพิ่มได้อย่างเดียว
   id             INTEGER PRIMARY KEY,
@@ -589,7 +601,7 @@ CREATE INDEX job_runs_by_job ON job_runs(job, started_at);
   การตรวจ JSON และการลบงานที่มีไฟล์แนบ ไฟล์ทดสอบชั่วคราวไม่ได้เก็บไว้ใน repo
   เพราะจะเขียนใหม่เป็นชุดทดสอบของ migration จริง
 
-ตาราง `line_bindings` แก้ตามข้อ 75 หลังการตรวจข้างบน รุ่นที่แก้ตรวจกับ SQLite ในเครื่องแล้ว
+ตาราง `line_bindings` แก้ตามข้อ 75 และ trigger ลบ session 2 ตัวเพิ่มตามข้อ 83 หลังการตรวจข้างบน รุ่นที่แก้ตรวจกับ SQLite ในเครื่องแล้ว
 ยังไม่ได้รันซ้ำบน D1 แบบ local ซึ่งจะตรวจด้วยชุดทดสอบของ migration จริง
 
 ยังไม่ได้ตรวจ:
