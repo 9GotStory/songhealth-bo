@@ -2,6 +2,7 @@ import type {
   Category,
   NewStaff,
   Role,
+  StaffDirectoryEntry,
   StaffIdentity,
   StaffListEntry,
   StaffOption,
@@ -93,7 +94,15 @@ export async function findStaffDetails(
     .first<StaffDetails>();
 }
 
-type StaffListRow = Omit<StaffListEntry, 'assignedPositions'> & { assignedPositions: string };
+/** A row whose Assigned Positions are still one JSON text. */
+type RowOf<Person extends { assignedPositions: string[] }> = Omit<Person, 'assignedPositions'> & {
+  assignedPositions: string;
+};
+
+const readPositions = <Row extends { assignedPositions: string }>(row: Row) => ({
+  ...row,
+  assignedPositions: JSON.parse(row.assignedPositions) as string[],
+});
 
 export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
   const { results } = await db
@@ -112,15 +121,33 @@ export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
         ORDER BY staff.status, staff.staff_code
         LIMIT 500`,
     )
-    .all<StaffListRow>();
+    .all<RowOf<StaffListEntry>>();
 
-  return results.map((row) => ({
-    ...row,
-    assignedPositions: JSON.parse(row.assignedPositions) as string[],
-  }));
+  return results.map(readPositions);
 }
 
-type StaffRecordRow = Omit<StaffRecord, 'assignedPositions'> & { assignedPositions: string };
+/** Whatever this selects reaches every Staff, so it never selects a year of birth or a Staff Code. */
+export async function listStaffDirectory(db: D1Database): Promise<StaffDirectoryEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT staff.id,
+              staff.prefix || staff.first_name || ' ' || staff.last_name AS name,
+              staff.department_id AS departmentId,
+              departments.name AS department,
+              staff.position,
+              (SELECT json_group_array(title ORDER BY sort_order, id)
+                 FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
+              strftime('%m-%d', staff.birth_date) AS birthday
+         FROM staff
+         LEFT JOIN departments ON departments.id = staff.department_id
+        WHERE staff.status = 'active'
+        ORDER BY departments.sort_order, departments.id, staff.staff_code
+        LIMIT 500`,
+    )
+    .all<RowOf<StaffDirectoryEntry>>();
+
+  return results.map(readPositions);
+}
 
 export async function findStaffRecord(
   db: D1Database,
@@ -144,8 +171,8 @@ export async function findStaffRecord(
         WHERE id = ?1`,
     )
     .bind(staffId)
-    .first<StaffRecordRow>();
-  return row && { ...row, assignedPositions: JSON.parse(row.assignedPositions) as string[] };
+    .first<RowOf<StaffRecord>>();
+  return row && readPositions(row);
 }
 
 /** Returns the new id, or `null` when the code is taken or a category is not open. */

@@ -92,6 +92,38 @@ describe('menu', () => {
   );
 });
 
+it('opens the Staff Directory from the menu and the bottom bar to someone with no Role Grant', async () => {
+  const user = userEvent.setup();
+  fakeApi({
+    ...signedInAs(ordinaryStaff),
+    'GET /api/staff/directory': () =>
+      Response.json({
+        staff: [
+          {
+            id: 1,
+            name: 'นายตัวอย่าง นำทาง',
+            departmentId: null,
+            department: null,
+            position: 'นักวิชาการสาธารณสุขชำนาญการพิเศษ',
+            assignedPositions: [],
+            birthday: '01-15',
+          },
+        ],
+      }),
+  });
+  renderWithProviders(<App />);
+
+  const menu = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
+  expect(within(menu).getByRole('link', { name: 'ทำเนียบบุคลากร' })).toBeInTheDocument();
+  const bar = screen.getByRole('navigation', { name: 'เมนูลัด' });
+  await user.click(within(bar).getByRole('link', { name: 'ทำเนียบ' }));
+
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'ทำเนียบบุคลากร' }),
+  ).toBeInTheDocument();
+  expect(await screen.findByText('นายตัวอย่าง นำทาง')).toBeInTheDocument();
+});
+
 it('moves an admin from the saved form to what it says about the save', async () => {
   const user = userEvent.setup();
   const category = { id: 1, name: 'กลุ่มงานควบคุมโรค', isActive: true };

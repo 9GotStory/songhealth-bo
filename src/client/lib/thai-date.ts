@@ -21,3 +21,9 @@ export function formatThaiDate(date: string): string {
   const [year, month, day] = date.split('-').map(Number);
   return `${day} ${THAI_MONTHS[(month ?? 1) - 1]} ${(year ?? 0) + ERA_DIFFERENCE}`;
 }
+
+/** Writes `04-02`, a month and a day, as `2 เมษายน`. */
+export function formatThaiBirthday(birthday: string): string {
+  const [month, day] = birthday.split('-').map(Number);
+  return `${day} ${THAI_MONTHS[(month ?? 1) - 1]}`;
+}
