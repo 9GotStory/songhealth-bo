@@ -1,12 +1,14 @@
 import { bindings, defineConfig } from 'cf/config';
 
-// Every mode shares this configuration except for its name, APP_ENV, database and LINE channel.
-// Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values of `staging`.
+// Every mode shares this configuration except for its name, APP_ENV, database, LINE channel and
+// sign-in limiter. Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values of
+// `staging`.
 function worker(
   name: string,
   appEnv: string,
   database: { name: string; id: string },
   line: { channelId: string; liffId: string },
+  signInLimiter: { namespace: string },
 ) {
   return {
     worker: {
@@ -25,6 +27,12 @@ function worker(
         // Neither value is a secret: LINE shows both to every browser that signs in.
         LINE_LOGIN_CHANNEL_ID: bindings.text(line.channelId),
         LINE_LIFF_ID: bindings.text(line.liffId),
+        // Counted roughly, and separately in each Cloudflare location. Workers of one account that name
+        // the same namespace share its count, so each environment has its own.
+        SIGN_IN_LIMITER: bindings.rateLimit({
+          namespace: signInLimiter.namespace,
+          simple: { limit: 30, period: 60 },
+        }),
       },
     },
   };
@@ -41,6 +49,7 @@ export default defineConfig((ctx) => {
           channelId: '2013469838',
           liffId: '2013469838-BIP0DnJG',
         },
+        { namespace: '2701' },
       );
     // Named `prod` because Vite builds default to `production`, which must stay local.
     case 'prod':
@@ -53,6 +62,7 @@ export default defineConfig((ctx) => {
           channelId: 'REPLACE_WITH_PRODUCTION_LINE_CHANNEL_ID',
           liffId: 'REPLACE_WITH_PRODUCTION_LIFF_ID',
         },
+        { namespace: '2702' },
       );
     case undefined: // cf workers types
     case 'development': // vite dev
@@ -64,6 +74,7 @@ export default defineConfig((ctx) => {
         { name: 'app-db-local', id: '00000000-0000-4000-8000-000000000000' },
         // LINE sign-in does not run on a developer's machine.
         { channelId: 'not-used-locally', liffId: 'not-used-locally' },
+        { namespace: '2700' },
       );
     default:
       throw new Error(

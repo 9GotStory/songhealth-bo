@@ -86,7 +86,7 @@ describe('SignInPage', () => {
     renderWithProviders(<SignInPage />);
 
     expect(screen.getByText(/ส่วนนี้สำหรับบุคลากร/)).toBeInTheDocument();
-    expect(screen.getByText(/การเข้าใช้ด้วย LINE ยังไม่เปิด/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'เข้าใช้ด้วย LINE' })).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

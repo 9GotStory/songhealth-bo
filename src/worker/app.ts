@@ -15,7 +15,12 @@ import { staffRoutes } from './modules/staff/routes';
 const MAX_BODY_BYTES = 64 * 1024;
 
 // Every API route needs a session, except the ones listed here. A route that nobody lists stays closed.
-const PUBLIC_ROUTES = ['/api/health', '/api/auth/local/*'];
+const PUBLIC_ROUTES = [
+  '/api/health',
+  '/api/auth/line',
+  '/api/auth/line/sign-in',
+  '/api/auth/local/*',
+];
 
 const baseApp = new Hono<AppEnv>();
 

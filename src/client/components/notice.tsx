@@ -49,10 +49,11 @@ export function Notice({ tone, title, children, ref }: NoticeProps) {
       ref={ref}
       tabIndex={-1}
       role={role}
-      className={cn('mb-6 flex items-start gap-3 rounded-18 border-[1.5px] p-4', box)}
+      className={cn('mb-6 flex flex-wrap items-start gap-3 rounded-18 border-[1.5px] p-4', box)}
     >
       <Icon aria-hidden="true" className={cn('mt-1 size-5 shrink-0', iconColor)} />
-      <div className="min-w-0 wrap-anywhere">
+      {/* The words move under the icon when enlarged text leaves them too little room beside it. */}
+      <div className="min-w-0 flex-1 basis-32 wrap-anywhere">
         <p className={cn('font-semibold', titleColor)}>{title}</p>
         {children && <p className="text-15">{children}</p>}
       </div>

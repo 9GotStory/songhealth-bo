@@ -25,17 +25,28 @@ async function hashToken(token: string): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
-/** Signs a Staff in on this browser. The caller has already established who they are. */
-export async function startSession(c: Context<AppEnv>, staffId: number): Promise<void> {
+/**
+ * Signs a Staff in on this browser. The caller has already established who they are, and passes the
+ * LINE account when that is how. Returns `false` when that account is no longer bound to them.
+ */
+export async function startSession(
+  c: Context<AppEnv>,
+  staffId: number,
+  lineUserId: string | null = null,
+): Promise<boolean> {
   const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const createdAt = new Date();
-  await addSession(c.env.DB, {
+  const session = {
     tokenHash: await hashToken(token),
     staffId,
     createdAt,
     expiresAt: new Date(createdAt.getTime() + SESSION_SECONDS * 1000),
-  });
+  };
+  if (!(await addSession(c.env.DB, session, lineUserId))) {
+    return false;
+  }
   setCookie(c, SESSION_COOKIE, token, { ...cookieOptions, maxAge: SESSION_SECONDS });
+  return true;
 }
 
 /** Signs out this browser only. */

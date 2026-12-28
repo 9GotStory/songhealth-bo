@@ -1,4 +1,10 @@
-import { localStaffResponseSchema, sessionResponseSchema } from '@shared/schemas/auth';
+import {
+  lineConfigResponseSchema,
+  lineSignInResponseSchema,
+  localStaffResponseSchema,
+  sessionResponseSchema,
+  type LineSignInResponse,
+} from '@shared/schemas/auth';
 import type { StaffIdentity, StaffOption } from '@shared/schemas/staff';
 import {
   queryOptions,
@@ -11,13 +17,13 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ApiError, apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
-import { forgetSignIn, rememberSignIn } from './session-memory';
+import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
+import { getLineToken, withoutLineParameters } from '@/lib/line';
+import { rememberSignOut, rememberSignIn } from './session-memory';
 
-const isSignInRequired = (error: unknown) =>
-  error instanceof ApiError && error.code === 'UNAUTHENTICATED';
+const isSignInRequired = (error: unknown) => hasErrorCode(error, 'UNAUTHENTICATED');
 
-const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+const isForbidden = (error: unknown) => hasErrorCode(error, 'FORBIDDEN');
 
 /** Who is signed in, or `null` for nobody. */
 export const sessionQueryOptions = queryOptions({
@@ -120,7 +126,7 @@ export function useSignOut() {
     },
     // Forgotten before the answer, because another request may learn first that the session is over.
     onMutate: () => {
-      forgetSignIn();
+      rememberSignOut();
     },
     onError: () => {
       rememberSignIn();
@@ -129,6 +135,45 @@ export function useSignOut() {
       await changePerson(queryClient, null);
       // The next person starts at the first page, not at the last one's.
       await navigate('/', { replace: true });
+    },
+  });
+}
+
+const lineConfigQueryOptions = queryOptions({
+  queryKey: ['line-config'] as const,
+  staleTime: Infinity,
+  queryFn: async () => {
+    const response = await apiClient.api.auth.line.$get();
+    if (!response.ok) {
+      throw await apiErrorFrom(response);
+    }
+    return parseApiResponse(lineConfigResponseSchema, await response.json());
+  },
+});
+
+/** Signs in with the person's LINE account, or tells why it opens nothing. */
+export function useLineSignIn() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+
+  return useMutation({
+    mutationFn: async ({ renew }: { renew: boolean }): Promise<LineSignInResponse> => {
+      const { liffId } = await queryClient.fetchQuery(lineConfigQueryOptions);
+      const idToken = await getLineToken(liffId, { renew });
+      const response = await apiClient.api.auth.line['sign-in'].$post({ json: { idToken } });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+      return parseApiResponse(lineSignInResponseSchema, await response.json());
+    },
+    onSuccess: async (answer) => {
+      if (answer.outcome !== 'signed-in') {
+        return;
+      }
+      // The router still holds the address as LINE left it, with the code in it.
+      await navigate({ pathname, search: withoutLineParameters(search) }, { replace: true });
+      await changePerson(queryClient, answer.staff);
     },
   });
 }
