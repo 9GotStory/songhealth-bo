@@ -1,3 +1,5 @@
+import { thaiClock } from '@shared/thai-time';
+
 export const THAI_MONTHS = [
   'มกราคม',
   'กุมภาพันธ์',
@@ -26,4 +28,10 @@ export function formatThaiDate(date: string): string {
 export function formatThaiBirthday(birthday: string): string {
   const [month, day] = birthday.split('-').map(Number);
   return `${day} ${THAI_MONTHS[(month ?? 1) - 1]}`;
+}
+
+/** Writes a moment in UTC, as in `2026-12-28T08:25:00.000Z`, as `28 ธันวาคม 2569 เวลา 15:25 น.` */
+export function formatThaiMoment(moment: string): string {
+  const [date = '', time] = thaiClock(Date.parse(moment)).split('T');
+  return `${formatThaiDate(date)} เวลา ${time} น.`;
 }

@@ -1,0 +1,190 @@
+import { changedTypeSchema, changeQuerySchema, type Change } from '@shared/schemas/audit';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { ClipboardDrawing } from '@/components/illustrations';
+import { Notice } from '@/components/notice';
+import { PageHeader } from '@/components/page-header';
+import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { NativeSelect } from '@/components/ui/native-select';
+import { failureAdvice } from '@/lib/api';
+import { focusOnMount } from '@/lib/focus';
+import { useAddressFilters } from '@/lib/use-address-filters';
+import { categoriesQueryOptions, staffListQueryOptions } from '../staff';
+import { ChangeRow } from './change-row';
+import { TYPE_LABELS, type Names } from './describe-change';
+import { changesQueryOptions, type ChangeFilters } from './queries';
+
+export function HistoryPage() {
+  const typeRef = useRef<HTMLSelectElement>(null);
+  const { params, filter, clear } = useAddressFilters();
+  const filters = readFilters(params);
+  const isFiltered = filters.type !== undefined || filters.actor !== undefined;
+
+  const history = useInfiniteQuery(changesQueryOptions(filters));
+  const staff = useQuery(staffListQueryOptions);
+  const departments = useQuery(categoriesQueryOptions('departments'));
+  const employmentTypes = useQuery(categoriesQueryOptions('employment-types'));
+
+  const changes = history.data?.pages.flatMap((page) => page.changes);
+  const names: Names | undefined = staff.data &&
+    departments.data &&
+    employmentTypes.data && {
+      staff: byId(staff.data),
+      departments: byId(departments.data),
+      employmentTypes: byId(employmentTypes.data),
+    };
+  const failed = [history, staff, departments, employmentTypes].filter(
+    (query) => query.isError && !query.data,
+  );
+
+  return (
+    <>
+      <PageHeader title="ประวัติการแก้ไข" lead="ดูได้อย่างเดียว ไม่มีใครแก้หรือลบได้" />
+      {names && (isFiltered || changes?.length !== 0) && (
+        <div className="mb-4 grid gap-3 md:grid-cols-2">
+          <NativeSelect
+            ref={typeRef}
+            aria-label="ประเภทรายการ"
+            value={filters.type ?? ''}
+            onChange={(event) => filter('type', event.target.value)}
+          >
+            <option value="">ทุกประเภท</option>
+            {changedTypeSchema.options.map((type) => (
+              <option key={type} value={type}>
+                {TYPE_LABELS[type]}
+              </option>
+            ))}
+          </NativeSelect>
+          <NativeSelect
+            aria-label="ผู้ทำ"
+            value={filters.actor ?? ''}
+            onChange={(event) => filter('actor', event.target.value)}
+          >
+            <option value="">ผู้ทำทุกคน</option>
+            {[...names.staff].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+      )}
+      {failed.length > 0 ? (
+        <LoadError
+          title="โหลดประวัติการแก้ไขไม่สำเร็จ"
+          retryLabel="โหลดประวัติอีกครั้ง"
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        >
+          {failureAdvice(failed[0]?.error)}
+        </LoadError>
+      ) : !names || !changes ? (
+        <ListSkeleton label="กำลังโหลดประวัติการแก้ไข" />
+      ) : changes.length > 0 ? (
+        <ChangeList
+          // Another set of filters is another list, which nobody has gone on in yet.
+          key={params.toString()}
+          changes={changes}
+          names={names}
+          nextBefore={history.data?.pages.at(-1)?.nextBefore ?? null}
+          onMore={() => void history.fetchNextPage()}
+          isLoadingMore={history.isFetchingNextPage}
+          error={history.isFetchNextPageError ? history.error : null}
+        />
+      ) : isFiltered ? (
+        <EmptyState
+          title="ไม่พบประวัติที่ตรงกับตัวกรอง"
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                clear();
+                typeRef.current?.focus();
+              }}
+            >
+              ล้างตัวกรอง
+            </Button>
+          }
+        >
+          ลองเลือกประเภทรายการหรือผู้ทำคนอื่น
+        </EmptyState>
+      ) : (
+        <EmptyState title="ยังไม่มีประวัติการแก้ไข" drawing={<ClipboardDrawing />}>
+          เมื่อมีคนเพิ่มหรือแก้ไขข้อมูล รายการจะแสดงที่นี่
+        </EmptyState>
+      )}
+    </>
+  );
+}
+
+/** What makes no sense in the address filters nothing. */
+function readFilters(params: URLSearchParams): ChangeFilters {
+  const { type, actor } = changeQuerySchema.shape;
+  return {
+    type: type.catch(undefined).parse(params.get('type') ?? undefined),
+    actor: actor.catch(undefined).parse(params.get('actor') ?? undefined),
+  };
+}
+
+const byId = (entries: { id: number; name: string }[]) =>
+  new Map(entries.map(({ id, name }) => [id, name]));
+
+interface ChangeListProps {
+  changes: Change[];
+  names: Names;
+  /** The id that the next page starts below. `null` when everything is here. */
+  nextBefore: number | null;
+  onMore: () => void;
+  isLoadingMore: boolean;
+  /** Why the next page did not load. */
+  error: Error | null;
+}
+
+function ChangeList({ changes, names, nextBefore, onMore, isLoadingMore, error }: ChangeListProps) {
+  const [wentOnBelow, setWentOnBelow] = useState<number | null>(null);
+  // The button moves away or goes, so focus moves to where the list goes on.
+  const firstNew =
+    wentOnBelow === null ? undefined : changes.find(({ id }) => id < wentOnBelow)?.id;
+
+  return (
+    <>
+      <p role="status" className="mb-2 text-15 text-text-secondary">
+        {nextBefore === null ? `พบ ${changes.length} รายการ` : `แสดง ${changes.length} รายการล่าสุด`}
+      </p>
+      <Card>
+        <ol className="divide-y px-2 py-1 sm:px-3">
+          {changes.map((change) => (
+            <ChangeRow
+              key={change.id}
+              change={change}
+              names={names}
+              ref={change.id === firstNew ? focusOnMount : undefined}
+            />
+          ))}
+        </ol>
+      </Card>
+      {nextBefore !== null && (
+        <div className="mt-6">
+          {error && !isLoadingMore && (
+            <Notice tone="error" title="ยังโหลดรายการเพิ่มไม่ได้">
+              {failureAdvice(error)}
+            </Notice>
+          )}
+          <div className="text-center">
+            <Button
+              variant="outline"
+              disabled={isLoadingMore}
+              onClick={() => {
+                setWentOnBelow(nextBefore);
+                onMore();
+              }}
+            >
+              {isLoadingMore ? 'กำลังโหลด…' : 'ดูเพิ่ม'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

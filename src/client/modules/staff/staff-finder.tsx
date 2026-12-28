@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { useAddressFilters } from './use-address-filters';
+import { useAddressFilters } from '@/lib/use-address-filters';
 
 /** Stands in the address for people who belong to none. */
 const NO_DEPARTMENT = 'none';
