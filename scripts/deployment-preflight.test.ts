@@ -92,6 +92,20 @@ describe('deployment-preflight.mjs', () => {
     },
   );
 
+  it('rejects a text setting that is still a placeholder', () => {
+    const dir = createBuildOutput({
+      mode: 'staging',
+      env: {
+        ...realD1,
+        LINE_LIFF_ID: { type: 'text', value: 'REPLACE_WITH_STAGING_LIFF_ID' },
+      },
+    });
+
+    const result = runPreflight(['staging'], dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Text binding LINE_LIFF_ID: still contains a placeholder');
+  });
+
   it('rejects an environment without a D1 binding', () => {
     const dir = createBuildOutput({
       mode: 'staging',

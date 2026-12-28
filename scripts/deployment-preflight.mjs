@@ -48,6 +48,12 @@ for (const [binding, { name, id }] of databases) {
   }
 }
 
+for (const [binding, { type, value }] of Object.entries(env)) {
+  if (type === 'text' && String(value).includes('REPLACE_WITH_')) {
+    errors.push(`Text binding ${binding}: still contains a placeholder.`);
+  }
+}
+
 if (errors.length > 0) {
   console.error(`Deployment Preflight failed for "${targetEnv}":`);
   for (const err of errors) {
