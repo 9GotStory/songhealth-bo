@@ -12,6 +12,7 @@ import { useSession, useSignOut } from '@/modules/auth/queries';
 import { SignInPage } from '@/modules/auth/sign-in-page';
 import { CategoryPages } from '@/modules/staff/category-pages';
 import { ProfilePage } from '@/modules/staff/profile-page';
+import { StaffPages } from '@/modules/staff/staff-pages';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
 import { NotFoundPage } from '@/components/not-found-page';
 import { UnbuiltPage } from '@/routes/unbuilt-page';
@@ -91,7 +92,7 @@ const EVERYONE: MenuItem[] = [
 
 // Hiding these is a convenience. The API is what refuses someone who is not an admin.
 const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
-  { to: '/staff', label: 'บุคลากร', icon: Users, page: <UnbuiltPage title="บุคลากร" /> },
+  { to: '/staff', label: 'บุคลากร', icon: Users, page: <StaffPages /> },
   {
     to: '/departments',
     label: 'กลุ่มงาน',

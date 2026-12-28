@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { ClipboardDrawing } from '@/components/illustrations';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
@@ -13,6 +12,7 @@ import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
 import { CATEGORY_NOUNS } from './category-nouns';
 import { categoriesQueryOptions, type CategoryType } from './queries';
+import { useJustSaved } from './use-just-saved';
 
 export function CategoryListPage({ type }: { type: CategoryType }) {
   const noun = CATEGORY_NOUNS[type];
@@ -65,21 +65,6 @@ export function CategoryListPage({ type }: { type: CategoryType }) {
 }
 
 const focusOnMount = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
-
-/** The name that the form has just saved. Coming back or loading the page again does not repeat it. */
-function useJustSaved(): string | undefined {
-  const { pathname, state } = useLocation();
-  const navigate = useNavigate();
-  const [saved] = useState(() => (state as { saved?: string } | null)?.saved);
-
-  useEffect(() => {
-    if (state) {
-      void navigate(pathname, { replace: true, state: null });
-    }
-  }, [navigate, pathname, state]);
-
-  return saved;
-}
 
 interface CategoryLoadErrorProps {
   type: CategoryType;

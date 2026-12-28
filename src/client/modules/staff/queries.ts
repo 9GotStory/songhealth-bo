@@ -1,10 +1,16 @@
 import {
   categoryListResponseSchema,
   categoryResponseSchema,
+  staffListResponseSchema,
   staffProfileResponseSchema,
+  staffRecordResponseSchema,
   type Category,
   type CategoryChange,
+  type NewStaff,
+  type StaffChange,
+  type StaffListEntry,
   type StaffProfile,
+  type StaffRecord,
 } from '@shared/schemas/staff';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
@@ -35,26 +41,68 @@ export const categoriesQueryOptions = (type: CategoryType) =>
     },
   });
 
+const readCategory = (body: unknown) => parseApiResponse(categoryResponseSchema, body).category;
+
 export const useAddCategory = (type: CategoryType) =>
-  useSaveCategory((name: string) => apiClient.api.staff[type].$post({ json: { name } }));
+  useSave((name: string) => apiClient.api.staff[type].$post({ json: { name } }), readCategory);
 
 export const useChangeCategory = (type: CategoryType) =>
-  useSaveCategory(({ id, change }: { id: number; change: CategoryChange }) =>
-    apiClient.api.staff[type][':id'].$patch({ param: { id: String(id) }, json: change }),
+  useSave(
+    ({ id, change }: { id: number; change: CategoryChange }) =>
+      apiClient.api.staff[type][':id'].$patch({ param: { id: String(id) }, json: change }),
+    readCategory,
   );
 
-function useSaveCategory<Input>(
+/** Everyone, for an admin. */
+export const staffListQueryOptions = queryOptions({
+  queryKey: ['staff'] as const,
+  queryFn: async (): Promise<StaffListEntry[]> => {
+    const response = await apiClient.api.staff.$get();
+    if (!response.ok) {
+      throw await apiErrorFrom(response);
+    }
+    return parseApiResponse(staffListResponseSchema, await response.json()).staff;
+  },
+});
+
+const readStaff = (body: unknown) => parseApiResponse(staffRecordResponseSchema, body).staff;
+
+/** One Staff as an admin edits them. */
+export const staffRecordQueryOptions = (id: number) =>
+  queryOptions({
+    queryKey: ['staff', id] as const,
+    queryFn: async (): Promise<StaffRecord> => {
+      const response = await apiClient.api.staff[':id'].$get({ param: { id: String(id) } });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+      return readStaff(await response.json());
+    },
+  });
+
+export const useAddStaff = () =>
+  useSave((staff: NewStaff) => apiClient.api.staff.$post({ json: staff }), readStaff);
+
+export const useChangeStaff = () =>
+  useSave(
+    ({ id, change }: { id: number; change: StaffChange }) =>
+      apiClient.api.staff[':id'].$patch({ param: { id: String(id) }, json: change }),
+    readStaff,
+  );
+
+function useSave<Input, Saved>(
   send: (input: Input) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
+  read: (body: unknown) => Saved,
 ) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: Input): Promise<Category> => {
+    mutationFn: async (input: Input): Promise<Saved> => {
       const response = await send(input);
       if (!response.ok) {
         throw await apiErrorFrom(response);
       }
-      return parseApiResponse(categoryResponseSchema, await response.json()).category;
+      return read(await response.json());
     },
     // The name stands in many places, the menu among them, so everything loads again. That includes the
     // list, which is off screen now and must hold the change when the form leads back to it.
