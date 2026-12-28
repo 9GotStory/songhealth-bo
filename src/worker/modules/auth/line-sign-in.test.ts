@@ -50,8 +50,25 @@ describe('sign-in with LINE', () => {
 
       const response = await signIn('token');
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ outcome });
+      const body = await response.json();
+      expect(body).toEqual(outcome === 'rejected' ? { outcome, note: '' } : { outcome });
+      expect(lineSignInResponseSchema.safeParse(body).success).toBe(true);
       expect(response.headers.getSetCookie()).toEqual([]);
+    });
+  });
+
+  it('tells a rejected account what the admin wrote about its latest request', async () => {
+    fakeLine({ token: { userId: 'U-noted' } });
+    const rejected = { lineUserId: 'U-noted', status: 'rejected' } as const;
+    await addLineBinding({ ...rejected, note: 'ครั้งก่อน', requestedAt: '2027-01-01T00:00:00.000Z' });
+    await addLineBinding({
+      ...rejected,
+      note: 'รหัสไม่ตรง',
+      requestedAt: '2027-01-02T00:00:00.000Z',
+    });
+    expect(await (await signIn('token')).json()).toEqual({
+      outcome: 'rejected',
+      note: 'รหัสไม่ตรง',
     });
   });
 

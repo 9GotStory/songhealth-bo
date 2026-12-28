@@ -1,3 +1,4 @@
+import type { LineBindingSummary } from '@shared/schemas/auth';
 import type { StaffProfile } from '@shared/schemas/staff';
 import { useQuery } from '@tanstack/react-query';
 import { Fact, FactList } from '@/components/fact-list';
@@ -17,7 +18,7 @@ export function ProfilePage() {
     <>
       <PageHeader title="ข้อมูลของฉัน" lead="ถ้าข้อมูลไม่ถูกต้อง แจ้ง admin ให้แก้ไข" />
       {profile.data ? (
-        <ProfileCard profile={profile.data} />
+        <ProfileCard {...profile.data} />
       ) : profile.isError ? (
         <LoadError
           title="โหลดข้อมูลของฉันไม่สำเร็จ"
@@ -33,7 +34,12 @@ export function ProfilePage() {
   );
 }
 
-function ProfileCard({ profile }: { profile: StaffProfile }) {
+interface ProfileCardProps {
+  profile: StaffProfile;
+  lineBinding: LineBindingSummary | null;
+}
+
+function ProfileCard({ profile, lineBinding }: ProfileCardProps) {
   return (
     <Card>
       <CardHeader>
@@ -51,6 +57,9 @@ function ProfileCard({ profile }: { profile: StaffProfile }) {
           <Fact term="ประเภทบุคลากร">{profile.employmentType}</Fact>
           <Fact term="วันเกิด">
             {profile.birthDate ? formatThaiDate(profile.birthDate) : 'ยังไม่มีในระบบ'}
+          </Fact>
+          <Fact term="บัญชี LINE">
+            {lineBinding ? lineBinding.displayName || 'ผูกแล้ว' : 'ยังไม่ได้ผูก'}
           </Fact>
           <Fact term="สิทธิ์เสริม">
             {profile.roles.length > 0 ? (

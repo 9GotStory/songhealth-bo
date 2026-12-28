@@ -4,10 +4,19 @@ const VERIFY_URL = 'https://api.line.me/oauth2/v2.1/verify';
 const TIMEOUT_MS = 10_000;
 
 /** The part of LINE's answer that this system uses. */
-const verifiedTokenSchema = z.object({ sub: z.string().min(1) });
+const verifiedTokenSchema = z.object({
+  sub: z.string().min(1),
+  /** Left out when the channel may not read profiles. */
+  name: z.string().default(''),
+});
+
+export interface LineAccount {
+  userId: string;
+  displayName: string;
+}
 
 export type LineTokenCheck =
-  | { result: 'verified'; userId: string }
+  | { result: 'verified'; account: LineAccount }
   /** Expired, issued for another channel, or not a token of LINE at all. */
   | { result: 'rejected' }
   /** LINE did not say, so nothing is known about the person. */
@@ -30,8 +39,8 @@ export async function verifyLineToken(idToken: string, channelId: string): Promi
     if (!response.ok) {
       throw new Error(`LINE answered with status ${response.status}`);
     }
-    const { sub } = verifiedTokenSchema.parse(await response.json());
-    return { result: 'verified', userId: sub };
+    const { sub, name } = verifiedTokenSchema.parse(await response.json());
+    return { result: 'verified', account: { userId: sub, displayName: name } };
   } catch (error) {
     console.error('LINE could not verify a token', error);
     return { result: 'unavailable' };

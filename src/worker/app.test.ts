@@ -15,6 +15,8 @@ describe('API behavior shared by every module', () => {
       'GET /api/health',
       'GET /api/auth/line',
       'POST /api/auth/line/sign-in',
+      'POST /api/auth/line/binding-requests',
+      'POST /api/auth/line/binding-requests/withdraw',
       'GET /api/auth/local/staff',
       'POST /api/auth/local/sign-in',
     ];

@@ -135,20 +135,20 @@ describe('opened in an ordinary browser', () => {
 
 describe('an account that gets no session', () => {
   it.each([
-    ['unbound', 'บัญชี LINE นี้ยังไม่ได้ผูกกับบุคลากร'],
-    ['pending', 'คำขอผูก LINE รออนุมัติ'],
-    ['rejected', 'คำขอผูก LINE ถูกปฏิเสธ'],
-    ['inactive', 'บัญชี LINE นี้เข้าใช้ไม่ได้'],
-  ])('is told that it is "%s"', async (outcome, words) => {
+    ['unbound', 'บัญชี LINE นี้ยังไม่ได้ผูกกับบุคลากร', 'ส่งคำขอผูก LINE'],
+    ['pending', 'คำขอผูก LINE รออนุมัติ', 'เข้าใช้ด้วย LINE'],
+    ['rejected', 'คำขอผูก LINE ถูกปฏิเสธ', 'ส่งคำขอผูก LINE'],
+    ['inactive', 'บัญชี LINE นี้เข้าใช้ไม่ได้', 'เข้าใช้ด้วย LINE'],
+  ])('is told that it is "%s", and what to do next', async (outcome, words, action) => {
     openedInLine('token');
-    fakeWorker(() => Response.json({ outcome }));
+    fakeWorker(() => Response.json({ outcome, note: '' }));
     renderWithProviders(<App />);
 
     const title = await screen.findByText(words);
     // Read out at once, although nobody pressed anything.
     expect(title.closest('[tabindex]')).toHaveFocus();
     expect(screen.queryByText(/ติดต่อ LINE ไม่ได้/)).not.toBeInTheDocument();
-    expect(await lineButton()).toBeEnabled();
+    expect(screen.getByRole('button', { name: action })).toBeEnabled();
   });
 
   it('gets in with one press once an admin has approved', async () => {

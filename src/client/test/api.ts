@@ -49,4 +49,5 @@ export const profileOf = (staff: StaffIdentity): StaffProfile => ({
 export const signedInAs = (staff: StaffIdentity): Record<string, Answer> => ({
   'GET /api/auth/session': () => Response.json({ staff }),
   'GET /api/staff/me': () => Response.json({ profile: profileOf(staff) }),
+  'GET /api/auth/line/binding': () => Response.json({ binding: { displayName: 'ชื่อใน LINE' } }),
 });

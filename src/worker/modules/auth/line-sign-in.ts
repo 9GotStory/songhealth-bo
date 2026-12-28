@@ -11,8 +11,11 @@ export async function signInWithLineAccount(
   lineUserId: string,
 ): Promise<LineSignInResponse> {
   const binding = await findLineBinding(c.env.DB, lineUserId);
-  if (binding?.status === 'pending' || binding?.status === 'rejected') {
-    return { outcome: binding.status };
+  if (binding?.status === 'pending') {
+    return { outcome: 'pending' };
+  }
+  if (binding?.status === 'rejected') {
+    return { outcome: 'rejected', note: binding.note };
   }
   // A withdrawn or revoked one leaves the account free to ask again, as if it never had.
   if (binding?.status !== 'approved' || binding.staffId === null) {

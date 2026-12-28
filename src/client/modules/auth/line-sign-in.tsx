@@ -1,5 +1,4 @@
-import type { LineSignInResponse } from '@shared/schemas/auth';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Notice } from '@/components/notice';
 import { Button } from '@/components/ui/button';
 import { failureAdvice, hasErrorCode } from '@/lib/api';
@@ -10,6 +9,9 @@ import {
   LineCancelledError,
   LineUnavailableError,
 } from '@/lib/line';
+import { cn } from '@/lib/utils';
+import { BindingRequestForm, WithdrawRequest } from './binding-request';
+import { describeAnswer, type AccountStatus, type LineAccount } from './line-account';
 import { useLineSignIn } from './queries';
 import { SessionEndedNotice } from './session-ended-notice';
 import { hasSignedOut } from './session-memory';
@@ -21,33 +23,78 @@ export function LineSignIn() {
     () => hasReturnedFromLine() || (isInLineApp() && !hasSignedOut()),
   );
   const hasStarted = useRef(false);
+  /** Set once LINE has said whose account it is and the Worker gave it no session. */
+  const [account, setAccount] = useState<(LineAccount & { key: string }) | null>(null);
+  const [expiry, setExpiry] = useState<Error | null>(null);
+  const error = signIn.error ?? expiry;
+
+  // A new key each time, so that what follows an answer starts afresh and takes the focus.
+  const show = (known: LineAccount) => setAccount({ ...known, key: crypto.randomUUID() });
+
+  const enter = (renew: boolean) => {
+    setAccount(null);
+    setExpiry(null);
+    signIn.mutate(
+      { renew },
+      {
+        onSuccess: ({ idToken, answer }) => {
+          if (answer.outcome !== 'signed-in') {
+            show({ idToken, ...describeAnswer(answer) });
+          }
+        },
+      },
+    );
+  };
+  const enterByItself = useEffectEvent(() => enter(false));
 
   useEffect(() => {
     if (startsByItself && !hasStarted.current) {
       hasStarted.current = true;
-      signIn.mutate({ renew: false });
+      enterByItself();
     }
-  }, [startsByItself, signIn]);
+  }, [startsByItself]);
+
+  const requestProps = account && {
+    account,
+    onChange: (status: AccountStatus) => show({ idToken: account.idToken, ...status }),
+    onExpired: (error: Error) => {
+      setAccount(null);
+      setExpiry(error);
+    },
+  };
 
   return (
-    <>
+    <Fragment key={account?.key}>
       {signIn.isIdle && !startsByItself && <SessionEndedNotice />}
-      {signIn.isError && <FailureNotice error={signIn.error} />}
-      {signIn.data && signIn.data.outcome !== 'signed-in' && (
-        <AccountNotice outcome={signIn.data.outcome} />
+      {error && <FailureNotice error={error} />}
+      {account && (
+        <Notice tone={account.notice.tone} title={account.notice.title} ref={focusOnMount}>
+          {account.notice.advice}
+        </Notice>
       )}
-      <p className="text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน เข้าใช้ด้วยบัญชี LINE ของตัวเอง</p>
-      <Button
-        className="mt-6 w-full"
-        disabled={signIn.isPending}
-        onClick={() => signIn.mutate({ renew: hasErrorCode(signIn.error, 'LINE_TOKEN_REJECTED') })}
-      >
-        {signIn.isPending ? 'กำลังเข้าใช้…' : 'เข้าใช้ด้วย LINE'}
-      </Button>
-      <p className="mt-4 text-15 text-pretty text-text-secondary">
-        เข้าใช้ครั้งแรก เตรียมรหัสบุคลากรไว้ขอผูก LINE แล้วรอ admin อนุมัติ
-      </p>
-    </>
+      {requestProps && account?.next === 'ask' ? (
+        <BindingRequestForm {...requestProps} />
+      ) : (
+        <>
+          {!account && (
+            <p className="text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน เข้าใช้ด้วยบัญชี LINE ของตัวเอง</p>
+          )}
+          <Button
+            className={cn('w-full', !account && 'mt-6')}
+            disabled={signIn.isPending}
+            onClick={() => enter(hasErrorCode(error, 'LINE_TOKEN_REJECTED'))}
+          >
+            {signIn.isPending ? 'กำลังเข้าใช้…' : 'เข้าใช้ด้วย LINE'}
+          </Button>
+          {requestProps && account?.next === 'withdraw' && <WithdrawRequest {...requestProps} />}
+          {!account && (
+            <p className="mt-4 text-15 text-pretty text-text-secondary">
+              เข้าใช้ครั้งแรก เตรียมรหัสบุคลากรไว้ขอผูก LINE แล้วรอ admin อนุมัติ
+            </p>
+          )}
+        </>
+      )}
+    </Fragment>
   );
 }
 
@@ -69,44 +116,6 @@ function FailureNotice({ error }: { error: Error }) {
   return (
     <Notice tone="error" title="ยังเข้าใช้ไม่ได้" ref={focusOnMount}>
       {failureAdvice(error)}
-    </Notice>
-  );
-}
-
-const ACCOUNT_NOTICES = {
-  unbound: {
-    tone: 'attention',
-    title: 'บัญชี LINE นี้ยังไม่ได้ผูกกับบุคลากร',
-    advice: 'ต้องขอผูก LINE ก่อนจึงเข้าใช้ได้ แบบฟอร์มขอผูก LINE กำลังจัดทำ',
-  },
-  pending: {
-    tone: 'attention',
-    title: 'คำขอผูก LINE รออนุมัติ',
-    advice: 'เมื่อ admin อนุมัติแล้ว กดเข้าใช้อีกครั้งได้เลย',
-  },
-  rejected: {
-    tone: 'error',
-    title: 'คำขอผูก LINE ถูกปฏิเสธ',
-    advice: 'ถ้าคิดว่าไม่ถูกต้อง ให้แจ้ง admin',
-  },
-  inactive: {
-    tone: 'error',
-    title: 'บัญชี LINE นี้เข้าใช้ไม่ได้',
-    advice: 'บุคลากรที่ผูกกับบัญชีนี้ไม่ปฏิบัติงานแล้ว ถ้ายังปฏิบัติงานอยู่ ให้แจ้ง admin',
-  },
-} as const;
-
-/** Why the LINE account opens nothing, and what its owner can do. */
-function AccountNotice({
-  outcome,
-}: {
-  outcome: Exclude<LineSignInResponse['outcome'], 'signed-in'>;
-}) {
-  const { tone, title, advice } = ACCOUNT_NOTICES[outcome];
-
-  return (
-    <Notice tone={tone} title={title} ref={focusOnMount}>
-      {advice}
     </Notice>
   );
 }
