@@ -25,7 +25,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **No floating promises** (enforced by ESLint): await or return every promise, or pass it to `c.executionCtx.waitUntil()`; the runtime can cancel anything else once the response is sent.
 - **No request state in module scope**: one Worker instance serves many requests, so keep per-request data in the Hono context.
 - **Closed by default**: every `/api/*` route needs a session unless `PUBLIC_ROUTES` in `src/worker/app.ts` lists it, and a request that changes data must come from the app's own origin.
-- **Uniform JSON error envelope**: every `/api/*` error (400, 401, 403, 404, 413, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
+- **Uniform JSON error envelope**: every `/api/*` error (400, 401, 403, 404, 409, 413, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
 - **Keep `/api/*` isolated from SPA fallback**: never remove `runWorkerFirst: ['/api/*']` in `cloudflare.config.ts`.
 - **Security baseline**: keep `secureHeaders()` and `bodyLimit()` enabled on `/api/*`, keep `public/_headers`, including its Content-Security-Policy, for static assets (Cloudflare does not apply it to Worker responses), and never leak stack traces or internal SQL details in responses.
 
@@ -34,6 +34,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **Parameterized Raw SQL only**: bind all dynamic values with `.bind(...)`; ESLint rejects interpolated SQL and SQL outside `repository.ts`. For a list of values, use `IN (SELECT value FROM json_each(?1))`.
 - **Bounded, indexed queries**: give every list query a `LIMIT`, and index the columns it filters or sorts by.
 - **Atomic writes**: send dependent writes in one `db.batch([...])`, which D1 commits or rolls back together. Check a condition inside the write (`UPDATE ... WHERE ... RETURNING`), not in a query before it.
+- **Every change leaves history**: record each change that a Staff makes with `recordChange` from the `audit` Module, directly after the write in the same `db.batch([...])`.
 - **No ORM without an ADR**: do not add an ORM unless an accepted ADR supersedes `docs/adr/0002-raw-sql-wrangler-migrations.md`.
 - **Expand-and-contract migrations**: keep `migrations/*.sql` additive and backward-compatible across deployments; never edit an already-applied migration.
 

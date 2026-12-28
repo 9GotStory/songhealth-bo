@@ -1,6 +1,6 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
 import { Building2, CircleUserRound, History, IdCard, Link2, Users } from 'lucide-react';
-import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell, type MenuItem, type MenuSection } from '@/components/app-shell';
 import { SYSTEM_NAME } from '@/components/brand';
@@ -10,7 +10,9 @@ import { LoadError } from '@/components/states';
 import { failureAdvice } from '@/lib/api';
 import { useSession, useSignOut } from '@/modules/auth/queries';
 import { SignInPage } from '@/modules/auth/sign-in-page';
+import { CategoryPages } from '@/modules/staff/category-pages';
 import { ProfilePage } from '@/modules/staff/profile-page';
+import { AdminOnlyPage } from '@/routes/admin-only-page';
 import { NotFoundPage } from '@/routes/not-found-page';
 import { UnbuiltPage } from '@/routes/unbuilt-page';
 
@@ -88,12 +90,32 @@ const EVERYONE: MenuItem[] = [
 ];
 
 // Hiding these is a convenience. The API is what refuses someone who is not an admin.
-const ADMIN_ONLY: MenuItem[] = [
-  { to: '/staff', label: 'บุคลากร', icon: Users },
-  { to: '/departments', label: 'กลุ่มงาน', icon: Building2 },
-  { to: '/employment-types', label: 'ประเภทบุคลากร', icon: IdCard },
-  { to: '/binding-requests', label: 'คำขอผูก LINE', icon: Link2 },
-  { to: '/history', label: 'ประวัติการแก้ไข', icon: History },
+const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
+  { to: '/staff', label: 'บุคลากร', icon: Users, page: <UnbuiltPage title="บุคลากร" /> },
+  {
+    to: '/departments',
+    label: 'กลุ่มงาน',
+    icon: Building2,
+    page: <CategoryPages type="departments" />,
+  },
+  {
+    to: '/employment-types',
+    label: 'ประเภทบุคลากร',
+    icon: IdCard,
+    page: <CategoryPages type="employment-types" />,
+  },
+  {
+    to: '/binding-requests',
+    label: 'คำขอผูก LINE',
+    icon: Link2,
+    page: <UnbuiltPage title="คำขอผูก LINE" />,
+  },
+  {
+    to: '/history',
+    label: 'ประวัติการแก้ไข',
+    icon: History,
+    page: <UnbuiltPage title="ประวัติการแก้ไข" />,
+  },
 ];
 
 const focusOnMount = (element: HTMLElement | null) => element?.focus();
@@ -137,10 +159,9 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         <Routes>
           <Route path="/" element={<Navigate to="/me" replace />} />
           <Route path="/me" element={<ProfilePage />} />
-          {isAdmin &&
-            ADMIN_ONLY.map(({ to, label }) => (
-              <Route key={to} path={to} element={<UnbuiltPage title={label} />} />
-            ))}
+          {ADMIN_ONLY.map(({ to, page }) => (
+            <Route key={to} path={`${to}/*`} element={isAdmin ? page : <AdminOnlyPage />} />
+          ))}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </ErrorBoundary>

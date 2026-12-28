@@ -41,7 +41,8 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── deployment.md               # Base Template → Connected Project promotion guide
 │   └── recipes/                    # Optional how-tos: sign-in, scheduled jobs, D1 backup
 ├── migrations/
-│   └── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
+│   ├── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
+│   └── 0002_category_order.sql      # Indexes for the order of departments and employment types
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/

@@ -60,14 +60,17 @@ export function AppShell({
   };
 
   // A followed link changes the page without a reload, so the shell does what a reload would: it
-  // starts at the top and moves a keyboard or screen reader user to the new content.
+  // starts at the top and moves a keyboard or screen reader user to the new content. A page that has
+  // already put focus on something of its own, such as what was just saved, keeps it there.
   useEffect(() => {
     if (shownPath.current === pathname) {
       return;
     }
     shownPath.current = pathname;
     document.documentElement.scrollTop = 0;
-    mainRef.current?.focus({ preventScroll: true });
+    if (!mainRef.current?.contains(document.activeElement)) {
+      mainRef.current?.focus({ preventScroll: true });
+    }
   }, [pathname]);
 
   useEffect(() => {

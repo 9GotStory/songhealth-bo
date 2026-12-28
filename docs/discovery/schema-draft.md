@@ -38,6 +38,10 @@ CREATE TABLE employment_types (       -- ประเภทบุคลากร
   is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
 ) STRICT;
 
+-- เพิ่มตอนทำ #20 ใน 0002_category_order.sql
+CREATE INDEX departments_by_order      ON departments(sort_order);
+CREATE INDEX employment_types_by_order ON employment_types(sort_order);
+
 CREATE TABLE staff (
   id                 INTEGER PRIMARY KEY,
   staff_code         TEXT    NOT NULL UNIQUE COLLATE NOCASE,   -- เช่น S2-1234
