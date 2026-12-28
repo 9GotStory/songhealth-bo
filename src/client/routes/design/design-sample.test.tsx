@@ -49,6 +49,40 @@ describe('sample shell', () => {
   });
 });
 
+describe('sample bottom bar', () => {
+  it('holds the pages used most, the main action and the menu button', async () => {
+    renderWithProviders(<App />, ['/design/tasks']);
+
+    const bar = await screen.findByRole('navigation', { name: 'เมนูลัด' });
+    const names = Array.from(bar.querySelectorAll('a, button'), (item) => item.textContent);
+    expect(names).toEqual(['ตารางงาน', 'ใบลา', 'เพิ่มงาน', 'ทำเนียบ', 'เมนู']);
+    expect(within(bar).getByRole('link', { name: 'ตารางงาน' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+});
+
+describe('sample schedule', () => {
+  it('shows only leave when leave is chosen', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/tasks']);
+
+    expect(await screen.findByText('ประชุมประจำเดือน')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'วันลา' }));
+
+    expect(screen.queryByText('ประชุมประจำเดือน')).not.toBeInTheDocument();
+    expect(screen.getByText('นางตัวแทน ช่วยเหลือ')).toBeInTheDocument();
+  });
+
+  it('says in words that a task was cancelled', async () => {
+    renderWithProviders(<App />, ['/design/tasks']);
+
+    const task = (await screen.findByText('อบรมการใช้เครื่องวัดความดัน')).closest('li');
+    expect(task).toHaveTextContent('ยกเลิก');
+  });
+});
+
 describe('sample list', () => {
   it('narrows the people by search and says how many are left', async () => {
     const user = userEvent.setup();

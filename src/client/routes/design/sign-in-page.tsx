@@ -42,7 +42,7 @@ export function SignInPage() {
             </p>
           </div>
           <p className="mt-4 text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน เข้าใช้ด้วยบัญชี LINE ของตัวเอง</p>
-          <Button className="mt-6 w-full" onClick={() => void navigate('/design/staff')}>
+          <Button className="mt-6 w-full" onClick={() => void navigate('/design/tasks')}>
             เข้าใช้ด้วย LINE
           </Button>
           <p className="mt-4 text-15 text-pretty text-text-secondary">

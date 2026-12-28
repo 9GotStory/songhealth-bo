@@ -53,6 +53,10 @@
   --text-14--line-height: 1.7;
   --text-13: 0.8125rem;
   --text-13--line-height: 1.7;
+  /* The bottom bar: 13, growing with the reader's setting only as far as a fifth of the screen holds. */
+  --text-tab: clamp(13px, 0.8125rem, 4vw);
+  --text-tab--line-height: 1.4;
+  --text-tab--font-weight: 500;
 
   /* Named by their size in px. */
   --radius-*: initial;
@@ -105,12 +109,13 @@
   html {
     accent-color: var(--color-brand-primary);
     color-scheme: light;
-    /* What focus scrolls to stops below the sticky bar, which is 68 px and grows with the text. */
-    scroll-padding-top: 5.25rem;
+    /* What focus scrolls to stops above the bottom bar and its raised button. */
+    scroll-padding-block: 1rem 7rem;
   }
 
   body {
     @apply bg-bg-page font-sans text-copy text-text-primary antialiased;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 
   :is(h1, h2, h3, h4) {

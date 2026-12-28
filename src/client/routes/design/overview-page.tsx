@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const SAMPLES = [
   { to: '/design/sign-in', label: 'หน้าเข้าใช้' },
+  { to: '/design/tasks', label: 'ตารางงาน' },
   { to: '/design/staff', label: 'หน้ารายการ' },
   { to: '/design/staff?state=empty', label: 'หน้ารายการ ยังไม่มีข้อมูล' },
   { to: '/design/staff?state=loading', label: 'หน้ารายการ กำลังโหลด' },

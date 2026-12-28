@@ -6,7 +6,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ['headline', 'page-title', 'card-title', 'row-title', 'copy', '15', '14', '13'],
+      text: ['headline', 'page-title', 'card-title', 'row-title', 'copy', '15', '14', '13', 'tab'],
       radius: ['14', '18', '24', '28', 'pill'],
       shadow: ['header', 'soft', 'lift'],
     },

@@ -1,10 +1,13 @@
 import {
   Building2,
+  CalendarDays,
+  CalendarOff,
   CircleUserRound,
   ContactRound,
   History,
   IdCard,
   Link2,
+  Plus,
   Users,
 } from 'lucide-react';
 import { Link, Outlet, Route, Routes, useNavigate } from 'react-router';
@@ -16,12 +19,15 @@ import { ProfilePage } from './profile-page';
 import { SignInPage } from './sign-in-page';
 import { StaffFormPage } from './staff-form-page';
 import { StaffListPage } from './staff-list-page';
+import { TasksPage } from './tasks-page';
 
 const MENU: MenuSection[] = [
   {
     items: [
+      { to: '/design/tasks', label: 'ตารางงาน', icon: CalendarDays, tab: 'ตารางงาน' },
+      { to: '/design/leave', label: 'ใบลา', icon: CalendarOff, tab: 'ใบลา' },
       { to: '/design/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound },
-      { to: '/design/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound },
+      { to: '/design/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound, tab: 'ทำเนียบ' },
     ],
   },
   {
@@ -47,6 +53,7 @@ function SampleShell() {
         department: 'กลุ่มงานส่งเสริมสุขภาพ',
       }}
       menu={MENU}
+      action={{ to: '/design/new-task', label: 'เพิ่มงาน', icon: Plus }}
       onSignOut={() => {
         void navigate('/design/sign-in');
       }}
@@ -74,6 +81,7 @@ export function DesignSample() {
       <Route path="sign-in" element={<SignInPage />} />
       <Route element={<SampleShell />}>
         <Route index element={<OverviewPage />} />
+        <Route path="tasks" element={<TasksPage />} />
         <Route path="me" element={<ProfilePage />} />
         <Route path="staff" element={<StaffListPage />} />
         <Route path="staff/:code" element={<StaffFormPage />} />
