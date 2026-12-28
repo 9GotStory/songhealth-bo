@@ -11,6 +11,8 @@ Optional how-tos for a `Connected Project`. Nothing here is part of the `Base Te
 
 After following a recipe, run `pnpm verify`.
 
+> The recipes come from the template and use its sample `items` Module in their examples. This repository removed it, so put your own `Module` in its place.
+
 ## Choose a sign-in option
 
 Use one of the two, not both. Both give routes the signed-in user as `c.get('userEmail')`, so you can switch later without changing them.

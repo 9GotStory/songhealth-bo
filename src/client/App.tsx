@@ -1,9 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { NavLink, Route, Routes, useLocation } from 'react-router';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { SYSTEM_NAME } from '@/components/brand';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { HealthPage } from '@/modules/health/health-page';
-import { ItemsPage } from '@/modules/items/items-page';
 import { NotFoundPage } from '@/routes/not-found-page';
 
 // The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
@@ -29,7 +28,7 @@ export function App() {
   );
 }
 
-/** The template's own pages, until the first real Module replaces them. */
+/** The template's own frame, until the pages behind sign-in replace it. */
 function StarterApp() {
   const { pathname } = useLocation();
 
@@ -39,17 +38,6 @@ function StarterApp() {
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
           <span className="text-14 font-semibold tracking-tight">{SYSTEM_NAME}</span>
           <nav aria-label="Primary" className="flex items-center gap-4 text-14">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                isActive
-                  ? 'font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }
-            >
-              Items
-            </NavLink>
             <NavLink
               to="/health"
               className={({ isActive }) =>
@@ -68,7 +56,7 @@ function StarterApp() {
         {/* Keyed by path so navigating away from a crashed page clears the fallback. */}
         <ErrorBoundary key={pathname}>
           <Routes>
-            <Route path="/" element={<ItemsPage />} />
+            <Route path="/" element={<Navigate to="/health" replace />} />
             <Route path="/health" element={<HealthPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

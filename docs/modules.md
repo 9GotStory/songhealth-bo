@@ -4,18 +4,19 @@ How to add a feature to a `Connected Project`. Every feature is a `Module`: one 
 
 ## Layout
 
-`items` is the reference `Module`. Copy its shape:
+`auth` is the reference `Module` for the shared and Worker code. Until it has a page, `health` is the reference for the client. Copy their shape:
 
 ```text
-src/shared/schemas/items.ts          # Zod schemas and types for requests and responses
-src/worker/modules/items/
+src/shared/schemas/auth.ts           # Zod schemas and types for requests and responses
+src/worker/modules/auth/
 ├── routes.ts                        # HTTP only: validate, call, respond
 ├── repository.ts                    # The only file with SQL
-└── items.test.ts                    # API tests against a real in-memory D1
-src/client/modules/items/
+├── session.ts                       # The Module's own logic: issues and checks the session
+└── auth.test.ts                     # API tests against a real in-memory D1
+src/client/modules/health/
 ├── queries.ts                       # Query options and mutation hooks
-├── items-page.tsx                   # Page and its private components
-└── items-page.test.tsx
+├── health-page.tsx                  # Page and its private components
+└── health-page.test.tsx
 ```
 
 Add these files only when they are needed:
@@ -49,9 +50,9 @@ For a `Module` named `customers`:
 2. **Schemas**: create `src/shared/schemas/customers.ts` for the request and response bodies.
 3. **Repository**: create `src/worker/modules/customers/repository.ts`. Map rows to the shared types, and limit every list query.
 4. **Routes**: create `src/worker/modules/customers/routes.ts`. Chain the handlers and validate input with `zValidator('json', schema, rejectInvalid)`.
-5. **Mount** the routes in `src/worker/app.ts` with `.route('/customers', customersRoutes)`, inside the existing chain.
+5. **Mount** the routes in `src/worker/app.ts` with `.route('/customers', customersRoutes)`, inside the existing chain. Every route then needs a session, and `c.get('staff')` tells who is asking. For a route that must work without one, add its path to `PUBLIC_ROUTES` in the same file and to the list in `app.test.ts`.
 6. **Client**: create `queries.ts` and the page in `src/client/modules/customers/`, then add the route and its navigation link in `src/client/App.tsx`.
-7. **Tests**: cover the success, invalid input and response schema cases in the Worker, and the loading error and main action on the page.
+7. **Tests**: cover the success, invalid input and response schema cases in the Worker, and the loading error and main action on the page. `src/worker/test/` has helpers that add a Staff (`addStaff`), sign in (`signInAs`) and send requests as the app's own page does (`get`, `sendJson`).
 8. Run `pnpm verify`.
 
 To remove a `Module`, delete its files, its lines in `app.ts` and `App.tsx`, and drop its table in a later release.

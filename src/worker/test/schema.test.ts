@@ -1,0 +1,233 @@
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { addStaff } from './staff';
+
+// Rules that the database keeps no matter which code writes to it, and that no API route can reach yet.
+const db = env.DB;
+
+const run = (sql: string, ...values: unknown[]) =>
+  db
+    .prepare(sql)
+    .bind(...values)
+    .run();
+
+let bindings = 0;
+
+function addBinding(staffId: number | null, lineUserId: string, status: string) {
+  bindings += 1;
+  return run(
+    `INSERT INTO line_bindings (staff_id, entered_staff_code, line_user_id, status, request_id)
+     VALUES (?1, 'TEST', ?2, ?3, ?4)`,
+    staffId,
+    lineUserId,
+    status,
+    `request-${bindings}`,
+  );
+}
+
+const addSession = (staffId: number, tokenHash: string) =>
+  run(
+    `INSERT INTO sessions (token_hash, staff_id, created_at, expires_at)
+     VALUES (?1, ?2, '2027-01-01T00:00:00.000Z', '2027-01-08T00:00:00.000Z')`,
+    tokenHash,
+    staffId,
+  );
+
+async function sessionsOf(staffId: number) {
+  const row = await db
+    .prepare('SELECT count(*) AS total FROM sessions WHERE staff_id = ?1')
+    .bind(staffId)
+    .first<{ total: number }>();
+  return row?.total;
+}
+
+let hashes = 0;
+const nextHash = () => (hashes += 1).toString(16).padStart(64, '0');
+
+describe('staff', () => {
+  const addWith = (column: string, value: unknown) =>
+    addStaff().then((id) => run(`UPDATE staff SET ${column} = ?1 WHERE id = ?2`, value, id));
+
+  it.each([
+    ['a birth date that does not exist', 'birth_date', '1990-02-30'],
+    ['an unknown status', 'status', 'retired'],
+    ['a department that does not exist', 'department_id', 999_999],
+    ['no employment type', 'employment_type_id', null],
+  ])('rejects %s', async (_name, column, value) => {
+    await expect(addWith(column, value)).rejects.toThrow(/constraint/i);
+  });
+
+  it('accepts a real birth date', async () => {
+    await expect(addWith('birth_date', '1990-02-28')).resolves.toMatchObject({ success: true });
+  });
+
+  it('rejects a staff code that differs only in case', async () => {
+    const first = await addStaff();
+    const second = await addStaff();
+    await run("UPDATE staff SET staff_code = 'Same-1' WHERE id = ?1", first);
+    await expect(
+      run("UPDATE staff SET staff_code = 'sAME-1' WHERE id = ?1", second),
+    ).rejects.toThrow(/UNIQUE/);
+  });
+
+  it.each(['departments', 'employment_types'])('rejects a blank name in %s', async (table) => {
+    await expect(run(`INSERT INTO ${table} (name) VALUES ('  ')`)).rejects.toThrow(/CHECK/);
+  });
+
+  it('rejects the same assigned position twice for one person', async () => {
+    const staffId = await addStaff({ assignedPositions: ['หัวหน้ากลุ่มงาน'] });
+    await expect(
+      run(
+        "INSERT INTO staff_assigned_positions (staff_id, title) VALUES (?1, 'หัวหน้ากลุ่มงาน')",
+        staffId,
+      ),
+    ).rejects.toThrow(/UNIQUE/);
+  });
+
+  it('accepts only the known roles, each once per person', async () => {
+    const staffId = await addStaff({ roles: ['admin', 'schedule_manager'] });
+    const grant = (role: string) =>
+      run('INSERT INTO role_grants (staff_id, role) VALUES (?1, ?2)', staffId, role);
+    await expect(grant('super_admin')).rejects.toThrow(/CHECK/);
+    await expect(grant('admin')).rejects.toThrow(/UNIQUE/);
+  });
+
+  it('refuses to delete a person that other rows point to', async () => {
+    const staffId = await addStaff({ roles: ['admin'] });
+    await expect(run('DELETE FROM staff WHERE id = ?1', staffId)).rejects.toThrow(/FOREIGN KEY/);
+  });
+});
+
+describe('line_bindings', () => {
+  it('allows one approved binding per person and per LINE account', async () => {
+    const [first, second] = [await addStaff(), await addStaff()];
+    await addBinding(first, 'line-approved', 'approved');
+    await expect(addBinding(first, 'line-other', 'approved')).rejects.toThrow(/UNIQUE/);
+    await expect(addBinding(second, 'line-approved', 'approved')).rejects.toThrow(/UNIQUE/);
+  });
+
+  it('allows one pending request per LINE account, but several per person', async () => {
+    const staffId = await addStaff();
+    await addBinding(staffId, 'line-pending-1', 'pending');
+    await addBinding(staffId, 'line-pending-2', 'pending');
+    await expect(addBinding(null, 'line-pending-1', 'pending')).rejects.toThrow(/UNIQUE/);
+  });
+
+  it('keeps a request that matches no one, but never approves it', async () => {
+    await addBinding(null, 'line-unmatched', 'pending');
+    await expect(
+      run("UPDATE line_bindings SET status = 'approved' WHERE line_user_id = 'line-unmatched'"),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it('rejects an unknown status and a repeated request id', async () => {
+    await expect(addBinding(null, 'line-status', 'cancelled')).rejects.toThrow(/CHECK/);
+    await addBinding(null, 'line-repeat-1', 'withdrawn');
+    bindings -= 1;
+    await expect(addBinding(null, 'line-repeat-2', 'withdrawn')).rejects.toThrow(/UNIQUE/);
+  });
+});
+
+describe('sessions', () => {
+  it('rejects a token stored without hashing and an expiry before the start', async () => {
+    const staffId = await addStaff();
+    await expect(addSession(staffId, 'raw-token')).rejects.toThrow(/CHECK/);
+    await expect(
+      run(
+        `INSERT INTO sessions (token_hash, staff_id, created_at, expires_at)
+         VALUES (?1, ?2, '2027-01-08T00:00:00.000Z', '2027-01-01T00:00:00.000Z')`,
+        nextHash(),
+        staffId,
+      ),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it('end when their person becomes inactive, and only theirs', async () => {
+    const [leaving, staying] = [await addStaff(), await addStaff()];
+    await addSession(leaving, nextHash());
+    await addSession(leaving, nextHash());
+    await addSession(staying, nextHash());
+
+    await run("UPDATE staff SET status = 'inactive' WHERE id = ?1", leaving);
+
+    expect(await sessionsOf(leaving)).toBe(0);
+    expect(await sessionsOf(staying)).toBe(1);
+  });
+
+  it('stay when only other details of the person change', async () => {
+    const staffId = await addStaff();
+    await addSession(staffId, nextHash());
+    await run("UPDATE staff SET last_name = 'เปลี่ยนแล้ว', status = 'active' WHERE id = ?1", staffId);
+    expect(await sessionsOf(staffId)).toBe(1);
+  });
+
+  it('end when the approved LINE Binding changes status', async () => {
+    const staffId = await addStaff();
+    await addBinding(staffId, 'line-revoked', 'approved');
+    await addSession(staffId, nextHash());
+
+    await run("UPDATE line_bindings SET status = 'revoked' WHERE line_user_id = 'line-revoked'");
+
+    expect(await sessionsOf(staffId)).toBe(0);
+  });
+
+  it('stay when a request that was never approved is rejected', async () => {
+    const staffId = await addStaff();
+    await addBinding(staffId, 'line-rejected', 'pending');
+    await addSession(staffId, nextHash());
+
+    await run("UPDATE line_bindings SET status = 'rejected' WHERE line_user_id = 'line-rejected'");
+
+    expect(await sessionsOf(staffId)).toBe(1);
+  });
+});
+
+describe('audit_log', () => {
+  const addEntry = (entry: Record<string, unknown> = {}) => {
+    const row = {
+      actor_kind: 'system',
+      actor_staff_id: null,
+      entity_type: 'staff',
+      after_json: '{}',
+      request_id: null,
+      ...entry,
+    };
+    return run(
+      `INSERT INTO audit_log (actor_kind, actor_staff_id, action, entity_type, entity_id, after_json, request_id)
+       VALUES (?1, ?2, 'staff.update', ?3, '1', ?4, ?5)`,
+      row.actor_kind,
+      row.actor_staff_id,
+      row.entity_type,
+      row.after_json,
+      row.request_id,
+    );
+  };
+
+  it('can only be added to', async () => {
+    await addEntry();
+    await expect(run("UPDATE audit_log SET note = 'changed'")).rejects.toThrow(/append-only/);
+    await expect(run('DELETE FROM audit_log')).rejects.toThrow(/append-only/);
+  });
+
+  it.each([
+    ['a staff action without the person', { actor_kind: 'staff' }],
+    ['an unknown kind of actor', { actor_kind: 'robot' }],
+    ['an unknown kind of entry', { entity_type: 'session' }],
+    ['values that are not JSON', { after_json: '{broken' }],
+  ])('rejects %s', async (_name, entry) => {
+    await expect(addEntry(entry)).rejects.toThrow(/CHECK/);
+  });
+
+  it('rejects a system action that names a person', async () => {
+    const staffId = await addStaff();
+    await expect(addEntry({ actor_staff_id: staffId })).rejects.toThrow(/CHECK/);
+    await expect(addEntry({ actor_kind: 'staff', actor_staff_id: staffId })).resolves.toMatchObject(
+      { success: true },
+    );
+  });
+
+  it('rejects a repeated request id', async () => {
+    await addEntry({ request_id: 'same-request' });
+    await expect(addEntry({ request_id: 'same-request' })).rejects.toThrow(/UNIQUE/);
+  });
+});

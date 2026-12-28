@@ -214,7 +214,7 @@ A downstream project created from the Base Template and bound to real Cloudflare
 _Avoid_: Live project, deployed repo, remote mode
 
 **Module**:
-One feature domain, such as items, with the same name in the client, Worker and shared code. Other Modules may use only what it chooses to export.
+One feature domain, such as staff, with the same name in the client, Worker and shared code. Other Modules may use only what it chooses to export.
 _Avoid_: Feature folder, slice, package, component
 
 **Verification Gate**:
