@@ -1,6 +1,8 @@
 # Agent Operating Guide
 
-This repository is a vendor-agnostic, multi-agent-ready starter template for React (Vite) + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query on Cloudflare Workers + D1.
+This repository is `songhealth-bo`, a back office for Tasks, Leave Requests and the Daily Summary. It is built from the `Base Template` with React (Vite) + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query on Cloudflare Workers + D1.
+
+The decision record behind `GLOSSARY.md` and `docs/adr/` is `docs/discovery/decisions.md`; read the items a ticket cites before starting it.
 
 Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making architectural changes.
 
@@ -11,7 +13,7 @@ Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making archite
 - `src/shared/` — Runtime-agnostic Zod schemas and shared types (no React, DOM, or Worker imports).
 - `migrations/` — D1 SQL migrations (`0001_*.sql`), applied with `cf d1 migrations apply`.
 - `cloudflare.config.ts` — Worker configuration for every environment, selected with `--mode` (`docs/adr/0004-cloudflare-config-and-cf-cli.md`).
-- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), and project rename script (`init-project.mjs`).
+- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), and project rename script (`init-project.mjs`, already used; see `README.md`).
 - `docs/adr/` — Architecture Decision Records.
 - `docs/agents/` — Repository Matt Pocock agent configuration (issue tracker, triage labels, domain docs).
 - `docs/agent-workflow.md` — Read-on-demand proportional execution workflow, 3-tier UI overlay, and optional Global Skills bootstrap guide.
