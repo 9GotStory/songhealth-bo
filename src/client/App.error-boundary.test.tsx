@@ -6,7 +6,7 @@ import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
 // No API response can crash a page, because responses are validated. Crash the not-found page itself.
-vi.mock('@/routes/not-found-page', () => ({
+vi.mock('@/components/not-found-page', () => ({
   NotFoundPage: () => {
     throw new Error('Not-found page crashed');
   },

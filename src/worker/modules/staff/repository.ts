@@ -146,7 +146,8 @@ export async function addCategory(
   return row ? toCategory(row) : null;
 }
 
-// The last two conditions let it through only while the list is as the caller read it.
+// The last three conditions let it through only while the list is as the caller read it and the name
+// is still free.
 const CHANGE_CATEGORY: Record<CategoryType, string> = {
   department: `UPDATE departments
         SET name = iif(departments.id = ?1, ?2, departments.name),
@@ -157,6 +158,7 @@ const CHANGE_CATEGORY: Record<CategoryType, string> = {
       WHERE departments.id = place.value
         AND (departments.id = ?1 OR departments.sort_order <> place.key + 1)
         AND EXISTS (SELECT 1 FROM departments WHERE id = ?1 AND name = ?5 AND is_active = ?6)
+        AND NOT EXISTS (SELECT 1 FROM departments WHERE id <> ?1 AND name = ?2)
         AND ?7 = (SELECT json_group_array(id ORDER BY sort_order, id)
                     FROM (SELECT id, sort_order FROM departments ORDER BY sort_order, id LIMIT 200))
       RETURNING id`,
@@ -168,6 +170,7 @@ const CHANGE_CATEGORY: Record<CategoryType, string> = {
       WHERE employment_types.id = place.value
         AND (employment_types.id = ?1 OR employment_types.sort_order <> place.key + 1)
         AND EXISTS (SELECT 1 FROM employment_types WHERE id = ?1 AND name = ?5 AND is_active = ?6)
+        AND NOT EXISTS (SELECT 1 FROM employment_types WHERE id <> ?1 AND name = ?2)
         AND ?7 = (SELECT json_group_array(id ORDER BY sort_order, id)
                     FROM (SELECT id, sort_order FROM employment_types ORDER BY sort_order, id LIMIT 200))
       RETURNING id`,

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Route, Routes, useParams } from 'react-router';
 import { PageHeader } from '@/components/page-header';
 import { ListSkeleton } from '@/components/states';
-import { NotFoundPage } from '@/routes/not-found-page';
+import { NotFoundPage } from '@/components/not-found-page';
 import { CategoryForm } from './category-form';
 import { CategoryListPage, CategoryLoadError } from './category-list-page';
 import { CATEGORY_NOUNS } from './category-nouns';

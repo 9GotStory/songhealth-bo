@@ -32,6 +32,21 @@ describe.each([
   const categoryIn = async (response: Response) =>
     categoryResponseSchema.parse(await response.json()).category;
 
+  /** Runs `attempt` while no history can be written. */
+  async function withoutHistory(attempt: () => Response | Promise<Response>) {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await env.DB.prepare(
+      `CREATE TRIGGER refuse_history BEFORE INSERT ON audit_log
+       BEGIN SELECT RAISE(ABORT, 'no history today'); END`,
+    ).run();
+    try {
+      return await attempt();
+    } finally {
+      await env.DB.prepare('DROP TRIGGER refuse_history').run();
+      vi.restoreAllMocks();
+    }
+  }
+
   it('are added by an admin at the end of the list', async () => {
     const before = await list();
 
@@ -97,18 +112,8 @@ describe.each([
   });
 
   it('are not added when their history cannot be written', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const before = await list();
-    await env.DB.prepare(
-      `CREATE TRIGGER refuse_history BEFORE INSERT ON audit_log
-       BEGIN SELECT RAISE(ABORT, 'no history today'); END`,
-    ).run();
-    try {
-      expect((await add('รายการไร้ประวัติ')).status).toBe(500);
-    } finally {
-      await env.DB.prepare('DROP TRIGGER refuse_history').run();
-      vi.restoreAllMocks();
-    }
+    expect((await withoutHistory(() => add('รายการไร้ประวัติ'))).status).toBe(500);
     expect(await list()).toEqual(before);
   });
 
@@ -228,16 +233,27 @@ describe.each([
       expect(await names()).not.toContain(newName);
     });
 
-    it.each([
-      ['renames it', () => change(b, { name: newName })],
-      ['moves another one', () => change(c, { afterId: null })],
-    ])('refuse a change that overlaps with one that %s', async (_what, overlap) => {
+    it('stay as they were when their history cannot be written', async () => {
+      const before = await list();
+      const everything = { name: newName, isActive: false, afterId: null };
+      expect((await withoutHistory(() => change(b, everything))).status).toBe(500);
+      expect(await list()).toEqual(before);
+    });
+
+    it.each<[string, () => Response | Promise<Response>, () => unknown]>([
+      ['renames it', () => change(b, { name: newName }), () => ({ isActive: false })],
+      ['moves another one', () => change(c, { afterId: null }), () => ({ isActive: false })],
+      ['takes the same name', () => change(a, { name: newName }), () => ({ name: newName })],
+    ])('refuse a change that overlaps with one that %s', async (_what, overlap, body) => {
+      let afterOverlap: unknown;
+      const state = async () => ({ list: await list(), history: await historyLength() });
       // The other request is complete just before this one writes, after it has read the list.
       const DB = new Proxy(env.DB, {
         get(db, key) {
           if (key === 'batch') {
             return async (statements: D1PreparedStatement[]) => {
               expect((await overlap()).status).toBe(200);
+              afterOverlap = await state();
               return db.batch(statements);
             };
           }
@@ -246,13 +262,10 @@ describe.each([
         },
       });
 
-      const response = await change(b, { isActive: false }, { bindings: { ...env, DB } });
+      const response = await change(b, body(), { bindings: { ...env, DB } });
       expect(response.status).toBe(409);
       expect(await errorCodeOf(response)).toBe('CHANGED_MEANWHILE');
-      expect((await list()).find(({ id }) => id === b)).toMatchObject({ isActive: true });
-      expect((await lastChange(b)).map(({ after }) => after)).not.toContainEqual(
-        expect.objectContaining({ isActive: false }),
-      );
+      expect(await state()).toEqual(afterOverlap);
     });
   });
 

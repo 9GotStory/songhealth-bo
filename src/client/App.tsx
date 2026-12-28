@@ -13,7 +13,7 @@ import { SignInPage } from '@/modules/auth/sign-in-page';
 import { CategoryPages } from '@/modules/staff/category-pages';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
-import { NotFoundPage } from '@/routes/not-found-page';
+import { NotFoundPage } from '@/components/not-found-page';
 import { UnbuiltPage } from '@/routes/unbuilt-page';
 
 // The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
