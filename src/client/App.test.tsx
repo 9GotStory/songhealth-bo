@@ -71,8 +71,43 @@ describe('menu', () => {
     expect(within(menu).getByRole('link', { name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
     expect(within(menu).queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('link', { name: 'บุคลากร' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'หน้านี้สำหรับ admin' })).toBeInTheDocument();
   });
+
+  it.each(['/departments', '/departments/1', '/employment-types/new', '/history'])(
+    'says whom %s is for, asks the API for nothing, and leads back to the first page',
+    async (path) => {
+      const user = userEvent.setup();
+      fakeApi(signedInAs(ordinaryStaff));
+      renderWithProviders(<App />, [path]);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'หน้านี้สำหรับ admin' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
+      expect(await screen.findByText('EX002')).toBeInTheDocument();
+    },
+  );
+});
+
+it('moves an admin from the saved form to what it says about the save', async () => {
+  const user = userEvent.setup();
+  const category = { id: 1, name: 'กลุ่มงานควบคุมโรค', isActive: true };
+  fakeApi({
+    ...signedInAs({ ...ordinaryStaff, roles: ['admin'] }),
+    'GET /api/staff/departments': () => Response.json({ categories: [category] }),
+    'PATCH /api/staff/departments/1': () => Response.json({ category }),
+  });
+  renderWithProviders(<App />);
+
+  await user.click(await screen.findByRole('link', { name: 'กลุ่มงาน' }));
+  await user.click(await screen.findByRole('link', { name: 'กลุ่มงานควบคุมโรค' }));
+  await user.click(await screen.findByRole('button', { name: 'บันทึกกลุ่มงาน' }));
+
+  const saved = await screen.findByText('บันทึก กลุ่มงานควบคุมโรค แล้ว');
+  expect(saved.closest('[role=status]')).toHaveFocus();
 });
 
 it('keeps the menu on an address that does not exist, and leads back to the first page', async () => {

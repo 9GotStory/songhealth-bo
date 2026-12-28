@@ -48,9 +48,9 @@ For a `Module` named `customers`:
 
 1. **Migration**: create the next numbered file in `migrations/`, with an index for each column that lists filter or sort by.
 2. **Schemas**: create `src/shared/schemas/customers.ts` for the request and response bodies.
-3. **Repository**: create `src/worker/modules/customers/repository.ts`. Map rows to the shared types, and limit every list query.
+3. **Repository**: create `src/worker/modules/customers/repository.ts`. Map rows to the shared types, and limit every list query. Put `recordChange` from the `audit` `Module` directly after each write that a Staff makes, in the same `db.batch`.
 4. **Routes**: create `src/worker/modules/customers/routes.ts`. Chain the handlers and validate input with `zValidator('json', schema, rejectInvalid)`.
-5. **Mount** the routes in `src/worker/app.ts` with `.route('/customers', customersRoutes)`, inside the existing chain. Every route then needs a session, and `c.get('staff')` tells who is asking. For a route that must work without one, add its path to `PUBLIC_ROUTES` in the same file and to the list in `app.test.ts`.
+5. **Mount** the routes in `src/worker/app.ts` with `.route('/customers', customersRoutes)`, inside the existing chain. Every route then needs a session, and `c.get('staff')` tells who is asking. When only some Staff may use it, add a row to the rules in the `permissions` `Module` and put `requirePermission` before the route. For a route that must work without a session, add its path to `PUBLIC_ROUTES` in the same file and to the list in `app.test.ts`.
 6. **Client**: create `queries.ts` and the page in `src/client/modules/customers/`, then add the route and its menu item in `src/client/App.tsx`. Throw `apiErrorFrom(response)` when a request fails and show `failureAdvice(error)`, because the API's own messages are English. An ended session needs no code: `useSession` leads to the sign-in page.
 7. **Tests**: cover the success, invalid input and response schema cases in the Worker, and the loading error and main action on the page. `src/client/test/api.ts` stands in for the API on a page. `src/worker/test/` has helpers that add a Staff (`addStaff`), sign in (`signInAs`) and send requests as the app's own page does (`get`, `sendJson`).
 8. Run `pnpm verify`.

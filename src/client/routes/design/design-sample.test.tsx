@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
 import { renderWithProviders } from '@/test/render';
+// The app loads this page on demand. Loaded here first, a busy machine cannot make a test time out.
+import './design-sample';
 
 describe('sample shell', () => {
   it('opens the menu, marks the current page and closes with Escape', async () => {

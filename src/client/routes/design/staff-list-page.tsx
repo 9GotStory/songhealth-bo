@@ -1,9 +1,10 @@
-import { ChevronRight, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChoiceChips } from '@/components/choice-chips';
 import { PeopleDrawing } from '@/components/illustrations';
 import { PageHeader } from '@/components/page-header';
+import { RowLink } from '@/components/row-link';
 import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -153,37 +154,24 @@ function StaffList() {
 }
 
 function StaffRow({ person }: { person: SampleStaff }) {
-  const nameId = `staff-${person.code}`;
-
   return (
-    <li className="py-1">
-      <div className="relative flex items-center gap-4 rounded-18 px-3 py-3.5 hover:bg-surface-soft motion-safe:transition-colors">
-        <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 md:grid-cols-2 md:items-center">
-          <div className="min-w-0 wrap-anywhere">
-            <h2 id={nameId} className="text-row-title">
-              {person.name}
-            </h2>
-            <p className="text-14 text-text-secondary-on-soft">รหัส {person.code}</p>
-            {/* Only the exception carries a badge: nearly everyone in the list is active. */}
-            {person.status === 'inactive' && (
-              <Badge variant="closed" className="mt-1">
-                {STATUS_LABELS.inactive}
-              </Badge>
-            )}
-          </div>
-          <div className="min-w-0 text-15 wrap-anywhere">
-            <p>{person.position}</p>
-            <p className="text-text-secondary-on-soft">{person.department ?? 'ไม่สังกัดกลุ่มงาน'}</p>
-          </div>
-        </div>
-        <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-brand-primary" />
-        {/* One link named by the person covers the row. */}
-        <Link
-          to={`/design/staff/${person.code}`}
-          aria-labelledby={nameId}
-          className="absolute inset-0 rounded-18"
-        />
-      </div>
-    </li>
+    <RowLink
+      to={`/design/staff/${person.code}`}
+      title={person.name}
+      details={
+        <>
+          <p>{person.position}</p>
+          <p className="text-text-secondary-on-soft">{person.department ?? 'ไม่สังกัดกลุ่มงาน'}</p>
+        </>
+      }
+    >
+      <p className="text-14 text-text-secondary-on-soft">รหัส {person.code}</p>
+      {/* Only the exception carries a badge: nearly everyone in the list is active. */}
+      {person.status === 'inactive' && (
+        <Badge variant="closed" className="mt-1">
+          {STATUS_LABELS.inactive}
+        </Badge>
+      )}
+    </RowLink>
   );
 }

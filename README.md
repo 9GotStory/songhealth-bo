@@ -41,7 +41,8 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── deployment.md               # Base Template → Connected Project promotion guide
 │   └── recipes/                    # Optional how-tos: sign-in, scheduled jobs, D1 backup
 ├── migrations/
-│   └── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
+│   ├── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
+│   └── 0002_category_order.sql      # Indexes for the order of departments and employment types
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/
@@ -109,7 +110,7 @@ If your local database is older than `0001_staff_sign_in_audit.sql`, run `pnpm d
 
 Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the layout, the rules and how to add one.
 
-> Unknown `/api/*` paths return JSON `{ error: { code, message, details? } }` (`runWorkerFirst: ['/api/*']`): `401` without a session and `404` with one, while non-API routes serve the React SPA. Unknown SPA paths render the client-side 404 page (`src/client/routes/not-found-page.tsx`), and a page that throws while rendering is replaced by the error boundary fallback (`src/client/components/error-boundary.tsx`), which logs to the console only.
+> Unknown `/api/*` paths return JSON `{ error: { code, message, details? } }` (`runWorkerFirst: ['/api/*']`): `401` without a session and `404` with one, while non-API routes serve the React SPA. Unknown SPA paths render the client-side 404 page (`src/client/components/not-found-page.tsx`), and a page that throws while rendering is replaced by the error boundary fallback (`src/client/components/error-boundary.tsx`), which logs to the console only.
 
 ### 5. Staging & Production
 

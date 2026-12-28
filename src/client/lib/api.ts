@@ -34,10 +34,17 @@ export async function apiErrorFrom(response: ErrorLikeResponse): Promise<ApiErro
 /** The cause of a failed request and what the person can do about it, for the screen. */
 export function failureAdvice(error: unknown): string {
   // `fetch` rejects with a TypeError when no answer came at all.
-  return error instanceof TypeError
-    ? 'เชื่อมต่อระบบไม่ได้ ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง'
-    : 'ระบบทำงานผิดพลาด ลองอีกครั้ง ถ้ายังไม่ได้ ให้แจ้ง admin';
+  if (error instanceof TypeError) {
+    return 'เชื่อมต่อระบบไม่ได้ ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง';
+  }
+  const known = error instanceof ApiError ? ADVICE_BY_CODE[error.code] : undefined;
+  return known ?? 'ระบบทำงานผิดพลาด ลองอีกครั้ง ถ้ายังไม่ได้ ให้แจ้ง admin';
 }
+
+const ADVICE_BY_CODE: Partial<Record<string, string>> = {
+  FORBIDDEN: 'ไม่มีสิทธิ์ทำรายการนี้ ถ้าต้องใช้ ให้แจ้ง admin',
+  CHANGED_MEANWHILE: 'มีคนแก้รายการนี้พร้อมกัน ลองอีกครั้ง',
+};
 
 // The Hono RPC types describe what the Worker should send; this checks what actually arrived.
 export function parseApiResponse<T>(schema: z.ZodType<T>, data: unknown): T {
