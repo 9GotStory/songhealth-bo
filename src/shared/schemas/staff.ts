@@ -27,3 +27,15 @@ export const staffOptionSchema = staffIdentitySchema.pick({
 });
 
 export type StaffOption = z.infer<typeof staffOptionSchema>;
+
+/** Everything the system keeps about a Staff, for that person's own eyes. */
+export const staffProfileSchema = staffIdentitySchema.extend({
+  code: z.string().min(1),
+  employmentType: z.string(),
+  /** A Thai date, as in `1985-04-02`. `null` when nobody has entered it. */
+  birthDate: z.iso.date().nullable(),
+});
+
+export type StaffProfile = z.infer<typeof staffProfileSchema>;
+
+export const staffProfileResponseSchema = z.object({ profile: staffProfileSchema });

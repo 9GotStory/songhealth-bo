@@ -52,10 +52,10 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── client/                     # React SPA (browser DOM boundary)
 │   │   ├── components/             # App components (error-boundary.tsx)
 │   │   │   └── ui/                 # Minimal shadcn/ui primitives (Button, Card, Badge)
-│   │   ├── lib/                    # Hono RPC client (api.ts) & cn() helper (utils.ts)
+│   │   ├── lib/                    # Hono RPC client (api.ts), query defaults, Thai dates & cn()
 │   │   ├── modules/                # One folder per Module: page, queries, tests
-│   │   ├── routes/                 # Pages that belong to no Module (404)
-│   │   └── test/                   # Test setup and render helper
+│   │   ├── routes/                 # Pages that belong to no Module (404, design samples)
+│   │   └── test/                   # Test setup, render helper and stand-in for the API
 │   ├── shared/                     # Runtime-agnostic Zod schemas & domain types
 │   └── worker/                     # Cloudflare Worker runtime boundary
 │       ├── lib/                    # Helpers shared by every Module (validation, origin check, Hono env type)
@@ -99,17 +99,7 @@ The names are set in [cloudflare.config.ts](./cloudflare.config.ts). `pnpm init:
 
 ### 3. Sign In Locally
 
-LINE sign-in does not run on a developer's machine. After `pnpm db:seed:local`, choose one of the fictional Staff in `scripts/seed.sql` instead. There is no page for this yet, so call the API from the browser console at `http://localhost:5173`:
-
-```js
-await (await fetch('/api/auth/local/staff')).json(); // Who you can choose, with their roles
-await fetch('/api/auth/local/sign-in', {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ staffId: 1 }),
-});
-await (await fetch('/api/auth/session')).json(); // Who you are now
-```
+LINE sign-in does not run on a developer's machine. After `pnpm db:seed:local`, open the app and choose one of the fictional Staff in `scripts/seed.sql` on the sign-in page. A deployed build leaves that choice out.
 
 Staging and Production refuse both `/api/auth/local/*` routes. Every other route needs a session, except the ones that `PUBLIC_ROUTES` in `src/worker/app.ts` lists.
 

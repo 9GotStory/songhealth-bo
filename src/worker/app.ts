@@ -8,6 +8,7 @@ import { requireOwnOrigin } from './lib/own-origin';
 import { authRoutes } from './modules/auth/routes';
 import { requireSession } from './modules/auth/session';
 import { healthRoutes } from './modules/health/routes';
+import { staffRoutes } from './modules/staff/routes';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -64,7 +65,10 @@ baseApp.onError((err, c) => {
 });
 
 // Mount each module here. Keep the calls chained so the client can infer the route types.
-const apiRoutes = new Hono<AppEnv>().route('/health', healthRoutes).route('/auth', authRoutes);
+const apiRoutes = new Hono<AppEnv>()
+  .route('/health', healthRoutes)
+  .route('/auth', authRoutes)
+  .route('/staff', staffRoutes);
 
 const app = baseApp.route('/api', apiRoutes);
 

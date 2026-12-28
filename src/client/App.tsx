@@ -1,9 +1,18 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
+import type { StaffIdentity } from '@shared/schemas/staff';
+import { Building2, CircleUserRound, History, IdCard, Link2, Users } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { AppShell, type MenuItem, type MenuSection } from '@/components/app-shell';
 import { SYSTEM_NAME } from '@/components/brand';
 import { ErrorBoundary } from '@/components/error-boundary';
-import { HealthPage } from '@/modules/health/health-page';
+import { Notice } from '@/components/notice';
+import { LoadError } from '@/components/states';
+import { failureAdvice } from '@/lib/api';
+import { useSession, useSignOut } from '@/modules/auth/queries';
+import { SignInPage } from '@/modules/auth/sign-in-page';
+import { ProfilePage } from '@/modules/staff/profile-page';
 import { NotFoundPage } from '@/routes/not-found-page';
+import { UnbuiltPage } from '@/routes/unbuilt-page';
 
 // The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
 const DesignSample = import.meta.env.DEV
@@ -23,45 +32,108 @@ export function App() {
           }
         />
       )}
-      <Route path="*" element={<StarterApp />} />
+      <Route path="*" element={<Office />} />
     </Routes>
   );
 }
 
-/** The template's own frame, until the pages behind sign-in replace it. */
-function StarterApp() {
+/**
+ * Every address needs a session. Without one the sign-in page stands at the same address, so signing
+ * in opens the page that was asked for.
+ */
+function Office() {
+  const session = useSession();
+  const isSignedIn = session.data === undefined ? undefined : session.data !== null;
+  const wasSignedIn = useRef(isSignedIn);
+
+  // Signing in or out replaces the whole screen without a reload, so this does what a reload would.
+  useEffect(() => {
+    if (wasSignedIn.current !== undefined && wasSignedIn.current !== isSignedIn) {
+      document.documentElement.scrollTop = 0;
+      document.querySelector('main')?.focus({ preventScroll: true });
+    }
+    wasSignedIn.current = isSignedIn;
+  }, [isSignedIn]);
+
+  if (session.data) {
+    return <SignedInOffice staff={session.data} />;
+  }
+  if (session.data === null) {
+    return <SignInPage />;
+  }
+  return (
+    <main tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-12 md:px-6">
+      <h1 lang="en" className="sr-only">
+        {SYSTEM_NAME}
+      </h1>
+      {session.isError ? (
+        <LoadError
+          title="เปิดระบบไม่สำเร็จ"
+          retryLabel="เปิดระบบอีกครั้ง"
+          onRetry={() => void session.refetch()}
+        >
+          {failureAdvice(session.error)}
+        </LoadError>
+      ) : (
+        <p role="status" className="text-center text-text-secondary">
+          กำลังเปิดระบบ…
+        </p>
+      )}
+    </main>
+  );
+}
+
+const EVERYONE: MenuItem[] = [
+  { to: '/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound, tab: 'ข้อมูลของฉัน' },
+];
+
+// Hiding these is a convenience. The API is what refuses someone who is not an admin.
+const ADMIN_ONLY: MenuItem[] = [
+  { to: '/staff', label: 'บุคลากร', icon: Users },
+  { to: '/departments', label: 'กลุ่มงาน', icon: Building2 },
+  { to: '/employment-types', label: 'ประเภทบุคลากร', icon: IdCard },
+  { to: '/binding-requests', label: 'คำขอผูก LINE', icon: Link2 },
+  { to: '/history', label: 'ประวัติการแก้ไข', icon: History },
+];
+
+const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
+function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   const { pathname } = useLocation();
+  const signOut = useSignOut();
+  const { reset: dropSignOutFailure } = signOut;
+  useEffect(() => dropSignOutFailure(), [pathname, dropSignOutFailure]);
+
+  const isAdmin = staff.roles.includes('admin');
+  const menu: MenuSection[] = [{ items: EVERYONE }];
+  if (isAdmin) {
+    menu.push({ label: 'สำหรับ admin', items: ADMIN_ONLY });
+  }
 
   return (
-    <div lang="en" className="min-h-screen bg-background text-foreground">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <span className="text-14 font-semibold tracking-tight">{SYSTEM_NAME}</span>
-          <nav aria-label="Primary" className="flex items-center gap-4 text-14">
-            <NavLink
-              to="/health"
-              className={({ isActive }) =>
-                isActive
-                  ? 'font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }
-            >
-              Health
-            </NavLink>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        {/* Keyed by path so navigating away from a crashed page clears the fallback. */}
-        <ErrorBoundary key={pathname}>
-          <Routes>
-            <Route path="/" element={<Navigate to="/health" replace />} />
-            <Route path="/health" element={<HealthPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </ErrorBoundary>
-      </main>
-    </div>
+    <AppShell
+      person={{ ...staff, department: staff.department ?? undefined }}
+      menu={menu}
+      onSignOut={() => signOut.mutate()}
+      isSigningOut={signOut.isPending}
+    >
+      {signOut.isError && (
+        <Notice tone="error" title="ยังออกจากระบบไม่ได้" ref={focusOnMount}>
+          {failureAdvice(signOut.error)}
+        </Notice>
+      )}
+      {/* Keyed by path so navigating away from a crashed page clears the fallback. */}
+      <ErrorBoundary key={pathname}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/me" replace />} />
+          <Route path="/me" element={<ProfilePage />} />
+          {isAdmin &&
+            ADMIN_ONLY.map(({ to, label }) => (
+              <Route key={to} path={to} element={<UnbuiltPage title={label} />} />
+            ))}
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </ErrorBoundary>
+    </AppShell>
   );
 }

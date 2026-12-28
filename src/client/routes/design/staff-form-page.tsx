@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { DEPARTMENTS, EMPLOYMENT_TYPES, MONTHS, NAME_PREFIXES, STAFF } from './sample-data';
+import { THAI_MONTHS } from '@/lib/thai-date';
+import { DEPARTMENTS, EMPLOYMENT_TYPES, NAME_PREFIXES, STAFF } from './sample-data';
 
 const REQUIRED = {
   code: 'กรอกรหัสบุคลากร',
@@ -131,7 +132,7 @@ export function StaffFormPage() {
                       className="[&_select]:pr-9 [&_select]:pl-3"
                     >
                       <option value="">ยังไม่เลือก</option>
-                      {MONTHS.map((month, index) => (
+                      {THAI_MONTHS.map((month, index) => (
                         <option key={month} value={index + 1}>
                           {month}
                         </option>

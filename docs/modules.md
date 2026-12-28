@@ -4,7 +4,7 @@ How to add a feature to a `Connected Project`. Every feature is a `Module`: one 
 
 ## Layout
 
-`auth` is the reference `Module` for the shared and Worker code. Until it has a page, `health` is the reference for the client. Copy their shape:
+`auth` is the reference `Module` for the shared and Worker code, and `staff` for the client. Copy their shape:
 
 ```text
 src/shared/schemas/auth.ts           # Zod schemas and types for requests and responses
@@ -13,10 +13,10 @@ src/worker/modules/auth/
 ├── repository.ts                    # The only file with SQL
 ├── session.ts                       # The Module's own logic: issues and checks the session
 └── auth.test.ts                     # API tests against a real in-memory D1
-src/client/modules/health/
+src/client/modules/staff/
 ├── queries.ts                       # Query options and mutation hooks
-├── health-page.tsx                  # Page and its private components
-└── health-page.test.tsx
+├── profile-page.tsx                 # Page and its private components
+└── profile-page.test.tsx
 ```
 
 Add these files only when they are needed:
@@ -51,8 +51,8 @@ For a `Module` named `customers`:
 3. **Repository**: create `src/worker/modules/customers/repository.ts`. Map rows to the shared types, and limit every list query.
 4. **Routes**: create `src/worker/modules/customers/routes.ts`. Chain the handlers and validate input with `zValidator('json', schema, rejectInvalid)`.
 5. **Mount** the routes in `src/worker/app.ts` with `.route('/customers', customersRoutes)`, inside the existing chain. Every route then needs a session, and `c.get('staff')` tells who is asking. For a route that must work without one, add its path to `PUBLIC_ROUTES` in the same file and to the list in `app.test.ts`.
-6. **Client**: create `queries.ts` and the page in `src/client/modules/customers/`, then add the route and its navigation link in `src/client/App.tsx`.
-7. **Tests**: cover the success, invalid input and response schema cases in the Worker, and the loading error and main action on the page. `src/worker/test/` has helpers that add a Staff (`addStaff`), sign in (`signInAs`) and send requests as the app's own page does (`get`, `sendJson`).
+6. **Client**: create `queries.ts` and the page in `src/client/modules/customers/`, then add the route and its menu item in `src/client/App.tsx`. Throw `apiErrorFrom(response)` when a request fails and show `failureAdvice(error)`, because the API's own messages are English. An ended session needs no code: `useSession` leads to the sign-in page.
+7. **Tests**: cover the success, invalid input and response schema cases in the Worker, and the loading error and main action on the page. `src/client/test/api.ts` stands in for the API on a page. `src/worker/test/` has helpers that add a Staff (`addStaff`), sign in (`signInAs`) and send requests as the app's own page does (`get`, `sendJson`).
 8. Run `pnpm verify`.
 
 To remove a `Module`, delete its files, its lines in `app.ts` and `App.tsx`, and drop its table in a later release.
