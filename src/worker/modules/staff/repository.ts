@@ -1,4 +1,4 @@
-import type { Role, StaffIdentity, StaffOption } from '@shared/schemas/staff';
+import type { Role, StaffIdentity, StaffOption, StaffProfile } from '@shared/schemas/staff';
 
 interface StaffIdentityRow {
   id: number;
@@ -61,4 +61,24 @@ export async function listActiveStaff(db: D1Database): Promise<StaffOption[]> {
     .all<StaffOptionRow>();
 
   return results.map((row) => ({ ...row, roles: JSON.parse(row.roles) as Role[] }));
+}
+
+/** What a profile adds to a `StaffIdentity`. */
+type StaffDetails = Omit<StaffProfile, keyof StaffIdentity>;
+
+export async function findStaffDetails(
+  db: D1Database,
+  staffId: number,
+): Promise<StaffDetails | null> {
+  return db
+    .prepare(
+      `SELECT staff.staff_code AS code,
+              employment_types.name AS employmentType,
+              staff.birth_date AS birthDate
+         FROM staff
+         JOIN employment_types ON employment_types.id = staff.employment_type_id
+        WHERE staff.id = ?1`,
+    )
+    .bind(staffId)
+    .first<StaffDetails>();
 }

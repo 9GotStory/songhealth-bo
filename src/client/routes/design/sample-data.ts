@@ -16,21 +16,6 @@ export const NAME_PREFIXES = ['นาย', 'นาง', 'นางสาว'] as
 
 export const EMPLOYMENT_TYPES = ['ข้าราชการ', 'พนักงานราชการ', 'ลูกจ้างชั่วคราว'] as const;
 
-export const MONTHS = [
-  'มกราคม',
-  'กุมภาพันธ์',
-  'มีนาคม',
-  'เมษายน',
-  'พฤษภาคม',
-  'มิถุนายน',
-  'กรกฎาคม',
-  'สิงหาคม',
-  'กันยายน',
-  'ตุลาคม',
-  'พฤศจิกายน',
-  'ธันวาคม',
-] as const;
-
 export const STAFF: SampleStaff[] = [
   {
     code: 'EX001',

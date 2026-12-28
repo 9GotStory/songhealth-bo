@@ -1,0 +1,20 @@
+export const THAI_MONTHS = [
+  'มกราคม',
+  'กุมภาพันธ์',
+  'มีนาคม',
+  'เมษายน',
+  'พฤษภาคม',
+  'มิถุนายน',
+  'กรกฎาคม',
+  'สิงหาคม',
+  'กันยายน',
+  'ตุลาคม',
+  'พฤศจิกายน',
+  'ธันวาคม',
+] as const;
+
+/** Writes `2026-12-28`, a date without a time zone, as `28 ธันวาคม 2569`. */
+export function formatThaiDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${THAI_MONTHS[(month ?? 1) - 1]} ${(year ?? 0) + 543}`;
+}

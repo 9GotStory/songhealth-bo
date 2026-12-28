@@ -25,6 +25,7 @@ interface AppShellProps {
   /** What people come to do most. It follows the second tab, so three tabs put it in the middle. */
   action?: Omit<MenuItem, 'tab'>;
   onSignOut: () => void;
+  isSigningOut?: boolean;
   children: ReactNode;
 }
 
@@ -33,7 +34,14 @@ interface AppShellProps {
  * the thumb, holds the pages used most and the button that opens the rest of the menu above it. From `lg`
  * the menu stands at the left and there is no bar.
  */
-export function AppShell({ person, menu, action, onSignOut, children }: AppShellProps) {
+export function AppShell({
+  person,
+  menu,
+  action,
+  onSignOut,
+  isSigningOut,
+  children,
+}: AppShellProps) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const headerRef = useRef<HTMLElement>(null);
@@ -197,10 +205,24 @@ export function AppShell({ person, menu, action, onSignOut, children }: AppShell
                 </div>
               ))}
             </nav>
-            <div className="mt-4 border-t pt-3">
-              <Button variant="ghost" className="w-full justify-start px-2.5" onClick={onSignOut}>
+            <div
+              className={cn(
+                'mt-4 border-t pt-3',
+                menu.every(isAllTabs) && 'max-lg:mt-0 max-lg:border-t-0',
+              )}
+            >
+              <Button
+                variant="ghost"
+                className="w-full justify-start px-2.5"
+                disabled={isSigningOut}
+                onClick={() => {
+                  // Nothing may cover what the page says next, and a disabled button loses focus.
+                  showPage();
+                  onSignOut();
+                }}
+              >
                 <LogOut aria-hidden="true" />
-                ออกจากระบบ
+                {isSigningOut ? 'กำลังออกจากระบบ…' : 'ออกจากระบบ'}
               </Button>
             </div>
           </div>

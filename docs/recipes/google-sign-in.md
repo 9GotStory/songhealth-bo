@@ -285,7 +285,7 @@ Create `src/client/modules/auth/queries.ts`:
 ```ts
 import { sessionSchema, type Session } from '@shared/schemas/auth';
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient, parseApiError, parseApiResponse } from '@/lib/api';
+import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 
 export const sessionQueryOptions = queryOptions({
   queryKey: ['session'] as const,
@@ -296,7 +296,7 @@ export const sessionQueryOptions = queryOptions({
       return null;
     }
     if (!response.ok) {
-      throw new Error(await parseApiError(response));
+      throw await apiErrorFrom(response);
     }
     return parseApiResponse(sessionSchema, await response.json());
   },

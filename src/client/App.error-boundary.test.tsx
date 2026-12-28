@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeApi, ordinaryStaff, signedInAs } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
@@ -14,32 +15,34 @@ vi.mock('@/routes/not-found-page', () => ({
 describe('App when a page crashes', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ status: 'ok', environment: 'local', database: 'connected' }),
-    );
+    fakeApi(signedInAs(ordinaryStaff));
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('shows the error fallback and keeps the primary navigation', () => {
+  it('shows the error fallback and keeps the menu', async () => {
     renderWithProviders(<App />, ['/does-not-exist']);
 
-    expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'หน้านี้เปิดไม่สำเร็จ' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'โหลดหน้านี้อีกครั้ง' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'เมนูหลัก' })).toBeInTheDocument();
   });
 
   it('recovers when navigating to another route', async () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/does-not-exist']);
 
-    expect(screen.getByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'หน้านี้เปิดไม่สำเร็จ' }),
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Health' }));
+    await user.click(screen.getAllByRole('link', { name: 'ข้อมูลของฉัน' })[0]!);
 
-    expect(await screen.findByText('connected')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'หน้านี้เปิดไม่สำเร็จ' })).not.toBeInTheDocument();
   });
 });

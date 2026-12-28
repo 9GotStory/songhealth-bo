@@ -1,37 +1,301 @@
-import { screen } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeApi, noConnection, ordinaryStaff, signedInAs, signInRequired } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
 import { App } from './App';
 
-describe('App', () => {
-  beforeEach(() => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ status: 'ok', environment: 'local', database: 'connected' }),
-    );
-  });
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+  focusManager.setFocused(undefined);
+});
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('navigates to the health route and renders worker status', async () => {
-    renderWithProviders(<App />, ['/health']);
-
-    expect(await screen.findByText('connected')).toBeInTheDocument();
-    expect(screen.getByText('local')).toBeInTheDocument();
-  });
-
-  it('shows a not-found page with the primary navigation and a way back to the first page', async () => {
+describe('signing in on a developer machine', () => {
+  it('opens the app as the chosen person, with their name, department and position', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<App />, ['/does-not-exist']);
+    const other = { ...ordinaryStaff, id: 1, name: 'นายตัวอย่าง นำทาง' };
+    const api = fakeApi({
+      'GET /api/auth/session': signInRequired,
+      'GET /api/auth/local/staff': () => Response.json({ staff: [other, ordinaryStaff] }),
+    });
+    api['POST /api/auth/local/sign-in'] = (body) => {
+      const { staffId } = body as { staffId: number };
+      const staff = [other, ordinaryStaff].find(({ id }) => id === staffId) ?? other;
+      Object.assign(api, signedInAs(staff));
+      return Response.json({ staff });
+    };
+    renderWithProviders(<App />);
 
-    expect(screen.getByRole('heading', { name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'บุคลากรสมมติ' }),
+      screen.getByRole('option', { name: /นางสาวสมมติ ตั้งใจงาน/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'เข้าใช้ระบบ' }));
 
-    await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
+    const header = await screen.findByRole('banner');
+    expect(within(header).getByText('นางสาวสมมติ ตั้งใจงาน')).toBeInTheDocument();
+    expect(within(header).getByText('กลุ่มงานส่งเสริมสุขภาพ')).toBeInTheDocument();
+    expect(within(header).getByText('นักวิชาการสาธารณสุขชำนาญการ')).toBeInTheDocument();
+  });
+});
 
-    expect(await screen.findByText('connected')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'ไม่พบหน้านี้' })).not.toBeInTheDocument();
+it('names someone by their main Assigned Position when they have one', async () => {
+  fakeApi(signedInAs({ ...ordinaryStaff, assignedPositions: ['สาธารณสุขอำเภอ', 'เลขานุการ'] }));
+  renderWithProviders(<App />);
+
+  const header = await screen.findByRole('banner');
+  expect(within(header).getByText('สาธารณสุขอำเภอ')).toBeInTheDocument();
+  expect(within(header).queryByText('นักวิชาการสาธารณสุขชำนาญการ')).not.toBeInTheDocument();
+});
+
+describe('menu', () => {
+  it('shows the admin group to an admin', async () => {
+    fakeApi(signedInAs({ ...ordinaryStaff, roles: ['admin'] }));
+    renderWithProviders(<App />);
+
+    const menu = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
+    expect(within(menu).getByRole('heading', { name: 'สำหรับ admin' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'บุคลากร' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no Role Grant', ordinaryStaff],
+    ['another Role Grant', { ...ordinaryStaff, roles: ['schedule_manager' as const] }],
+  ])('hides the admin group and its pages from someone with %s', async (_, staff) => {
+    fakeApi(signedInAs(staff));
+    renderWithProviders(<App />, ['/staff']);
+
+    const menu = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
+    expect(within(menu).getByRole('link', { name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('link', { name: 'บุคลากร' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
+  });
+});
+
+it('keeps the menu on an address that does not exist, and leads back to the first page', async () => {
+  const user = userEvent.setup();
+  fakeApi(signedInAs(ordinaryStaff));
+  renderWithProviders(<App />, ['/does-not-exist']);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'เมนูหลัก' })).toBeInTheDocument();
+
+  await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
+});
+
+/** The frame of every page behind sign-in. Someone who is signed out never sees it. */
+const menuOnScreen = () => screen.queryByRole('navigation', { name: 'เมนูหลัก' });
+
+const SESSION_ENDED = 'การเข้าใช้ครั้งก่อนสิ้นสุดแล้ว';
+
+async function openAs(staff = ordinaryStaff, path = '/me') {
+  const api = fakeApi({ ...signedInAs(staff), 'GET /api/auth/local/staff': localStaff });
+  const page = renderWithProviders(<App />, [path]);
+  await screen.findByText('EX002');
+  return { api, page };
+}
+
+const localStaff = () => Response.json({ staff: [ordinaryStaff] });
+
+const signInPage = () => screen.findByRole('button', { name: 'เข้าใช้ระบบ' });
+
+describe('signing out', () => {
+  it('leads to the sign-in page, and no page opens after that', async () => {
+    const user = userEvent.setup();
+    const { api, page } = await openAs();
+    api['POST /api/auth/sign-out'] = () => {
+      api['GET /api/auth/session'] = signInRequired;
+      api['GET /api/staff/me'] = signInRequired;
+      return new Response(null, { status: 204 });
+    };
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    expect(await signInPage()).toBeInTheDocument();
+    expect(menuOnScreen()).not.toBeInTheDocument();
+    expect(screen.queryByText('EX002')).not.toBeInTheDocument();
+    expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+
+    page.unmount();
+    renderWithProviders(<App />, ['/me']);
+    expect(await signInPage()).toBeInTheDocument();
+    expect(menuOnScreen()).not.toBeInTheDocument();
+    expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing of the last person to the next one', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    const next = { ...ordinaryStaff, id: 3, name: 'นายทดลอง ใจเย็น' };
+    api['POST /api/auth/sign-out'] = () => new Response(null, { status: 204 });
+    api['POST /api/auth/local/sign-in'] = () => Response.json({ staff: next });
+    api['GET /api/staff/me'] = () => new Promise(() => {});
+
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(await signInPage());
+
+    expect(await screen.findByText('กำลังโหลดข้อมูลของฉัน')).toBeInTheDocument();
+    expect(screen.queryByText('EX002')).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('says so when it did not work, and stays signed in', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs();
+    api['POST /api/auth/sign-out'] = noConnection;
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('ยังออกจากระบบไม่ได้');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+    expect(alert).toHaveFocus();
+    expect(menuOnScreen()).toBeInTheDocument();
+  });
+
+  it('stops saying that it did not work once another page is open', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    api['POST /api/auth/sign-out'] = noConnection;
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'บุคลากร' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // On a phone the open menu would cover what the page says next.
+  it('puts the menu away at once', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs();
+    api['POST /api/auth/sign-out'] = () => new Promise(() => {});
+
+    const menuButton = screen.getByRole('button', { name: 'เมนู' });
+    await user.click(menuButton);
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+
+    expect(screen.getByRole('button', { name: 'กำลังออกจากระบบ…' })).toBeDisabled();
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says that it did not work on whatever page is open by then', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    let loseConnection = () => {};
+    api['POST /api/auth/sign-out'] = () =>
+      new Promise((_, reject) => {
+        loseConnection = () => reject(new TypeError('Failed to fetch'));
+      });
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    loseConnection();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ยังออกจากระบบไม่ได้');
+  });
+
+  it('gives no other reason when a page learns of the end first', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    api['POST /api/auth/sign-out'] = () => new Promise(() => {});
+    api['GET /api/staff/me'] = signInRequired;
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    await user.click(screen.getAllByRole('link', { name: 'ข้อมูลของฉัน' })[0]!);
+
+    expect(await signInPage()).toBeInTheDocument();
+    expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
+  });
+
+  it('works when the session had already ended', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs();
+    api['POST /api/auth/sign-out'] = signInRequired;
+
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+
+    expect(await signInPage()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+it('drops what it loaded for one person when another signs in from a second tab', async () => {
+  const { api } = await openAs();
+  const next = { ...ordinaryStaff, id: 3, name: 'นายทดลอง ใจเย็น' };
+  api['GET /api/auth/session'] = () => Response.json({ staff: next });
+  api['GET /api/staff/me'] = () => new Promise(() => {});
+
+  // Coming back to this tab loads the session again.
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+
+  expect(await screen.findByText('นายทดลอง ใจเย็น')).toBeInTheDocument();
+  expect(screen.queryByText('EX002')).not.toBeInTheDocument();
+});
+
+describe('a session that has ended', () => {
+  it('leads to the sign-in page with the reason when a page asks for data', async () => {
+    const user = userEvent.setup();
+    const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
+    api['GET /api/staff/me'] = signInRequired;
+
+    await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
+    await user.click(screen.getAllByRole('link', { name: 'ข้อมูลของฉัน' })[0]!);
+
+    expect(await signInPage()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(SESSION_ENDED);
+    expect(screen.getByRole('alert')).toHaveTextContent('เข้าใช้อีกครั้ง');
+    expect(menuOnScreen()).not.toBeInTheDocument();
+  });
+
+  it('gives the reason to someone who comes back days later', async () => {
+    const { api, page } = await openAs();
+    page.unmount();
+    api['GET /api/auth/session'] = signInRequired;
+    renderWithProviders(<App />);
+
+    expect(await signInPage()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(SESSION_ENDED);
+  });
+});
+
+it('tells someone who never signed in that this is for staff, whatever the address', async () => {
+  fakeApi({ 'GET /api/auth/session': signInRequired, 'GET /api/auth/local/staff': localStaff });
+  renderWithProviders(<App />, ['/staff']);
+
+  expect(await screen.findByText(/ส่วนนี้สำหรับบุคลากร/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(menuOnScreen()).not.toBeInTheDocument();
+});
+
+describe('opening the app', () => {
+  it('announces that it is opening', () => {
+    fakeApi({ 'GET /api/auth/session': () => new Promise(() => {}) });
+    renderWithProviders(<App />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('กำลังเปิดระบบ');
+  });
+
+  it('says why it did not open, and opens on request', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({ 'GET /api/auth/session': noConnection });
+    renderWithProviders(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('เปิดระบบไม่สำเร็จ');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('SongHealth Office');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+
+    Object.assign(api, signedInAs(ordinaryStaff));
+    await user.click(screen.getByRole('button', { name: 'เปิดระบบอีกครั้ง' }));
+    expect(await screen.findByText('EX002')).toBeInTheDocument();
   });
 });
