@@ -13,13 +13,14 @@ Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making archite
 - `src/shared/` — Runtime-agnostic Zod schemas and shared types (no React, DOM, or Worker imports).
 - `migrations/` — D1 SQL migrations (`0001_*.sql`), applied with `cf d1 migrations apply`.
 - `cloudflare.config.ts` — Worker configuration for every environment, selected with `--mode` (`docs/adr/0004-cloudflare-config-and-cf-cli.md`).
-- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), and project rename script (`init-project.mjs`, already used; see `README.md`).
+- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), the wizard that the System Owner runs to set up Staging (`setup-staging.sh`; never run it yourself), and project rename script (`init-project.mjs`, already used; see `README.md`).
 - `DESIGN.md` — The look, page patterns, Thai wording and accessibility criteria; read it before any web page work. Its values live in `src/client/index.css`, and `pnpm dev` shows samples at `/design`.
 - `docs/adr/` — Architecture Decision Records.
 - `docs/agents/` — Repository Matt Pocock agent configuration (issue tracker, triage labels, domain docs).
 - `docs/agent-workflow.md` — Read-on-demand proportional execution workflow, 3-tier UI overlay, and optional Global Skills bootstrap guide.
 - `docs/modules.md` — How to add a `Module`: layout, rules, and steps.
 - `docs/deployment.md` — Promoting a `Base Template` into a `Connected Project`.
+- `docs/secret-rotation.md` — What the System Owner does when a secret may have leaked; add every new secret to its table.
 - `docs/recipes/` — Optional how-tos for a `Connected Project` (sign-in, scheduled jobs, D1 backup); read on demand and do not apply them to the `Base Template`.
 
 ## Quick Routing
