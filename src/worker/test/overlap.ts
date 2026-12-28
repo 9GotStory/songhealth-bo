@@ -10,6 +10,23 @@ export function envWithOverlap(other: () => Promise<void>): Cloudflare.Env {
           return db.batch(statements);
         };
       }
+      if (key === 'prepare') {
+        // A write on its own, outside a batch.
+        return (sql: string) => {
+          const statement = db.prepare(sql);
+          const bind = statement.bind.bind(statement);
+          statement.bind = (...values) => {
+            const bound = bind(...values);
+            const run = bound.run.bind(bound);
+            bound.run = async <T>() => {
+              await other();
+              return run<T>();
+            };
+            return bound;
+          };
+          return statement;
+        };
+      }
       const value: unknown = Reflect.get(db, key);
       return typeof value === 'function' ? (value.bind(db) as unknown) : value;
     },

@@ -9,26 +9,21 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ApiError, failureAdvice } from '@/lib/api';
 import { ROLE_LABELS } from '../staff';
+import { LineSignIn } from './line-sign-in';
 import { localStaffQueryOptions, useLocalSignIn } from './queries';
-import { wasSignedIn } from './session-memory';
+import { SessionEndedNotice } from './session-ended-notice';
 
 export function SignInPage() {
-  const [hasEnded] = useState(wasSignedIn);
-
   return (
     <SignInFrame>
-      {hasEnded && (
-        <Notice tone="error" title="การเข้าใช้ครั้งก่อนสิ้นสุดแล้ว">
-          ระบบจำการเข้าใช้ไว้ 7 วัน เข้าใช้อีกครั้งเพื่อทำงานต่อ
-        </Notice>
-      )}
-      <p className="text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน</p>
       {import.meta.env.DEV ? (
-        <LocalSignIn />
+        <>
+          <SessionEndedNotice />
+          <p className="text-pretty">ส่วนนี้สำหรับบุคลากรของหน่วยงาน</p>
+          <LocalSignIn />
+        </>
       ) : (
-        <p className="mt-4 text-15 text-pretty text-text-secondary">
-          การเข้าใช้ด้วย LINE ยังไม่เปิด เมื่อเปิดแล้ว ปุ่มเข้าใช้จะอยู่ตรงนี้
-        </p>
+        <LineSignIn />
       )}
     </SignInFrame>
   );

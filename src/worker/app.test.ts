@@ -13,6 +13,8 @@ describe('API behavior shared by every module', () => {
   it('requires a session on every route that is not declared public', async () => {
     const publicRoutes = [
       'GET /api/health',
+      'GET /api/auth/line',
+      'POST /api/auth/line/sign-in',
       'GET /api/auth/local/staff',
       'POST /api/auth/local/sign-in',
     ];
