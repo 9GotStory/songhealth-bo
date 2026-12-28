@@ -110,6 +110,31 @@ export type StaffListEntry = z.infer<typeof staffListEntrySchema>;
 /** Those who work here first, then by Staff Code. */
 export const staffListResponseSchema = z.object({ staff: z.array(staffListEntrySchema) });
 
+/** One Staff as every other Staff sees them. Each field here is shown to everyone who signs in. */
+export const staffDirectoryEntrySchema = staffListEntrySchema
+  .pick({
+    id: true,
+    name: true,
+    departmentId: true,
+    department: true,
+    position: true,
+    assignedPositions: true,
+  })
+  .extend({
+    /** A month and a day, as in `04-02`. The year is for an admin and the person alone. */
+    birthday: z
+      .string()
+      .regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/)
+      .nullable(),
+  });
+
+export type StaffDirectoryEntry = z.infer<typeof staffDirectoryEntrySchema>;
+
+/** Those who work here: first who belongs to no department, then by department in the admin's order. */
+export const staffDirectoryResponseSchema = z.object({
+  staff: z.array(staffDirectoryEntrySchema),
+});
+
 export const staffRecordResponseSchema = z.object({ staff: staffRecordSchema });
 
 /** The same length as the code that a Binding Request can hold. */

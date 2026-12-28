@@ -2,6 +2,7 @@ import type {
   Category,
   NewStaff,
   Role,
+  StaffDirectoryEntry,
   StaffIdentity,
   StaffListEntry,
   StaffOption,
@@ -113,6 +114,36 @@ export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
         LIMIT 500`,
     )
     .all<StaffListRow>();
+
+  return results.map((row) => ({
+    ...row,
+    assignedPositions: JSON.parse(row.assignedPositions) as string[],
+  }));
+}
+
+type StaffDirectoryRow = Omit<StaffDirectoryEntry, 'assignedPositions'> & {
+  assignedPositions: string;
+};
+
+/** Whatever this selects reaches every Staff, so it never selects a year of birth or a Staff Code. */
+export async function listStaffDirectory(db: D1Database): Promise<StaffDirectoryEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT staff.id,
+              staff.prefix || staff.first_name || ' ' || staff.last_name AS name,
+              staff.department_id AS departmentId,
+              departments.name AS department,
+              staff.position,
+              (SELECT json_group_array(title ORDER BY sort_order, id)
+                 FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
+              strftime('%m-%d', staff.birth_date) AS birthday
+         FROM staff
+         LEFT JOIN departments ON departments.id = staff.department_id
+        WHERE staff.status = 'active'
+        ORDER BY departments.sort_order, departments.id, staff.staff_code
+        LIMIT 500`,
+    )
+    .all<StaffDirectoryRow>();
 
   return results.map((row) => ({
     ...row,
