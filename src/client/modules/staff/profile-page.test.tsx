@@ -12,6 +12,13 @@ afterEach(() => {
 
 const answerWith = (profile: StaffProfile) => () => Response.json({ profile });
 
+/** The Worker, for someone with this profile. */
+const fakeProfile = (profile: StaffProfile, binding: { displayName: string } | null = null) =>
+  fakeApi({
+    'GET /api/staff/me': answerWith(profile),
+    'GET /api/auth/line/binding': () => Response.json({ binding }),
+  });
+
 /** The values that stand beside one name on the page. */
 async function valuesOf(term: string) {
   const row = (await screen.findByText(term, { selector: 'dt' })).parentElement;
@@ -22,13 +29,14 @@ async function valuesOf(term: string) {
 
 describe('ProfilePage', () => {
   it('shows everything the system keeps about the person', async () => {
-    fakeApi({
-      'GET /api/staff/me': answerWith({
+    fakeProfile(
+      {
         ...profileOf(ordinaryStaff),
         assignedPositions: ['หัวหน้ากลุ่มงาน', 'เลขานุการ'],
         roles: ['admin', 'schedule_manager'],
-      }),
-    });
+      },
+      { displayName: 'สมมติ 🌿' },
+    );
     renderWithProviders(<ProfilePage />);
 
     expect(await valuesOf('ชื่อ')).toEqual(['นางสาวสมมติ ตั้งใจงาน']);
@@ -38,6 +46,7 @@ describe('ProfilePage', () => {
     expect(await valuesOf('ตำแหน่งที่ได้รับมอบหมาย')).toEqual(['หัวหน้ากลุ่มงาน', 'เลขานุการ']);
     expect(await valuesOf('ประเภทบุคลากร')).toEqual(['ข้าราชการ']);
     expect(await valuesOf('วันเกิด')).toEqual(['2 เมษายน 2528']);
+    expect(await valuesOf('บัญชี LINE')).toEqual(['สมมติ 🌿']);
     expect(screen.getAllByRole('listitem').map((role) => role.textContent)).toEqual([
       'admin',
       'ผู้ดูแลตารางงาน',
@@ -47,19 +56,20 @@ describe('ProfilePage', () => {
   });
 
   it('says in words what the system does not have', async () => {
-    fakeApi({
-      'GET /api/staff/me': answerWith({
-        ...profileOf(ordinaryStaff),
-        department: null,
-        birthDate: null,
-      }),
-    });
+    fakeProfile({ ...profileOf(ordinaryStaff), department: null, birthDate: null });
     renderWithProviders(<ProfilePage />);
 
     expect(await valuesOf('กลุ่มงาน')).toEqual(['ไม่สังกัดกลุ่มงาน']);
     expect(await valuesOf('ตำแหน่งที่ได้รับมอบหมาย')).toEqual(['ไม่มี']);
     expect(await valuesOf('วันเกิด')).toEqual(['ยังไม่มีในระบบ']);
     expect(await valuesOf('สิทธิ์เสริม')).toEqual(['ไม่มี']);
+    expect(await valuesOf('บัญชี LINE')).toEqual(['ยังไม่ได้ผูก']);
+  });
+
+  it('says that a LINE account is bound when its name is not known', async () => {
+    fakeProfile(profileOf(ordinaryStaff), { displayName: '' });
+    renderWithProviders(<ProfilePage />);
+    expect(await valuesOf('บัญชี LINE')).toEqual(['ผูกแล้ว']);
   });
 
   it.each([
@@ -68,7 +78,8 @@ describe('ProfilePage', () => {
     ['the answer is malformed', () => Response.json({}), 'ถ้ายังไม่ได้ ให้แจ้ง admin'],
   ])('says why nothing loaded when %s, and loads again on request', async (_, failure, advice) => {
     const user = userEvent.setup();
-    const api = fakeApi({ 'GET /api/staff/me': failure });
+    const api = fakeProfile(profileOf(ordinaryStaff));
+    api['GET /api/staff/me'] = failure;
     renderWithProviders(<ProfilePage />);
 
     const alert = await screen.findByRole('alert');
@@ -82,7 +93,8 @@ describe('ProfilePage', () => {
   });
 
   it('announces loading', () => {
-    fakeApi({ 'GET /api/staff/me': () => new Promise(() => {}) });
+    const api = fakeProfile(profileOf(ordinaryStaff));
+    api['GET /api/staff/me'] = () => new Promise(() => {});
     renderWithProviders(<ProfilePage />);
 
     expect(screen.getByRole('status')).toHaveTextContent('กำลังโหลดข้อมูลของฉัน');

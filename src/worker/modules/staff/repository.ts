@@ -54,6 +54,11 @@ export async function findActiveStaff(
   );
 }
 
+/** Finds those who no longer work here too. Upper and lower case are the same in a code. */
+export async function findStaffIdByCode(db: D1Database, code: string): Promise<number | null> {
+  return db.prepare('SELECT id FROM staff WHERE staff_code = ?1').bind(code).first<number>('id');
+}
+
 type StaffOptionRow = Pick<StaffIdentityRow, 'id' | 'name' | 'position' | 'roles'>;
 
 export async function listActiveStaff(db: D1Database): Promise<StaffOption[]> {

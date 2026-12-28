@@ -4,6 +4,7 @@ import {
   localStaffResponseSchema,
   sessionResponseSchema,
   type LineSignInResponse,
+  type NewBindingRequest,
 } from '@shared/schemas/auth';
 import type { StaffIdentity, StaffOption } from '@shared/schemas/staff';
 import {
@@ -15,6 +16,7 @@ import {
   type QueryCacheNotifyEvent,
   type QueryClient,
 } from '@tanstack/react-query';
+import type { ClientResponse } from 'hono/client';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
@@ -151,30 +153,64 @@ const lineConfigQueryOptions = queryOptions({
   },
 });
 
-/** Signs in with the person's LINE account, or tells why it opens nothing. */
-export function useLineSignIn() {
+async function readAnswer(response: ClientResponse<unknown>): Promise<LineSignInResponse> {
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return parseApiResponse(lineSignInResponseSchema, await response.json());
+}
+
+/** Opens the page that was asked for, when the answer about a LINE account came with a session. */
+function useOpenSession() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
 
-  return useMutation({
-    mutationFn: async ({ renew }: { renew: boolean }): Promise<LineSignInResponse> => {
-      const { liffId } = await queryClient.fetchQuery(lineConfigQueryOptions);
-      const idToken = await getLineToken(liffId, { renew });
-      const response = await apiClient.api.auth.line['sign-in'].$post({ json: { idToken } });
-      if (!response.ok) {
-        throw await apiErrorFrom(response);
-      }
-      return parseApiResponse(lineSignInResponseSchema, await response.json());
-    },
-    onSuccess: async (answer) => {
-      if (answer.outcome !== 'signed-in') {
-        return;
-      }
+  return async (answer: LineSignInResponse) => {
+    if (answer.outcome === 'signed-in') {
       // The router still holds the address as LINE left it, with the code in it.
       await navigate({ pathname, search: withoutLineParameters(search) }, { replace: true });
       await changePerson(queryClient, answer.staff);
+    }
+  };
+}
+
+/** Signs in with the person's LINE account, or tells why it opens nothing. */
+export function useLineSignIn() {
+  const queryClient = useQueryClient();
+  const openSession = useOpenSession();
+
+  return useMutation({
+    mutationFn: async ({ renew }: { renew: boolean }) => {
+      const { liffId } = await queryClient.fetchQuery(lineConfigQueryOptions);
+      const idToken = await getLineToken(liffId, { renew });
+      const response = await apiClient.api.auth.line['sign-in'].$post({ json: { idToken } });
+      return { idToken, answer: await readAnswer(response) };
     },
+    onSuccess: ({ answer }) => openSession(answer),
+  });
+}
+
+export function useSendBindingRequest() {
+  const openSession = useOpenSession();
+
+  return useMutation({
+    mutationFn: async (json: NewBindingRequest) =>
+      readAnswer(await apiClient.api.auth.line['binding-requests'].$post({ json })),
+    onSuccess: openSession,
+  });
+}
+
+/** Withdraws the request of the LINE account that `idToken` proves. */
+export function useWithdrawBindingRequest() {
+  const openSession = useOpenSession();
+
+  return useMutation({
+    mutationFn: async (idToken: string) =>
+      readAnswer(
+        await apiClient.api.auth.line['binding-requests'].withdraw.$post({ json: { idToken } }),
+      ),
+    onSuccess: openSession,
   });
 }
 

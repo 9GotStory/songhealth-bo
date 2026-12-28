@@ -1,3 +1,4 @@
+import { lineBindingResponseSchema, type LineBindingSummary } from '@shared/schemas/auth';
 import {
   categoryListResponseSchema,
   categoryResponseSchema,
@@ -19,16 +20,30 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 import { isLastAdminRefusal } from './last-admin';
 
+/** Everything the system keeps about the person signed in. */
 export const myProfileQueryOptions = queryOptions({
   queryKey: ['my-profile'] as const,
-  queryFn: async (): Promise<StaffProfile> => {
-    const response = await apiClient.api.staff.me.$get();
-    if (!response.ok) {
-      throw await apiErrorFrom(response);
-    }
-    return parseApiResponse(staffProfileResponseSchema, await response.json()).profile;
+  queryFn: async () => {
+    const [profile, lineBinding] = await Promise.all([loadMyProfile(), loadMyLineBinding()]);
+    return { profile, lineBinding };
   },
 });
+
+async function loadMyProfile(): Promise<StaffProfile> {
+  const response = await apiClient.api.staff.me.$get();
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return parseApiResponse(staffProfileResponseSchema, await response.json()).profile;
+}
+
+async function loadMyLineBinding(): Promise<LineBindingSummary | null> {
+  const response = await apiClient.api.auth.line.binding.$get();
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return parseApiResponse(lineBindingResponseSchema, await response.json()).binding;
+}
 
 /** Who works here, for everyone. */
 export const staffDirectoryQueryOptions = queryOptions({

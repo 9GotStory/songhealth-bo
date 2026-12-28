@@ -9,6 +9,8 @@ export const lineEnv: Cloudflare.Env = { ...env, LINE_LOGIN_CHANNEL_ID: LINE_CHA
 
 interface Issued {
   userId: string;
+  /** `null` when the channel may not read profiles. */
+  displayName?: string | null;
   channelId?: string;
   expired?: boolean;
 }
@@ -31,7 +33,12 @@ export function fakeLine(issued: Record<string, Issued>) {
     if (!token) {
       return refusal('Invalid IdToken.');
     }
-    const { userId, channelId = LINE_CHANNEL_ID, expired = false } = token;
+    const {
+      userId,
+      displayName = 'ชื่อใน LINE',
+      channelId = LINE_CHANNEL_ID,
+      expired = false,
+    } = token;
     if (form.get('client_id') !== channelId) {
       return refusal('Invalid IdToken Audience.');
     }
@@ -45,7 +52,7 @@ export function fakeLine(issued: Record<string, Issued>) {
       exp: 1_800_003_600,
       iat: 1_800_000_000,
       amr: ['linesso'],
-      name: 'ชื่อใน LINE',
+      ...(displayName !== null && { name: displayName }),
     });
   });
 }
@@ -57,6 +64,9 @@ interface NewBinding {
   staffId?: number | null;
   status: LineBinding['status'];
   requestedAt?: string;
+  displayName?: string;
+  /** What the admin wrote when they decided. */
+  note?: string;
 }
 
 /** Adds one LINE Binding directly to D1, as a Binding Request and its review would leave it. */
@@ -65,12 +75,15 @@ export async function addLineBinding({
   staffId = null,
   status,
   requestedAt = '2027-01-01T00:00:00.000Z',
+  displayName = '',
+  note = '',
 }: NewBinding): Promise<void> {
   added += 1;
   await env.DB.prepare(
-    `INSERT INTO line_bindings (staff_id, entered_staff_code, line_user_id, status, request_id, requested_at)
-     VALUES (?1, 'TEST', ?2, ?3, ?4, ?5)`,
+    `INSERT INTO line_bindings
+       (staff_id, entered_staff_code, line_user_id, status, request_id, requested_at, line_display_name, review_note)
+     VALUES (?1, 'TEST', ?2, ?3, ?4, ?5, ?6, ?7)`,
   )
-    .bind(staffId, lineUserId, status, `test-request-${added}`, requestedAt)
+    .bind(staffId, lineUserId, status, `test-request-${added}`, requestedAt, displayName, note)
     .run();
 }

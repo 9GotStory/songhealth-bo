@@ -19,6 +19,8 @@ const PUBLIC_ROUTES = [
   '/api/health',
   '/api/auth/line',
   '/api/auth/line/sign-in',
+  '/api/auth/line/binding-requests',
+  '/api/auth/line/binding-requests/withdraw',
   '/api/auth/local/*',
 ];
 
