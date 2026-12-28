@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { vi } from 'vitest';
 
 interface AuditRow {
   actor_kind: string;
@@ -27,4 +28,19 @@ export async function historyOf(entityType: string, entityId: number) {
 /** How many changes the history holds altogether. */
 export async function historyLength() {
   return env.DB.prepare('SELECT count(*) AS total FROM audit_log').first<number>('total');
+}
+
+/** Runs `attempt` while no history can be written. */
+export async function withoutHistory(attempt: () => Response | Promise<Response>) {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await env.DB.prepare(
+    `CREATE TRIGGER refuse_history BEFORE INSERT ON audit_log
+     BEGIN SELECT RAISE(ABORT, 'no history today'); END`,
+  ).run();
+  try {
+    return await attempt();
+  } finally {
+    await env.DB.prepare('DROP TRIGGER refuse_history').run();
+    vi.restoreAllMocks();
+  }
 }

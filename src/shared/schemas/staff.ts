@@ -61,8 +61,8 @@ const categoryNameSchema = z.string().trim().min(1).max(CATEGORY_NAME_MAX_LENGTH
 
 export const newCategorySchema = z.object({ name: categoryNameSchema });
 
-/** From the address of one entry. */
-export const categoryIdSchema = z.object({ id: z.coerce.number().int().positive() });
+/** From the address of one entry or one Staff. */
+export const idParamSchema = z.object({ id: z.coerce.number().int().positive() });
 
 /** Only what is sent changes. */
 export const categoryChangeSchema = z.object({
@@ -73,3 +73,83 @@ export const categoryChangeSchema = z.object({
 });
 
 export type CategoryChange = z.infer<typeof categoryChangeSchema>;
+
+export const NAME_PREFIXES = ['นาย', 'นาง', 'นางสาว'] as const;
+
+export const staffStatusSchema = z.enum(['active', 'inactive']);
+
+export type StaffStatus = z.infer<typeof staffStatusSchema>;
+
+/** One Staff as an admin edits them. */
+export const staffRecordSchema = z.object({
+  id: z.number().int().positive(),
+  code: z.string().min(1),
+  prefix: z.string(),
+  firstName: z.string(),
+  lastName: z.string(),
+  /** `null` for the head of the office, who belongs to no department. */
+  departmentId: z.number().int().positive().nullable(),
+  position: z.string(),
+  /** The main one first. */
+  assignedPositions: z.array(z.string()),
+  employmentTypeId: z.number().int().positive(),
+  /** A Thai date, as in `1985-04-02`. `null` when nobody has entered it. */
+  birthDate: z.iso.date().nullable(),
+  status: staffStatusSchema,
+});
+
+export type StaffRecord = z.infer<typeof staffRecordSchema>;
+
+/** One Staff in the list that an admin searches. */
+export const staffListEntrySchema = staffIdentitySchema
+  .omit({ roles: true })
+  .extend(staffRecordSchema.pick({ code: true, departmentId: true, status: true }).shape);
+
+export type StaffListEntry = z.infer<typeof staffListEntrySchema>;
+
+/** Those who work here first, then by Staff Code. */
+export const staffListResponseSchema = z.object({ staff: z.array(staffListEntrySchema) });
+
+export const staffRecordResponseSchema = z.object({ staff: staffRecordSchema });
+
+/** The same length as the code that a Binding Request can hold. */
+export const STAFF_CODE_MAX_LENGTH = 50;
+
+/** For each name and each position. */
+export const STAFF_TEXT_MAX_LENGTH = 100;
+
+const staffTextSchema = z.string().trim().min(1).max(STAFF_TEXT_MAX_LENGTH);
+
+const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Refuses a year typed in the wrong era and a day that has not come yet in Thailand. */
+export const birthDateSchema = z.iso
+  .date()
+  .refine(
+    (date) =>
+      date >= '1900-01-01' &&
+      date <= new Date(Date.now() + THAI_TIME_OFFSET_MS).toISOString().slice(0, 10),
+  );
+
+export const newStaffSchema = z.object({
+  code: z.string().trim().min(1).max(STAFF_CODE_MAX_LENGTH),
+  prefix: z.enum(NAME_PREFIXES),
+  firstName: staffTextSchema,
+  lastName: staffTextSchema,
+  departmentId: z.number().int().positive().nullable(),
+  position: staffTextSchema,
+  /** The main one first. */
+  assignedPositions: z
+    .array(staffTextSchema)
+    .max(20)
+    .refine((titles) => new Set(titles).size === titles.length),
+  employmentTypeId: z.number().int().positive(),
+  birthDate: birthDateSchema.nullable(),
+});
+
+export type NewStaff = z.infer<typeof newStaffSchema>;
+
+/** Only what is sent changes. */
+export const staffChangeSchema = newStaffSchema.extend({ status: staffStatusSchema }).partial();
+
+export type StaffChange = z.infer<typeof staffChangeSchema>;

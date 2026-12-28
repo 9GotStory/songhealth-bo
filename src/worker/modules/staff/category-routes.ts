@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { categoryChangeSchema, categoryIdSchema, newCategorySchema } from '@shared/schemas/staff';
+import { categoryChangeSchema, idParamSchema, newCategorySchema } from '@shared/schemas/staff';
 import { Hono } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { rejectInvalid } from '../../lib/validation';
@@ -27,7 +27,7 @@ export const categoryRoutes = (type: CategoryType) =>
     })
     .patch(
       '/:id',
-      zValidator('param', categoryIdSchema, rejectInvalid),
+      zValidator('param', idParamSchema, rejectInvalid),
       zValidator('json', categoryChangeSchema, rejectInvalid),
       async (c) => {
         const { id } = c.req.valid('param');

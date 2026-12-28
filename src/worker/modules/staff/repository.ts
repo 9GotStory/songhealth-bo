@@ -1,9 +1,12 @@
 import type {
   Category,
+  NewStaff,
   Role,
   StaffIdentity,
+  StaffListEntry,
   StaffOption,
   StaffProfile,
+  StaffRecord,
 } from '@shared/schemas/staff';
 import { recordChange } from '../audit';
 
@@ -88,6 +91,211 @@ export async function findStaffDetails(
     )
     .bind(staffId)
     .first<StaffDetails>();
+}
+
+type StaffListRow = Omit<StaffListEntry, 'assignedPositions'> & { assignedPositions: string };
+
+export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT staff.id,
+              staff.staff_code AS code,
+              staff.prefix || staff.first_name || ' ' || staff.last_name AS name,
+              staff.department_id AS departmentId,
+              departments.name AS department,
+              staff.position,
+              (SELECT json_group_array(title ORDER BY sort_order, id)
+                 FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
+              staff.status
+         FROM staff
+         LEFT JOIN departments ON departments.id = staff.department_id
+        ORDER BY staff.status, staff.staff_code
+        LIMIT 500`,
+    )
+    .all<StaffListRow>();
+
+  return results.map((row) => ({
+    ...row,
+    assignedPositions: JSON.parse(row.assignedPositions) as string[],
+  }));
+}
+
+type StaffRecordRow = Omit<StaffRecord, 'assignedPositions'> & { assignedPositions: string };
+
+export async function findStaffRecord(
+  db: D1Database,
+  staffId: number,
+): Promise<StaffRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT id,
+              staff_code AS code,
+              prefix,
+              first_name AS firstName,
+              last_name AS lastName,
+              department_id AS departmentId,
+              position,
+              (SELECT json_group_array(title ORDER BY sort_order, id)
+                 FROM staff_assigned_positions WHERE staff_id = staff.id) AS assignedPositions,
+              employment_type_id AS employmentTypeId,
+              birth_date AS birthDate,
+              status
+         FROM staff
+        WHERE id = ?1`,
+    )
+    .bind(staffId)
+    .first<StaffRecordRow>();
+  return row && { ...row, assignedPositions: JSON.parse(row.assignedPositions) as string[] };
+}
+
+/** Returns the new id, or `null` when the code is taken or a category is not open. */
+export async function addStaff(
+  db: D1Database,
+  staff: NewStaff,
+  actorStaffId: number,
+): Promise<number | null> {
+  // Each write after the first goes through only when the one just before it did (`changes()`).
+  const [added] = await db.batch<{ id: number }>([
+    db
+      .prepare(
+        `INSERT INTO staff
+           (staff_code, prefix, first_name, last_name, department_id, position, employment_type_id, birth_date)
+         SELECT ?1 ->> 'code', ?1 ->> 'prefix', ?1 ->> 'firstName', ?1 ->> 'lastName',
+                ?1 ->> 'departmentId', ?1 ->> 'position', ?1 ->> 'employmentTypeId', ?1 ->> 'birthDate'
+          WHERE (?1 ->> 'departmentId' IS NULL
+                 OR EXISTS (SELECT 1 FROM departments WHERE id = ?1 ->> 'departmentId' AND is_active = 1))
+            AND EXISTS (SELECT 1 FROM employment_types WHERE id = ?1 ->> 'employmentTypeId' AND is_active = 1)
+         ON CONFLICT (staff_code) DO NOTHING
+         RETURNING id`,
+      )
+      .bind(JSON.stringify(staff)),
+    recordChange(db, {
+      actorStaffId,
+      action: 'staff.create',
+      entityType: 'staff',
+      after: { ...staff, status: 'active' },
+    }),
+    db
+      .prepare(
+        `INSERT INTO staff_assigned_positions (staff_id, title, sort_order)
+         SELECT staff.id, title.value, title.key
+           FROM staff, json_each(?2) AS title
+          WHERE staff.staff_code = ?1 AND changes() > 0`,
+      )
+      .bind(staff.code, JSON.stringify(staff.assignedPositions)),
+  ]);
+  return added?.results[0]?.id ?? null;
+}
+
+/**
+ * Returns whether it was saved. It is not when the code is taken, a new category is not open, or
+ * someone else changed this person after `before` was read.
+ */
+export async function saveStaff(
+  db: D1Database,
+  before: StaffRecord,
+  after: StaffRecord,
+  actorStaffId: number,
+): Promise<boolean> {
+  const { id } = before;
+  const titles = JSON.stringify(after.assignedPositions);
+
+  // Each write after the first goes through only when the one just before it did (`changes()`).
+  const [saved] = await db.batch([
+    db
+      .prepare(
+        `UPDATE staff
+            SET staff_code = ?3 ->> 'code',
+                prefix = ?3 ->> 'prefix',
+                first_name = ?3 ->> 'firstName',
+                last_name = ?3 ->> 'lastName',
+                department_id = ?3 ->> 'departmentId',
+                position = ?3 ->> 'position',
+                employment_type_id = ?3 ->> 'employmentTypeId',
+                birth_date = ?3 ->> 'birthDate',
+                status = ?3 ->> 'status',
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE id = ?1
+            AND staff_code COLLATE BINARY = ?2 ->> 'code'
+            AND prefix = ?2 ->> 'prefix'
+            AND first_name = ?2 ->> 'firstName'
+            AND last_name = ?2 ->> 'lastName'
+            AND department_id IS ?2 ->> 'departmentId'
+            AND position = ?2 ->> 'position'
+            AND employment_type_id = ?2 ->> 'employmentTypeId'
+            AND birth_date IS ?2 ->> 'birthDate'
+            AND status = ?2 ->> 'status'
+            AND ?2 -> 'assignedPositions' = (SELECT json_group_array(title ORDER BY sort_order, id)
+                                               FROM staff_assigned_positions WHERE staff_id = ?1)
+            AND NOT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?3 ->> 'code' AND id <> ?1)
+            AND (?3 ->> 'departmentId' IS NULL
+                 OR ?3 ->> 'departmentId' = department_id
+                 OR EXISTS (SELECT 1 FROM departments WHERE id = ?3 ->> 'departmentId' AND is_active = 1))
+            AND (?3 ->> 'employmentTypeId' = employment_type_id
+                 OR EXISTS (SELECT 1 FROM employment_types WHERE id = ?3 ->> 'employmentTypeId' AND is_active = 1))
+         RETURNING id`,
+      )
+      .bind(id, JSON.stringify(before), JSON.stringify(after)),
+    recordChange(db, {
+      actorStaffId,
+      action: 'staff.update',
+      entityType: 'staff',
+      entityId: id,
+      // The history names the person already, and JSON leaves out what is undefined.
+      before: { ...before, id: undefined },
+      after: { ...after, id: undefined },
+    }),
+    // Left out when there are none, because it would then change nothing and stop the next write.
+    ...(after.assignedPositions.length > 0
+      ? [
+          db
+            .prepare(
+              `INSERT INTO staff_assigned_positions (staff_id, title, sort_order)
+               SELECT ?1, value, key FROM json_each(?2) WHERE changes() > 0
+               ON CONFLICT (staff_id, title) DO UPDATE SET sort_order = excluded.sort_order`,
+            )
+            .bind(id, titles),
+        ]
+      : []),
+    db
+      .prepare(
+        `DELETE FROM staff_assigned_positions
+          WHERE staff_id = ?1 AND title NOT IN (SELECT value FROM json_each(?2)) AND changes() > 0`,
+      )
+      .bind(id, titles),
+  ]);
+  return (saved?.results.length ?? 0) > 0;
+}
+
+interface Obstacles {
+  isCodeTaken: boolean;
+  isDepartmentOpen: boolean;
+  isEmploymentTypeOpen: boolean;
+}
+
+/** What may have stood in the way of saving these values, for someone who has the id `staffId` or none yet. */
+export async function findObstacles(
+  db: D1Database,
+  staffId: number | null,
+  {
+    code,
+    departmentId,
+    employmentTypeId,
+  }: Pick<StaffRecord, 'code' | 'departmentId' | 'employmentTypeId'>,
+): Promise<Obstacles> {
+  const row = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM staff WHERE staff_code = ?2 AND id IS NOT ?1) AS isCodeTaken,
+              EXISTS (SELECT 1 FROM departments WHERE id = ?3 AND is_active = 1) AS isDepartmentOpen,
+              EXISTS (SELECT 1 FROM employment_types WHERE id = ?4 AND is_active = 1) AS isEmploymentTypeOpen`,
+    )
+    .bind(staffId, code, departmentId, employmentTypeId)
+    .first<Record<keyof Obstacles, number>>();
+  return {
+    isCodeTaken: row?.isCodeTaken === 1,
+    isDepartmentOpen: row?.isDepartmentOpen === 1,
+    isEmploymentTypeOpen: row?.isEmploymentTypeOpen === 1,
+  };
 }
 
 /** The two lists that sort Staff. Each has its own table, and the audit log calls it by this name. */
