@@ -87,8 +87,8 @@ export type Change = z.infer<typeof changeSchema>;
 /** From the address: what to narrow the history to, and where the last page ended. */
 export const changeQuerySchema = z.object({
   type: changedTypeSchema.optional(),
-  /** The Staff who made the change. */
-  actor: z.coerce.number().int().positive().optional(),
+  /** The Staff who made the change, or the System Owner. */
+  actor: z.union([z.literal('owner'), z.coerce.number().int().positive()]).optional(),
   before: z.coerce.number().int().positive().optional(),
 });
 

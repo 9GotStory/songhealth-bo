@@ -134,6 +134,22 @@ describe('filters', () => {
     expect(await found(`?actor=${person}`)).toEqual([]);
   });
 
+  it('find what the System Owner did, apart from what the system did by itself', async () => {
+    const [byOwner] = await env.DB.batch<{ id: number }>(
+      ['owner', 'system'].map((kind) =>
+        env.DB.prepare(
+          `INSERT INTO audit_log (actor_kind, action, entity_type, entity_id, after_json)
+           VALUES (?1, 'role_grant.create', 'role_grant', '1', '{"role":"admin"}') RETURNING id`,
+        ).bind(kind),
+      ),
+    );
+    const id = byOwner?.results[0]?.id;
+
+    expect((await read('?actor=owner')).changes).toMatchObject([{ id, actor: { kind: 'owner' } }]);
+    expect((await read('?actor=owner&type=role_grant')).changes).toMatchObject([{ id }]);
+    expect((await read('?actor=owner&type=department')).changes).toEqual([]);
+  });
+
   it.each(['type=session', 'actor=someone', 'actor=0', 'before=-1', 'before=x'])(
     'refuse %s',
     async (query) => {

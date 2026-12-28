@@ -38,6 +38,7 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── adr/                        # Architecture Decision Records (0001-0005 from the template)
 │   ├── agents/                     # Repository Matt Pocock config (issue tracker, triage, domain)
 │   ├── agent-workflow.md           # Read-on-demand proportional workflow & 3-tier UI overlay
+│   ├── admin-recovery.md           # Setting the first admin and recovering access
 │   ├── deployment.md               # Base Template → Connected Project promotion guide
 │   ├── secret-rotation.md          # What to do when a secret may have leaked
 │   └── recipes/                    # Optional how-tos: sign-in, scheduled jobs, D1 backup
@@ -52,6 +53,7 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 ├── scripts/
 │   ├── deployment-preflight.mjs    # Checks the staging/production build output before deploy
 │   ├── init-project.mjs            # Template rename script (already used, cannot run again)
+│   ├── set-admin.ts                # Sets the first admin, or recovers access when no admin can sign in
 │   ├── setup-staging.sh            # Walks the System Owner through setting up Staging
 │   └── seed.sql                    # Fictional Staff for local development (idempotent)
 ├── src/
@@ -124,6 +126,8 @@ Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the la
 - **Staging** comes first. The System Owner runs `./scripts/setup-staging.sh`, which walks through every step that needs their Cloudflare, GitHub and LINE accounts and skips the ones already done. Deploys are switched on as items 89-91 of the decisions describe. Every API route already requires sign-in.
 - **Production** is set up while preparing the Cutover (item 97).
 
+An empty database has no admin: the System Owner sets the first one with `pnpm set-admin`, as [docs/admin-recovery.md](./docs/admin-recovery.md) describes.
+
 [docs/deployment.md](./docs/deployment.md) explains the steps, and [docs/secret-rotation.md](./docs/secret-rotation.md) what to do when a secret may have leaked.
 
 ## Scripts
@@ -142,6 +146,7 @@ Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the la
 | `pnpm db:seed:local`                | Execute `scripts/seed.sql` against local D1                                                     |
 | `pnpm db:reset:local`               | Wipe local D1 state and re-apply all migrations                                                 |
 | `pnpm cf-typegen`                   | Regenerate `.cloudflare/types/` from `cloudflare.config.ts`                                     |
+| `pnpm set-admin <environment>`      | Set the first admin or recover access ([guide](./docs/admin-recovery.md))                       |
 | `pnpm init:project <name>`          | Already used; cannot run again (see [Project Names](#2-project-names))                          |
 | `pnpm preflight:staging`            | Build with `--mode staging` and run `Deployment Preflight`                                      |
 | `pnpm preflight:production`         | Build with `--mode prod` and run `Deployment Preflight`                                         |
@@ -170,6 +175,7 @@ pnpm dlx shadcn@latest add input dialog toast
 - [docs/agent-workflow.md](./docs/agent-workflow.md) — Read-on-demand proportional execution workflow, 3-tier UI overlay, and optional Global Skills bootstrap
 - [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md) — Repository issue tracker config (plus [domain docs](./docs/agents/domain.md) and [triage labels](./docs/agents/triage-labels.md))
 - [docs/deployment.md](./docs/deployment.md) — Promoting to Staging & Production on Cloudflare Workers + D1
+- [docs/admin-recovery.md](./docs/admin-recovery.md) — Setting the first admin and recovering access
 - [docs/secret-rotation.md](./docs/secret-rotation.md) — Replacing a secret that may have leaked
 - [docs/recipes/](./docs/recipes/README.md) — Optional how-tos: sign-in with Cloudflare Access or Google, scheduled jobs, D1 backup and restore
 - [docs/adr/0001-single-worker-static-assets.md](./docs/adr/0001-single-worker-static-assets.md) — Single Worker with Static Assets

@@ -306,6 +306,25 @@ describe('filters', () => {
     expect(screen.getByText('พบ 1 รายการ')).toBeInTheDocument();
   });
 
+  it('offer the System Owner beside the people', async () => {
+    const user = userEvent.setup();
+    const byOwner: Change = { ...granted, actor: { kind: 'owner', staffId: null } };
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([byOwner, added]),
+      'GET /api/audit?actor=owner': answerWith([byOwner]),
+    });
+    open();
+
+    const actor = await screen.findByRole('combobox', { name: 'ผู้ทำ' });
+    await user.selectOptions(actor, 'เจ้าของระบบ');
+
+    await vi.waitFor(() => expect(titles()).toHaveLength(1));
+    expect(screen.getByText('โดย เจ้าของระบบ')).toBeInTheDocument();
+    expect(address()).toBe('/history?actor=owner');
+    expect(actor).toHaveDisplayValue('เจ้าของระบบ');
+  });
+
   it('are taken from the address, and what makes no sense there is left out', async () => {
     fakeApi({ ...names, 'GET /api/audit?actor=4': answerWith([granted]) });
     open('?type=nonsense&actor=4');

@@ -34,7 +34,7 @@ export async function historyLength() {
 }
 
 /** Runs `attempt` while no history can be written. */
-export async function withoutHistory(attempt: () => Response | Promise<Response>) {
+export async function withoutHistory<Result>(attempt: () => Result | Promise<Result>) {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await env.DB.prepare(
     `CREATE TRIGGER refuse_history BEFORE INSERT ON audit_log

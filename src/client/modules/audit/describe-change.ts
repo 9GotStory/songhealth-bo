@@ -170,9 +170,13 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
 
 const verbOf = ({ before }: Change) => (before === null ? 'เพิ่ม' : 'แก้ไข');
 
+/** What the screen calls those who are no Staff. */
+export const ACTOR_LABELS = { owner: 'เจ้าของระบบ', legacy: 'ระบบเดิม', system: 'ระบบ' };
+
 export function describeActor({ kind, staffId }: Change['actor'], names: Names): string {
   if (staffId !== null) {
     return nameOf(names.staff, staffId);
   }
-  return kind === 'owner' ? 'เจ้าของระบบ' : kind === 'legacy' ? 'ระบบเดิม' : 'ระบบ';
+  // The database lets no row of a Staff be without one.
+  return ACTOR_LABELS[kind === 'staff' ? 'system' : kind];
 }
