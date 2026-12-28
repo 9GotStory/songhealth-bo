@@ -19,6 +19,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether the API refused for the reason that `code` names. */
+export const hasErrorCode = (error: unknown, code: string) =>
+  error instanceof ApiError && error.code === code;
+
 interface ErrorLikeResponse {
   status: number;
   json(): Promise<unknown>;
@@ -43,7 +47,7 @@ export function failureAdvice(error: unknown): string {
 
 const ADVICE_BY_CODE: Partial<Record<string, string>> = {
   FORBIDDEN: 'ไม่มีสิทธิ์ทำรายการนี้ ถ้าต้องใช้ ให้แจ้ง admin',
-  LINE_TOKEN_REJECTED: 'การยืนยันตัวกับ LINE หมดอายุแล้ว กดปุ่มข้างล่างเพื่อเข้าใช้อีกครั้ง',
+  LINE_TOKEN_REJECTED: 'การยืนยันตัวกับ LINE หมดอายุแล้ว ให้เข้าใช้อีกครั้ง',
   RATE_LIMITED: 'มีการเข้าใช้จากเครือข่ายนี้ถี่เกินไป รอ 1 นาทีแล้วลองอีกครั้ง',
   CHANGED_MEANWHILE: 'มีคนแก้รายการนี้พร้อมกัน ลองอีกครั้ง',
 };

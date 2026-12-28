@@ -17,14 +17,13 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ApiError, apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
+import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
 import { getLineToken, withoutLineParameters } from '@/lib/line';
-import { forgetSignIn, rememberSignIn } from './session-memory';
+import { rememberSignOut, rememberSignIn } from './session-memory';
 
-const isSignInRequired = (error: unknown) =>
-  error instanceof ApiError && error.code === 'UNAUTHENTICATED';
+const isSignInRequired = (error: unknown) => hasErrorCode(error, 'UNAUTHENTICATED');
 
-const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+const isForbidden = (error: unknown) => hasErrorCode(error, 'FORBIDDEN');
 
 /** Who is signed in, or `null` for nobody. */
 export const sessionQueryOptions = queryOptions({
@@ -127,7 +126,7 @@ export function useSignOut() {
     },
     // Forgotten before the answer, because another request may learn first that the session is over.
     onMutate: () => {
-      forgetSignIn();
+      rememberSignOut();
     },
     onError: () => {
       rememberSignIn();

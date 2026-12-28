@@ -8,7 +8,7 @@ function worker(
   appEnv: string,
   database: { name: string; id: string },
   line: { channelId: string; liffId: string },
-  signInNamespace: string,
+  signInLimiter: { namespace: string },
 ) {
   return {
     worker: {
@@ -30,7 +30,7 @@ function worker(
         // Counted roughly, and separately in each Cloudflare location. Workers of one account that name
         // the same namespace share its count, so each environment has its own.
         SIGN_IN_LIMITER: bindings.rateLimit({
-          namespace: signInNamespace,
+          namespace: signInLimiter.namespace,
           simple: { limit: 30, period: 60 },
         }),
       },
@@ -49,7 +49,7 @@ export default defineConfig((ctx) => {
           channelId: '2013469838',
           liffId: '2013469838-BIP0DnJG',
         },
-        '2701',
+        { namespace: '2701' },
       );
     // Named `prod` because Vite builds default to `production`, which must stay local.
     case 'prod':
@@ -62,7 +62,7 @@ export default defineConfig((ctx) => {
           channelId: 'REPLACE_WITH_PRODUCTION_LINE_CHANNEL_ID',
           liffId: 'REPLACE_WITH_PRODUCTION_LIFF_ID',
         },
-        '2702',
+        { namespace: '2702' },
       );
     case undefined: // cf workers types
     case 'development': // vite dev
@@ -74,7 +74,7 @@ export default defineConfig((ctx) => {
         { name: 'app-db-local', id: '00000000-0000-4000-8000-000000000000' },
         // LINE sign-in does not run on a developer's machine.
         { channelId: 'not-used-locally', liffId: 'not-used-locally' },
-        '2700',
+        { namespace: '2700' },
       );
     default:
       throw new Error(

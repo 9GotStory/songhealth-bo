@@ -13,7 +13,12 @@ const leaves = () => new Promise<never>(() => {});
 /** Stands in for the LIFF SDK. A test file puts it in place with `vi.mock('@/lib/liff-sdk', ...)`. */
 export const liff = {
   init: vi.fn<(config: { liffId: string }) => Promise<void>>(async () => {
+    const query = new URLSearchParams(window.location.search);
     await state.init();
+    // In some Android browsers, `init` of someone back from LINE never ends without this parameter.
+    if (query.has('liffClientId') && !query.has('liffIsEscapedFromApp')) {
+      await leaves();
+    }
     // In the LINE app, `init` itself takes someone without a token to LINE and back.
     if (state.inClient && state.idToken === null) {
       await leaves();
@@ -44,7 +49,12 @@ export function backFromLine(idToken: string, path = '/') {
   window.history.replaceState(null, '', `${path}${path.includes('?') ? '&' : '?'}${query}`);
 }
 
-/** The same, after the person refused to let this system use their LINE account. */
+/** The page is open in an ordinary browser that still holds the token of whoever used it before. */
+export function openedAfterSomeoneElse(idToken: string) {
+  state.idToken = idToken;
+}
+
+/** Back from LINE, after the person refused to let this system use their LINE account. */
 export function refusedInLine() {
   window.history.replaceState(
     null,

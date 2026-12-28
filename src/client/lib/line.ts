@@ -20,6 +20,9 @@ export class LineCancelledError extends Error {
   }
 }
 
+/** LIFF's own mark that its detour for some Android browsers is done. */
+const DETOUR_DONE = 'liffIsEscapedFromApp';
+
 const RETURN_PARAMETERS = [
   'code',
   'state',
@@ -28,6 +31,7 @@ const RETURN_PARAMETERS = [
   'error',
   'error_description',
   'liffOAuth2Error',
+  DETOUR_DONE,
 ];
 
 /** Whether LINE's own sign-in page has just sent the person back, with an answer in the address. */
@@ -64,6 +68,17 @@ function cleanAddress() {
   }
 }
 
+/**
+ * On Android, LIFF may answer a return from LINE by loading the page once more, or by loading a script
+ * that the Content-Security-Policy refuses and waiting for it for ever. Neither is needed to sign in.
+ */
+function skipAndroidDetour() {
+  const { pathname, search } = window.location;
+  const query = new URLSearchParams(search);
+  query.set(DETOUR_DONE, 'true');
+  window.history.replaceState(window.history.state, '', `${pathname}?${query}`);
+}
+
 /** For a page on its way to LINE. Settles only if the Back button brings the page back as it was. */
 const leaving = () =>
   new Promise<never>((_, reject) => {
@@ -80,9 +95,18 @@ async function start(liff: Liff, liffId: string) {
   const timeout = new Promise<never>((_, reject) => {
     timer = window.setTimeout(() => reject(new Error('LIFF did not start in time')), TIMEOUT_MS);
   });
+  const started = liff.init({ liffId });
   try {
-    await Promise.race([liff.init({ liffId }), timeout]);
+    await Promise.race([started, timeout]);
   } catch (cause) {
+    if (!liff.isInClient()) {
+      // LIFF may have stored the tokens before it failed, or do so after the timeout.
+      const forgetTokens = () => liff.logout();
+      forgetTokens();
+      void started.then(forgetTokens, forgetTokens);
+      // The code in the address works once, so the next try must fetch another.
+      cleanAddress();
+    }
     throw new LineUnavailableError({ cause });
   } finally {
     window.clearTimeout(timer);
@@ -102,6 +126,10 @@ export async function getLineToken(
     throw new LineCancelledError();
   }
 
+  const isBack = hasReturnedFromLine();
+  if (isBack) {
+    skipAndroidDetour();
+  }
   const { liff } = await import('./liff-sdk');
   if (renew) {
     // Without a token, starting again makes LIFF fetch a new one in the LINE app.
@@ -110,6 +138,10 @@ export async function getLineToken(
   await start(liff, liffId);
   cleanAddress();
 
+  if (!liff.isInClient() && !isBack) {
+    // A token that was here already may belong to whoever used this browser before.
+    liff.logout();
+  }
   if (!liff.isLoggedIn()) {
     liff.login({ redirectUri: window.location.href });
     return leaving();

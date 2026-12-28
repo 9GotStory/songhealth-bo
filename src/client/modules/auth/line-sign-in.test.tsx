@@ -13,6 +13,7 @@ import {
 import {
   backFromLine,
   liff,
+  openedAfterSomeoneElse,
   openedInLine,
   refusedInLine,
   resetLiff,
@@ -100,6 +101,35 @@ describe('opened in an ordinary browser', () => {
     expect(worker.tokens).toEqual([{ idToken: 'token-2' }]);
     expect(liff.isLoggedIn()).toBe(false);
     expect(window.location.search).toBe('?q=test');
+  });
+
+  it('asks LINE who this is, whoever used the browser before', async () => {
+    const user = userEvent.setup();
+    openedAfterSomeoneElse('token-of-someone-else');
+    const worker = fakeWorker(() => Response.error());
+    renderWithProviders(<App />);
+
+    await user.click(await lineButton());
+    await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
+    expect(liff.isLoggedIn()).toBe(false);
+    expect(worker.tokens).toEqual([]);
+  });
+
+  it('leaves no token behind when LIFF fails half-way, and starts afresh on the next try', async () => {
+    const user = userEvent.setup();
+    backFromLine('token-3', '/?q=test');
+    whenLiffStarts(() => Promise.reject(new Error('INIT_FAILED')));
+    fakeWorker(() => Response.error());
+    renderWithProviders(<App />, ['/?q=test']);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ติดต่อ LINE ไม่ได้');
+    expect(liff.isLoggedIn()).toBe(false);
+    // The code in the address works once, so trying again with it would fail for ever.
+    expect(window.location.search).toBe('?q=test');
+
+    whenLiffStarts(async () => {});
+    await user.click(await lineButton());
+    await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
   });
 });
 

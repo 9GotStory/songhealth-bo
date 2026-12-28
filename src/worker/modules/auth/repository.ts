@@ -49,7 +49,7 @@ export async function deleteSession(db: D1Database, tokenHash: string): Promise<
   await db.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(tokenHash).run();
 }
 
-interface LineBinding {
+export interface LineBinding {
   /** `null` when the code that was entered matches no one. */
   staffId: number | null;
   status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'withdrawn';

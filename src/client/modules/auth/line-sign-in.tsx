@@ -2,7 +2,7 @@ import type { LineSignInResponse } from '@shared/schemas/auth';
 import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/notice';
 import { Button } from '@/components/ui/button';
-import { ApiError, failureAdvice } from '@/lib/api';
+import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import {
   hasReturnedFromLine,
@@ -13,9 +13,6 @@ import {
 import { useLineSignIn } from './queries';
 import { SessionEndedNotice } from './session-ended-notice';
 import { hasSignedOut } from './session-memory';
-
-const isRefusedWith = (error: unknown, code: string) =>
-  error instanceof ApiError && error.code === code;
 
 /** Signs in by itself in the LINE app and on the way back from LINE, and with the button elsewhere. */
 export function LineSignIn() {
@@ -43,7 +40,7 @@ export function LineSignIn() {
       <Button
         className="mt-6 w-full"
         disabled={signIn.isPending}
-        onClick={() => signIn.mutate({ renew: isRefusedWith(signIn.error, 'LINE_TOKEN_REJECTED') })}
+        onClick={() => signIn.mutate({ renew: hasErrorCode(signIn.error, 'LINE_TOKEN_REJECTED') })}
       >
         {signIn.isPending ? 'กำลังเข้าใช้…' : 'เข้าใช้ด้วย LINE'}
       </Button>
@@ -55,7 +52,7 @@ export function LineSignIn() {
 }
 
 function FailureNotice({ error }: { error: Error }) {
-  if (error instanceof LineUnavailableError || isRefusedWith(error, 'LINE_UNAVAILABLE')) {
+  if (error instanceof LineUnavailableError || hasErrorCode(error, 'LINE_UNAVAILABLE')) {
     return (
       <Notice tone="error" title="ติดต่อ LINE ไม่ได้" ref={focusOnMount}>
         สิทธิ์ยังอยู่เหมือนเดิม รอสักครู่แล้วลองอีกครั้ง

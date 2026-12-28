@@ -7,7 +7,7 @@ import { Notice } from '@/components/notice';
 import { SignInFrame } from '@/components/sign-in-frame';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
-import { ApiError, failureAdvice } from '@/lib/api';
+import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { ROLE_LABELS } from '../staff';
 import { LineSignIn } from './line-sign-in';
 import { localStaffQueryOptions, useLocalSignIn } from './queries';
@@ -77,7 +77,7 @@ function LocalSignInForm({ people }: { people: StaffOption[] }) {
   const signIn = useLocalSignIn();
   const [staffId, setStaffId] = useState(people[0]?.id ?? 0);
   const choice = useRef<HTMLSelectElement>(null);
-  const hasLeft = signIn.error instanceof ApiError && signIn.error.code === 'STAFF_NOT_FOUND';
+  const hasLeft = hasErrorCode(signIn.error, 'STAFF_NOT_FOUND');
 
   return (
     <form

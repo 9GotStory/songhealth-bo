@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../../lib/app-env';
 import { verifyLineToken } from '../../lib/line';
-import { limitSignIn } from '../../lib/rate-limit';
+import { limitSignIn } from './rate-limit';
 import { rejectInvalid } from '../../lib/validation';
 import { findActiveStaff, listActiveStaff } from '../staff';
 import { signInWithLineAccount } from './line-sign-in';

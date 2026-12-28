@@ -1,5 +1,5 @@
 import { createMiddleware } from 'hono/factory';
-import type { AppEnv } from './app-env';
+import type { AppEnv } from '../../lib/app-env';
 
 /** Limits sign-in per IP address, by the numbers in `cloudflare.config.ts`. */
 export const limitSignIn = createMiddleware<AppEnv>(async (c, next) => {

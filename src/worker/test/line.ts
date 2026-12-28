@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { vi } from 'vitest';
+import type { LineBinding } from '../modules/auth/repository';
 
 export const LINE_CHANNEL_ID = '1234567890';
 
@@ -8,7 +9,6 @@ export const lineEnv: Cloudflare.Env = { ...env, LINE_LOGIN_CHANNEL_ID: LINE_CHA
 
 interface Issued {
   userId: string;
-  name?: string;
   channelId?: string;
   expired?: boolean;
 }
@@ -31,7 +31,7 @@ export function fakeLine(issued: Record<string, Issued>) {
     if (!token) {
       return refusal('Invalid IdToken.');
     }
-    const { userId, name = 'ชื่อใน LINE', channelId = LINE_CHANNEL_ID, expired = false } = token;
+    const { userId, channelId = LINE_CHANNEL_ID, expired = false } = token;
     if (form.get('client_id') !== channelId) {
       return refusal('Invalid IdToken Audience.');
     }
@@ -45,7 +45,7 @@ export function fakeLine(issued: Record<string, Issued>) {
       exp: 1_800_003_600,
       iat: 1_800_000_000,
       amr: ['linesso'],
-      name,
+      name: 'ชื่อใน LINE',
     });
   });
 }
@@ -55,7 +55,7 @@ let added = 0;
 interface NewBinding {
   lineUserId: string;
   staffId?: number | null;
-  status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'withdrawn';
+  status: LineBinding['status'];
   requestedAt?: string;
 }
 
