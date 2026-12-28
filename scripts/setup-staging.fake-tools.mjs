@@ -115,13 +115,18 @@ if (tool === 'curl') {
   if (!state.worker.deployed) finish(22);
   if (url.endsWith('/api/health')) json({ status: 'ok', environment: 'staging' });
   if (url.endsWith('/api/auth/session')) {
+    // Cloudflare answers 404 for a while after the first deploy to a new address.
+    if (state.worker.notFoundAnswers > 0) {
+      state.worker.notFoundAnswers -= 1;
+      finish(0, '404');
+    }
     // curl prints 000 when there is no answer.
     finish(state.worker.sessionStatus ? 0 : 28, String(state.worker.sessionStatus || '000'));
   }
   if (url.endsWith('/api/auth/local/staff')) finish(0, '403');
 }
 
-if (tool === 'wslview') finish(0);
+if (tool === 'wslview' || tool === 'sleep') finish(0);
 
 process.stderr.write(`The fake tools do not know: ${command}\n`);
 finish(127);

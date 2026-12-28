@@ -46,7 +46,12 @@ interface State {
     variables: Record<string, string>;
     secrets: Record<string, string>;
   };
-  worker: { deployed: boolean; sessionStatus: number; secrets: Record<string, string> };
+  worker: {
+    deployed: boolean;
+    sessionStatus: number;
+    notFoundAnswers: number;
+    secrets: Record<string, string>;
+  };
   main: Record<string, string>;
 }
 
@@ -70,7 +75,7 @@ function createProject(change: (state: State) => void = () => {}, config = empty
     path.join(scriptsDir, 'setup-staging.fake-tools.mjs'),
     path.join(bin, 'fake.mjs'),
   );
-  for (const tool of ['pnpm', 'gh', 'git', 'curl', 'wslview']) {
+  for (const tool of ['pnpm', 'gh', 'git', 'curl', 'sleep', 'wslview']) {
     const run = `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'fake.mjs')}" ${tool} "$@"\n`;
     fs.writeFileSync(path.join(bin, tool), run, { mode: 0o755 });
   }
@@ -93,7 +98,7 @@ function createProject(change: (state: State) => void = () => {}, config = empty
       variables: {},
       secrets: {},
     },
-    worker: { deployed: false, sessionStatus: 401, secrets: {} },
+    worker: { deployed: false, sessionStatus: 401, notFoundAnswers: 0, secrets: {} },
     main: {},
   };
   change(state);
@@ -442,6 +447,30 @@ describe.concurrent('setup-staging.sh: deploys', () => {
     expect(status).toBe(1);
     expect(screen).not.toContain('Setup complete');
     expect(screen).toContain('--body false --repo example/project');
+  });
+
+  it('waits while Cloudflare does not know the new address everywhere yet', async () => {
+    const project = start((state) => {
+      deployed(state);
+      state.worker.notFoundAnswers = 3;
+    });
+
+    const { status, screen } = await project.run(...toMain, enter, enter, enter);
+
+    expect(status).toBe(0);
+    expect(screen).toContain('Setup complete');
+  });
+
+  it('does not call Staging unsafe when the address never settles', async () => {
+    const project = start((state) => {
+      deployed(state);
+      state.worker.notFoundAnswers = 1000;
+    });
+
+    const { status, screen } = await project.run(...toMain, enter, enter, enter);
+
+    expect(status).toBe(1);
+    expect(screen).not.toContain('--body false');
   });
 
   it('does not call Staging unsafe when a check gets no answer', async () => {

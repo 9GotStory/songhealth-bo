@@ -320,8 +320,16 @@ staging_answers() {
   [[ $(json 'd.environment' <<< "$health" 2>/dev/null) == staging ]]
 }
 
+# status_of URL prints the HTTP status. After the first deploy, parts of Cloudflare answer 404
+# until they know the new address, so it asks again for up to a minute before it believes one.
 status_of() {
-  curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "$1" || true
+  local status try
+  for try in {1..20}; do
+    status=$(curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "$1" || true)
+    [[ "$status" == 404 ]] || break
+    sleep 3
+  done
+  printf '%s' "$status"
 }
 
 run_wizard() {
@@ -564,10 +572,11 @@ if ! staging_answers "$app_url"; then
   done
 fi
 ok "Staging ทำงานและต่อฐานข้อมูลได้"
+say "ตรวจว่าคนที่ไม่ได้ล็อกอินเรียก API ไม่ได้ อาจใช้เวลาสักครู่"
 session_status=$(status_of "$app_url/api/auth/session")
 local_status=$(status_of "$app_url/api/auth/local/staff")
-if [[ "$session_status" == 000 || "$local_status" == 000 ]]; then
-  stop "ตรวจการล็อกอินของ Staging ไม่ได้ เพราะ Staging ไม่ตอบ"
+if [[ "$session_status $local_status" == *000* || "$session_status $local_status" == *404* ]]; then
+  stop "ยังตรวจการล็อกอินของ Staging ไม่ได้ ที่อยู่ใหม่อาจยังไม่พร้อม รอสัก 2-3 นาที"
 fi
 if [[ "$session_status" != 401 || "$local_status" != 403 ]]; then
   warn "เส้นทางที่ต้องล็อกอินตอบ $session_status (ต้องเป็น 401)"
