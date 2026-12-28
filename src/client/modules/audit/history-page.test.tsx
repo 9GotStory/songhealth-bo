@@ -1,0 +1,399 @@
+import type { Change, ChangeList } from '@shared/schemas/audit';
+import type { Category, StaffListEntry } from '@shared/schemas/staff';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useLocation } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { renderWithProviders } from '@/test/render';
+import { HistoryPage } from './history-page';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const health: Category = { id: 11, name: 'กลุ่มงานส่งเสริมสุขภาพ', isActive: true };
+const disease: Category = { id: 12, name: 'กลุ่มงานควบคุมโรค', isActive: false };
+const official: Category = { id: 21, name: 'ข้าราชการ', isActive: true };
+const temporary: Category = { id: 22, name: 'ลูกจ้างชั่วคราว', isActive: true };
+
+const personOf = (id: number, name: string): StaffListEntry => ({
+  id,
+  code: `EX00${id}`,
+  name,
+  departmentId: null,
+  department: null,
+  position: 'นักวิชาการสาธารณสุข',
+  assignedPositions: [],
+  roles: [],
+  status: 'active',
+});
+const admin = personOf(4, 'นางตัวแทน ช่วยเหลือ');
+const officer = personOf(2, 'นางสาวสมมติ ตั้งใจงาน');
+
+const names = {
+  'GET /api/staff': () => Response.json({ staff: [admin, officer] }),
+  'GET /api/staff/departments': () => Response.json({ categories: [health, disease] }),
+  'GET /api/staff/employment-types': () => Response.json({ categories: [official, temporary] }),
+};
+
+const common = {
+  occurredAt: '2026-12-28T18:05:09.123Z',
+  actor: { kind: 'staff', staffId: admin.id },
+  note: '',
+} as const;
+
+const staffValues = {
+  code: 'EX002',
+  prefix: 'นางสาว',
+  firstName: 'สมมติ',
+  lastName: 'ตั้งใจงาน',
+  departmentId: 11,
+  position: 'นักวิชาการสาธารณสุข',
+  assignedPositions: ['เลขานุการ', 'กรรมการ'],
+  employmentTypeId: 21,
+  birthDate: '1985-04-02',
+  status: 'active',
+} as const;
+
+const added: Change = {
+  ...common,
+  id: 1,
+  entityType: 'staff',
+  action: 'staff.create',
+  entityId: officer.id,
+  before: null,
+  after: { ...staffValues, assignedPositions: [...staffValues.assignedPositions] },
+};
+const moved: Change = {
+  ...added,
+  id: 2,
+  action: 'staff.update',
+  before: added.after,
+  after: { ...added.after, departmentId: 12, birthDate: null },
+};
+const granted: Change = {
+  ...common,
+  id: 3,
+  entityType: 'role_grant',
+  action: 'role_grant.create',
+  entityId: officer.id,
+  before: null,
+  after: { role: 'schedule_manager' },
+};
+const revoked: Change = {
+  ...granted,
+  id: 4,
+  action: 'role_grant.delete',
+  before: { role: 'admin' },
+  after: null,
+};
+const closed: Change = {
+  ...common,
+  id: 5,
+  entityType: 'department',
+  action: 'department.update',
+  entityId: disease.id,
+  before: { name: 'กลุ่มงานระบาดวิทยา', isActive: true, position: 3 },
+  after: { name: disease.name, isActive: false, position: 1 },
+};
+const addedType: Change = {
+  ...common,
+  id: 6,
+  entityType: 'employment_type',
+  action: 'employment_type.create',
+  entityId: temporary.id,
+  before: null,
+  after: { name: 'ลูกจ้าง', isActive: true },
+};
+
+const answerWith =
+  (changes: Change[], nextBefore: number | null = null) =>
+  () =>
+    Response.json({ changes, nextBefore } satisfies ChangeList);
+
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output aria-label="ที่อยู่">{decodeURIComponent(pathname + search)}</output>;
+}
+
+const open = (filters = '') =>
+  renderWithProviders(
+    <>
+      <HistoryPage />
+      <Address />
+    </>,
+    [`/history${filters}`],
+  );
+
+const address = () => screen.getByRole('status', { name: 'ที่อยู่' }).textContent;
+const titles = () => screen.queryAllByRole('heading', { level: 2 }).map((row) => row.textContent);
+const rowOf = async (title: string) =>
+  (await screen.findByRole('heading', { level: 2, name: title })).closest('li')!;
+/** The values on show in a row, as `name: value, value`. */
+const valuesIn = (row: HTMLElement) =>
+  within(row)
+    .queryAllByRole('term')
+    .map((term) => {
+      const values = within(term.parentElement!).getAllByRole('definition');
+      return `${term.textContent}: ${values.map((value) => value.textContent).join(', ')}`;
+    });
+
+describe('one change', () => {
+  it('names what was done to whom, who did it and when in Thai time', async () => {
+    fakeApi({ ...names, 'GET /api/audit': answerWith([moved]) });
+    open();
+
+    const row = await rowOf('แก้ไขบุคลากร นางสาวสมมติ ตั้งใจงาน');
+    expect(row).toHaveTextContent('โดย นางตัวแทน ช่วยเหลือ');
+    // 18:05 in UTC is already the next day in Thailand.
+    expect(row).toHaveTextContent('29 ธันวาคม 2569 เวลา 01:05 น.');
+  });
+
+  it('shows only what an edit changed, before and after, in words', async () => {
+    fakeApi({ ...names, 'GET /api/audit': answerWith([closed, moved]) });
+    open();
+
+    expect(valuesIn(await rowOf('แก้ไขบุคลากร นางสาวสมมติ ตั้งใจงาน'))).toEqual([
+      'กลุ่มงาน: เดิม กลุ่มงานส่งเสริมสุขภาพ, ใหม่ กลุ่มงานควบคุมโรค',
+      'วันเกิด: เดิม 2 เมษายน 2528, ใหม่ ยังไม่มีในระบบ',
+    ]);
+    expect(valuesIn(await rowOf('แก้ไขกลุ่มงาน กลุ่มงานควบคุมโรค'))).toEqual([
+      'ชื่อ: เดิม กลุ่มงานระบาดวิทยา, ใหม่ กลุ่มงานควบคุมโรค',
+      'สถานะ: เดิม ใช้อยู่, ใหม่ ปิดใช้',
+      'ลำดับในรายการ: เดิม 3, ใหม่ 1',
+    ]);
+  });
+
+  it('keeps the values of something new folded until they are asked for', async () => {
+    const user = userEvent.setup();
+    fakeApi({ ...names, 'GET /api/audit': answerWith([addedType, added]) });
+    open();
+
+    const row = await rowOf('เพิ่มบุคลากร นางสาวสมมติ ตั้งใจงาน');
+    const fold = within(row).getByRole('group');
+    expect(fold).not.toHaveAttribute('open');
+    await user.click(within(row).getByText('ดูค่าที่บันทึก'));
+    expect(fold).toHaveAttribute('open');
+    expect(valuesIn(row)).toEqual([
+      'รหัสบุคลากร: EX002',
+      'คำนำหน้า: นางสาว',
+      'ชื่อ: สมมติ',
+      'นามสกุล: ตั้งใจงาน',
+      'กลุ่มงาน: กลุ่มงานส่งเสริมสุขภาพ',
+      'ตำแหน่งจริง: นักวิชาการสาธารณสุข',
+      'ตำแหน่งที่ได้รับมอบหมาย: เลขานุการ, กรรมการ',
+      'ประเภทบุคลากร: ข้าราชการ',
+      'วันเกิด: 2 เมษายน 2528',
+      'สถานะ: ปฏิบัติงานอยู่',
+    ]);
+    expect(await rowOf('เพิ่มประเภทบุคลากร ลูกจ้างชั่วคราว')).toBeInTheDocument();
+  });
+
+  it('says in the title which Role Grant was given or taken away', async () => {
+    fakeApi({ ...names, 'GET /api/audit': answerWith([revoked, granted]) });
+    open();
+
+    await rowOf('ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน');
+    expect(titles()).toEqual([
+      'ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน',
+      'ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน',
+    ]);
+  });
+});
+
+it.each([
+  ['the System Owner', { kind: 'owner', staffId: null }, 'โดย เจ้าของระบบ'],
+  ['the system itself', { kind: 'system', staffId: null }, 'โดย ระบบ'],
+  ['nobody known in the Legacy System', { kind: 'legacy', staffId: null }, 'โดย ระบบเดิม'],
+  ['someone whose name did not load', { kind: 'staff', staffId: 99 }, 'เลขที่ 99'],
+] as const)('says so when it was done by %s', async (_who, actor, words) => {
+  fakeApi({ ...names, 'GET /api/audit': answerWith([{ ...granted, actor }]) });
+  open();
+
+  expect(await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน')).toHaveTextContent(words);
+});
+
+it('tells the reason when one was given', async () => {
+  fakeApi({ ...names, 'GET /api/audit': answerWith([{ ...revoked, note: 'ย้ายหน้าที่' }]) });
+  open();
+
+  expect(await rowOf('ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน')).toHaveTextContent('เหตุผล: ย้ายหน้าที่');
+});
+
+describe('filters', () => {
+  it('ask for one kind of item and one person, and stay in the address', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([closed, granted, added]),
+      'GET /api/audit?type=role_grant': answerWith([granted]),
+      'GET /api/audit?type=role_grant&actor=2': answerWith([revoked]),
+    });
+    open();
+
+    const type = await screen.findByRole('combobox', { name: 'ประเภทรายการ' });
+    expect([...type.children].map((option) => option.textContent)).toEqual([
+      'ทุกประเภท',
+      'บุคลากร',
+      'สิทธิ์เสริม',
+      'กลุ่มงาน',
+      'ประเภทบุคลากร',
+    ]);
+    await user.selectOptions(type, 'สิทธิ์เสริม');
+    await vi.waitFor(() => expect(titles()).toHaveLength(1));
+    expect(address()).toBe('/history?type=role_grant');
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'ผู้ทำ' }), officer.name);
+    expect(await rowOf('ถอนสิทธิ์ admin ของ นางสาวสมมติ ตั้งใจงาน')).toBeInTheDocument();
+    expect(address()).toBe('/history?type=role_grant&actor=2');
+    expect(screen.getByText('พบ 1 รายการ')).toBeInTheDocument();
+  });
+
+  it('are taken from the address, and what makes no sense there is left out', async () => {
+    fakeApi({ ...names, 'GET /api/audit?actor=4': answerWith([granted]) });
+    open('?type=nonsense&actor=4');
+
+    expect(await screen.findByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(admin.name);
+    expect(screen.getByRole('combobox', { name: 'ประเภทรายการ' })).toHaveDisplayValue('ทุกประเภท');
+    await vi.waitFor(() => expect(titles()).toHaveLength(1));
+  });
+
+  it('show whom the address names, even someone who is not in the list', async () => {
+    fakeApi({ ...names, 'GET /api/audit?actor=99': answerWith([]) });
+    open('?actor=99');
+
+    expect(await screen.findByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(/เลขที่ 99/);
+  });
+
+  it('offer a way back when nothing matches', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([granted]),
+      'GET /api/audit?type=department': answerWith([]),
+    });
+    open('?type=department');
+
+    expect(
+      await screen.findByRole('heading', { name: 'ไม่พบประวัติที่ตรงกับตัวกรอง' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+
+    await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
+    expect(address()).toBe('/history');
+    expect(screen.getByRole('combobox', { name: 'ประเภทรายการ' })).toHaveFocus();
+  });
+});
+
+describe('a long history', () => {
+  it('goes on from the last row on request, and moves there', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([closed, revoked], 4),
+      'GET /api/audit?before=4': answerWith([granted, moved]),
+    });
+    open();
+
+    expect(await screen.findByText('แสดง 2 รายการล่าสุด')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ดูเพิ่ม' }));
+
+    const next = await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
+    expect(titles()).toHaveLength(4);
+    expect(next).toHaveFocus();
+    expect(screen.getByText('พบ 4 รายการ')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ดูเพิ่ม' })).not.toBeInTheDocument();
+  });
+
+  it('keeps what it shows when the next page fails, says why, and tries again', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([closed], 5),
+      'GET /api/audit?before=5': noConnection,
+    });
+    open();
+
+    await user.click(await screen.findByRole('button', { name: 'ดูเพิ่ม' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('ยังโหลดรายการเพิ่มไม่ได้');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+    expect(titles()).toHaveLength(1);
+
+    api['GET /api/audit?before=5'] = answerWith([granted]);
+    await user.click(screen.getByRole('button', { name: 'ดูเพิ่ม' }));
+    await vi.waitFor(() => expect(titles()).toHaveLength(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+it.each([
+  ['a person', { ...added, entityId: 45 }, 'เพิ่มบุคลากร นายมาใหม่ ทีหลัง'],
+  [
+    'a department that someone moved to',
+    { ...moved, after: { ...moved.after, departmentId: 45 } },
+    'ใหม่ กลุ่มงานตั้งใหม่',
+  ],
+] as [string, Change, string][])(
+  'learns the name of %s added after the names were loaded',
+  async (_what, change, words) => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([granted]),
+      'GET /api/audit?type=staff': answerWith([change]),
+    });
+    open();
+    await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
+
+    api['GET /api/staff'] = () =>
+      Response.json({ staff: [admin, officer, personOf(45, 'นายมาใหม่ ทีหลัง')] });
+    api['GET /api/staff/departments'] = () =>
+      Response.json({ categories: [health, disease, { ...health, id: 45, name: 'กลุ่มงานตั้งใหม่' }] });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'ประเภทรายการ' }), 'บุคลากร');
+
+    await vi.waitFor(() => expect(screen.getByRole('list')).toHaveTextContent(words));
+  },
+);
+
+describe('without a list to show', () => {
+  it('says so when nothing has changed yet, with nothing to filter', async () => {
+    fakeApi({ ...names, 'GET /api/audit': answerWith([]) });
+    open();
+
+    expect(await screen.findByRole('heading', { name: 'ยังไม่มีประวัติการแก้ไข' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('announces loading', () => {
+    fakeApi({ ...names, 'GET /api/audit': () => new Promise(() => {}) });
+    open();
+
+    expect(screen.getByText('กำลังโหลดประวัติการแก้ไข')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the history', 'GET /api/audit', noConnection, 'ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง'],
+    [
+      'the names',
+      'GET /api/staff',
+      errorAnswer(500, 'INTERNAL_SERVER_ERROR'),
+      'ถ้ายังไม่ได้ ให้แจ้ง admin',
+    ],
+  ])('says why when %s did not load, and loads again', async (_what, path, failure, advice) => {
+    const user = userEvent.setup();
+    const working = { ...names, 'GET /api/audit': answerWith([granted]) };
+    const api = fakeApi({ ...working, [path]: failure });
+    open();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('โหลดประวัติการแก้ไขไม่สำเร็จ');
+    expect(alert).toHaveTextContent(advice);
+
+    Object.assign(api, working);
+    await user.click(screen.getByRole('button', { name: 'โหลดประวัติอีกครั้ง' }));
+    await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

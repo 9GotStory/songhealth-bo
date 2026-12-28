@@ -17,6 +17,7 @@ import { Notice } from '@/components/notice';
 import { LoadError } from '@/components/states';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
+import { HistoryPage } from '@/modules/audit/history-page';
 import { useSession, useSignOut } from '@/modules/auth/queries';
 import { SignInPage } from '@/modules/auth/sign-in-page';
 import { CategoryPages } from '@/modules/staff/category-pages';
@@ -126,7 +127,7 @@ const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
     to: '/history',
     label: 'ประวัติการแก้ไข',
     icon: History,
-    page: <UnbuiltPage title="ประวัติการแก้ไข" />,
+    page: <HistoryPage />,
   },
 ];
 

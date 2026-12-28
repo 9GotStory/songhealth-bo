@@ -9,7 +9,7 @@ interface AuditRow {
   after_json: string | null;
 }
 
-/** The history of one item, oldest first. Read from D1, because no route shows it yet. */
+/** The history of one item as it was written, oldest first. The route leaves out what it does not know. */
 export async function historyOf(entityType: string, entityId: number) {
   const { results } = await env.DB.prepare(
     `SELECT actor_kind, actor_staff_id, action, before_json, after_json

@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
 
@@ -31,21 +31,38 @@ export function RowLink({ to, ...row }: RowLinkProps) {
   );
 }
 
+interface PlainRowProps extends RowProps {
+  /** To move focus here, when the row has just joined the list. */
+  ref?: Ref<HTMLLIElement>;
+  /** Keeps the title at the top when the details are many lines. */
+  isTall?: boolean;
+}
+
 /** The same row when it says all there is, and so leads nowhere. */
-export function PlainRow(row: RowProps) {
+export function PlainRow({ ref, ...row }: PlainRowProps) {
   return (
-    <li className="flex px-3 py-4.5">
+    <li
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      className="flex px-3 py-4.5 focus-visible:rounded-18"
+    >
       <RowContent {...row} />
     </li>
   );
 }
 
-function RowContent({ title, titleId, children, details }: RowProps & { titleId?: string }) {
+interface RowContentProps extends RowProps {
+  titleId?: string;
+  isTall?: boolean;
+}
+
+function RowContent({ title, titleId, children, details, isTall }: RowContentProps) {
   return (
     <div
       className={cn(
         'grid min-w-0 flex-1 gap-x-6 gap-y-1',
-        details !== undefined && 'md:grid-cols-2 md:items-center',
+        details !== undefined && 'md:grid-cols-2',
+        details !== undefined && !isTall && 'md:items-center',
       )}
     >
       <div className="min-w-0 wrap-anywhere">

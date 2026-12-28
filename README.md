@@ -44,7 +44,8 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
 │   ├── 0002_category_order.sql      # Indexes for the order of departments and employment types
 │   ├── 0003_staff_list_order.sql    # Index for the order of the staff list
-│   └── 0004_last_admin.sql          # Who the last admin is
+│   ├── 0004_last_admin.sql          # Who the last admin is
+│   └── 0005_audit_log_filters.sql   # Indexes for the filters of the history
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/

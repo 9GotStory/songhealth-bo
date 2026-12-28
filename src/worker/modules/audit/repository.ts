@@ -1,22 +1,32 @@
-/** One change that a Staff made. */
-export interface Change {
-  actorStaffId: number;
-  /** The kind of item and what happened to it, as in `department.update`. */
-  action: string;
-  entityType: 'staff' | 'role_grant' | 'department' | 'employment_type';
-  /** Leave it out for an item that the write just before this one adds. */
-  entityId?: number;
-  /** The item's values. Never a token, a session hash or any other secret. */
-  before?: Record<string, unknown>;
-  after?: Record<string, unknown>;
-}
+import {
+  changeSchema,
+  type Change,
+  type ChangeList,
+  type ChangeQuery,
+} from '@shared/schemas/audit';
+
+/** One change that a Staff is making. Each action takes the values that reading it back expects. */
+type NewChange = NewChangeOf<Change>;
+
+type NewChangeOf<Kind extends Change> = Kind extends Change
+  ? {
+      actorStaffId: number;
+      /** The kind of item and what happened to it, as in `department.update`. */
+      action: Kind['action'];
+      /** Leave it out for an item that the write just before this one adds. */
+      entityId?: number;
+      /** The item's values. Never a token, a session hash or any other secret. */
+      before?: NonNullable<Kind['before']>;
+      after?: NonNullable<Kind['after']>;
+    }
+  : never;
 
 /**
  * The write that records a change. Put it directly after the change itself in the same `db.batch`, so
  * both are saved or neither is. It records nothing when the write before it changed no row, which is
  * how a write whose condition did not hold leaves no history.
  */
-export function recordChange(db: D1Database, change: Change): D1PreparedStatement {
+export function recordChange(db: D1Database, change: NewChange): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO audit_log
@@ -27,10 +37,86 @@ export function recordChange(db: D1Database, change: Change): D1PreparedStatemen
     .bind(
       change.actorStaffId,
       change.action,
-      change.entityType,
+      // The first half of the action.
+      change.action.split('.')[0],
       // As text: D1 sends a JavaScript number as a decimal, which would be stored as `5.0`.
       change.entityId?.toString() ?? null,
       change.before ? JSON.stringify(change.before) : null,
       change.after ? JSON.stringify(change.after) : null,
     );
+}
+
+interface ChangeRow {
+  id: number;
+  occurred_at: string;
+  actor_kind: string;
+  actor_staff_id: number | null;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  before_json: string | null;
+  after_json: string | null;
+  note: string;
+}
+
+const readValues = (json: string | null): unknown => json && JSON.parse(json);
+
+/** Leaves out every value that the schema does not name. */
+const toChange = (row: ChangeRow): Change =>
+  changeSchema.parse({
+    id: row.id,
+    occurredAt: row.occurred_at,
+    actor: { kind: row.actor_kind, staffId: row.actor_staff_id },
+    action: row.action,
+    entityType: row.entity_type,
+    entityId: Number(row.entity_id),
+    before: readValues(row.before_json),
+    after: readValues(row.after_json),
+    note: row.note,
+  });
+
+const PAGE_SIZE = 50;
+
+// One statement for each set of filters, so that each finds its place in an index. With both filters
+// that is the person's, and the kind of item is checked row by row.
+function selectChanges(
+  db: D1Database,
+  { type, actor, before = Number.MAX_SAFE_INTEGER }: ChangeQuery,
+  limit: number,
+): D1PreparedStatement {
+  if (type !== undefined && actor !== undefined) {
+    return db
+      .prepare(
+        `SELECT * FROM audit_log
+          WHERE id < ?1 AND actor_staff_id = ?3 AND entity_type = ?4 ORDER BY id DESC LIMIT ?2`,
+      )
+      .bind(before, limit, actor, type);
+  }
+  if (actor !== undefined) {
+    return db
+      .prepare(
+        `SELECT * FROM audit_log WHERE id < ?1 AND actor_staff_id = ?3 ORDER BY id DESC LIMIT ?2`,
+      )
+      .bind(before, limit, actor);
+  }
+  if (type !== undefined) {
+    return db
+      .prepare(
+        `SELECT * FROM audit_log WHERE id < ?1 AND entity_type = ?3 ORDER BY id DESC LIMIT ?2`,
+      )
+      .bind(before, limit, type);
+  }
+  return db
+    .prepare(`SELECT * FROM audit_log WHERE id < ?1 ORDER BY id DESC LIMIT ?2`)
+    .bind(before, limit);
+}
+
+export async function listChanges(db: D1Database, query: ChangeQuery): Promise<ChangeList> {
+  // One row more than a page tells whether there is another page.
+  const { results } = await selectChanges(db, query, PAGE_SIZE + 1).all<ChangeRow>();
+  const changes = results.slice(0, PAGE_SIZE).map(toChange);
+  return {
+    changes,
+    nextBefore: results.length > PAGE_SIZE ? (changes.at(-1)?.id ?? null) : null,
+  };
 }

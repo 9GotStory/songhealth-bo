@@ -13,16 +13,25 @@ const RULES = {
   role_grant: { manage: isAdmin },
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
+  audit_log: { read: isAdmin },
 } satisfies Record<string, Record<string, Rule>>;
 
+type ResourceType = keyof typeof RULES;
+
 /** What the action is about. A rule that depends on the item itself adds its fields here. */
-export interface Resource {
-  type: keyof typeof RULES;
+export interface Resource<Type extends ResourceType = ResourceType> {
+  type: Type;
 }
 
-export type Action = keyof (typeof RULES)[Resource['type']];
+/** What the table names for this kind of item. */
+export type Action<Type extends ResourceType> = keyof (typeof RULES)[Type] & string;
 
 /** Whether this person may do this to this item. */
-export function can(actor: Actor, action: Action, resource: Resource): boolean {
-  return RULES[resource.type][action](actor);
+export function can<Type extends ResourceType>(
+  actor: Actor,
+  action: Action<Type>,
+  resource: Resource<Type>,
+): boolean {
+  const rules: Partial<Record<string, Rule>> = RULES[resource.type];
+  return rules[action]?.(actor) ?? false;
 }

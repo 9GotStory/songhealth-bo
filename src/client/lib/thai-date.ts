@@ -27,3 +27,12 @@ export function formatThaiBirthday(birthday: string): string {
   const [month, day] = birthday.split('-').map(Number);
   return `${day} ${THAI_MONTHS[(month ?? 1) - 1]}`;
 }
+
+// Thailand has one time zone and no daylight saving time.
+const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Writes a moment in UTC, as in `2026-12-28T08:25:00.000Z`, as `28 ธันวาคม 2569 เวลา 15:25 น.` */
+export function formatThaiMoment(moment: string): string {
+  const thaiClock = new Date(Date.parse(moment) + THAI_TIME_OFFSET_MS).toISOString();
+  return `${formatThaiDate(thaiClock.slice(0, 10))} เวลา ${thaiClock.slice(11, 16)} น.`;
+}
