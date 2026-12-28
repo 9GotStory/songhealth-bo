@@ -83,7 +83,7 @@ function problemsIn(values: FormValues): Problems {
     Object.assign(problems, birthDate.problem);
   }
   if (!values.departmentId) {
-    problems.departmentId = 'เลือกกลุ่มงาน หรือเลือก "ไม่สังกัดกลุ่มงาน"';
+    problems.departmentId = 'เลือกกลุ่มงาน หรือเลือก “ไม่สังกัดกลุ่มงาน”';
   }
   if (!values.position.trim()) {
     problems.position = 'กรอกตำแหน่งจริง';

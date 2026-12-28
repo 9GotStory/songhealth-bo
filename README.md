@@ -42,7 +42,8 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   └── recipes/                    # Optional how-tos: sign-in, scheduled jobs, D1 backup
 ├── migrations/
 │   ├── 0001_staff_sign_in_audit.sql # Staff, sign-in and audit log tables
-│   └── 0002_category_order.sql      # Indexes for the order of departments and employment types
+│   ├── 0002_category_order.sql      # Indexes for the order of departments and employment types
+│   └── 0003_staff_list_order.sql    # Index for the order of the staff list
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/

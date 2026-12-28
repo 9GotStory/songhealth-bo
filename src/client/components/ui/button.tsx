@@ -3,8 +3,9 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 import { cn } from '@/lib/utils';
 
+// The space around the words stops growing on a narrow screen, so they still fit at 200% text size.
 const buttonVariants = cva(
-  'inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 rounded-pill border-2 px-6 py-2 text-center text-copy font-semibold motion-safe:transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-5 [&_svg]:shrink-0',
+  'inline-flex min-h-12 cursor-pointer items-center justify-center gap-[min(0.625rem,3vw)] rounded-pill border-2 px-[min(1.5rem,7.5vw)] py-2 text-center text-copy font-semibold motion-safe:transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-5 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -19,7 +20,7 @@ const buttonVariants = cva(
       },
       size: {
         default: '',
-        sm: 'min-h-11 px-4 py-1.5 text-15',
+        sm: 'min-h-11 px-[min(1rem,5vw)] py-1.5 text-15',
       },
     },
     defaultVariants: {

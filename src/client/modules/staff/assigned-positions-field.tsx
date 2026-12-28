@@ -36,7 +36,7 @@ export function AssignedPositionsField({
       )}
       <ul className="divide-y">
         {rows.map(({ key, title }, index) => (
-          <li key={key} className="py-3 first:pt-1">
+          <li key={key} className="py-3 first:pt-2">
             <FormField label={`ตำแหน่งที่ ${index + 1}`} error={errorOf(assignedInputName(key))}>
               {(control) => (
                 <Input
@@ -78,7 +78,7 @@ export function AssignedPositionsField({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="ml-auto"
+                className="-mr-[min(1rem,5vw)] ml-auto"
                 onClick={() => {
                   const left = rows.toSpliced(index, 1);
                   onChange({

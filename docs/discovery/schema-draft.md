@@ -57,6 +57,9 @@ CREATE TABLE staff (
   updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
+-- เพิ่มตอนทำ #21 ใน 0003_staff_list_order.sql
+CREATE INDEX staff_by_status_and_code ON staff(status, staff_code);
+
 CREATE TABLE staff_assigned_positions (   -- ตำแหน่งที่ได้รับมอบหมาย คนหนึ่งมีได้หลายแถว
   id         INTEGER PRIMARY KEY,
   staff_id   INTEGER NOT NULL REFERENCES staff(id),
