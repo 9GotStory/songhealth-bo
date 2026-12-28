@@ -1,8 +1,8 @@
-# React + Cloudflare Workers + D1 Starter Template
+# songhealth-bo
 
-A lean, offline-first, multi-agent-ready full-stack TypeScript starter template for **Cloudflare Workers + D1 (Free Tier)**.
+The back office that replaces the legacy schedule, leave and LINE morning-summary system. Staff sign in with LINE, and the public schedule is served to other websites through an open API. It is under construction: what is agreed is in [docs/discovery/decisions.md](./docs/discovery/decisions.md), and the work is tracked in [GitHub Issues](https://github.com/9GotStory/songhealth-bo/issues).
 
-Designed around a clear boundary between a standalone **Base Template** (100% offline verification, zero credentials) and a **Connected Project** (isolated Staging and Production environments with safe D1 migrations).
+It runs on **Cloudflare Workers + D1** and was created from a starter template, called the **Base Template** in [GLOSSARY.md](./GLOSSARY.md). Item 86 of the decisions records the matching template commit and how later versions come in.
 
 ## Highlights
 
@@ -71,18 +71,9 @@ Designed around a clear boundary between a standalone **Base Template** (100% of
 └── tsconfig.*.json                 # Split client, worker, and node TypeScript configs
 ```
 
-## How to Use This Template
+## Getting Started
 
-### 1. Create a New Repository
-
-Click **Use this template → Create a new repository** on GitHub, or create and clone it directly with the GitHub CLI:
-
-```bash
-gh repo create my-app --template 9GotStory/react-cf-d1-starter-template --private --clone
-cd my-app
-```
-
-### 2. Initialize & Verify Offline (Base Template)
+### 1. Set Up & Verify Offline
 
 Prerequisites: **Node.js 26+** and **pnpm**. No Cloudflare account, API tokens, or `.dev.vars` are needed.
 
@@ -96,20 +87,19 @@ pnpm dev
 
 Visit `http://localhost:5173` (or run `PORT=5174 pnpm dev` when working across parallel git worktrees).
 
-### 3. Customize Project Metadata
+### 2. Project Names
 
-Rename the package and the local, staging, and production Workers in one step, then re-verify:
+| Environment | Worker name             |
+| ----------- | ----------------------- |
+| Local       | `songhealth-bo-local`   |
+| Staging     | `songhealth-bo-staging` |
+| Production  | `songhealth-bo`         |
 
-```bash
-pnpm init:project my-app
-pnpm verify
-```
+The names are set in [cloudflare.config.ts](./cloudflare.config.ts). `pnpm init:project` was run once to set them, and the `-production` suffix was then removed by hand to keep the address short. The script expects that suffix, so **it cannot run again**: it stops with an error and changes nothing. To rename the project, edit `package.json` and `cloudflare.config.ts` by hand.
 
-This sets `"name"` in [package.json](./package.json) and the Worker names in [cloudflare.config.ts](./cloudflare.config.ts) to `my-app-local`, `my-app-staging`, and `my-app-production`.
+### 3. The Sample Module
 
-### 4. Replace the Starter Slice with Your Domain
-
-Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the layout, the rules and how to add one. The starter ships with a minimal `items` Module (`GET /api/health`, `GET/POST /api/items`, `/` and `/health` routes) to prove the full stack end-to-end. Replace or extend it across these files:
+Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the layout, the rules and how to add one. The sample `items` Module from the `Base Template` is still here and leaves with the first real Module. Until then it shows the full stack end-to-end across these files:
 
 - **Schema & validation**: `src/shared/schemas/items.ts`, `src/shared/schemas/health.ts` (the Worker validates requests and the client validates API responses against these)
 - **SQL migration & local seed**: `migrations/0001_init.sql`, `scripts/seed.sql`
@@ -119,9 +109,9 @@ Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the la
 
 > Unknown `/api/*` paths always return JSON `404` (`runWorkerFirst: ['/api/*']`) with `{ error: { code, message, details? } }`, while non-API routes serve the React SPA. Unknown SPA paths render the client-side 404 page (`src/client/routes/not-found-page.tsx`), and a page that throws while rendering is replaced by the error boundary fallback (`src/client/components/error-boundary.tsx`), which logs to the console only.
 
-### 5. Promote to a Connected Project (Staging & Production)
+### 4. Staging & Production
 
-When ready to deploy to Cloudflare Workers + D1 (Free Tier), follow **[docs/deployment.md](./docs/deployment.md)**:
+Neither environment exists yet. To connect them, follow **[docs/deployment.md](./docs/deployment.md)**:
 
 1. Create separate Staging and Production D1 databases (`cf d1 create`).
 2. Replace `REPLACE_WITH_*` placeholders in the `staging` and `prod` modes inside [cloudflare.config.ts](./cloudflare.config.ts), keeping the local D1 ID untouched.
@@ -144,7 +134,7 @@ When ready to deploy to Cloudflare Workers + D1 (Free Tier), follow **[docs/depl
 | `pnpm db:seed:local`                | Execute `scripts/seed.sql` against local D1                                                     |
 | `pnpm db:reset:local`               | Wipe local D1 state and re-apply all migrations                                                 |
 | `pnpm cf-typegen`                   | Regenerate `.cloudflare/types/` from `cloudflare.config.ts`                                     |
-| `pnpm init:project <name>`          | Rename the package and the local, staging, and production Workers                               |
+| `pnpm init:project <name>`          | Already used; cannot run again (see [Project Names](#2-project-names))                          |
 | `pnpm preflight:staging`            | Build with `--mode staging` and run `Deployment Preflight`                                      |
 | `pnpm preflight:production`         | Build with `--mode prod` and run `Deployment Preflight`                                         |
 
