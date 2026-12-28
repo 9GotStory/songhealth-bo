@@ -18,6 +18,8 @@ type NewChangeOf<Kind extends Change> = Kind extends Change
       /** The item's values. Never a token, a session hash or any other secret. */
       before?: NonNullable<Kind['before']>;
       after?: NonNullable<Kind['after']>;
+      /** Why, when the Staff gave a reason. */
+      note?: string;
     }
   : never;
 
@@ -30,8 +32,8 @@ export function recordChange(db: D1Database, change: NewChange): D1PreparedState
   return db
     .prepare(
       `INSERT INTO audit_log
-         (actor_kind, actor_staff_id, action, entity_type, entity_id, before_json, after_json)
-       SELECT 'staff', ?1, ?2, ?3, coalesce(?4, CAST(last_insert_rowid() AS TEXT)), ?5, ?6
+         (actor_kind, actor_staff_id, action, entity_type, entity_id, before_json, after_json, note)
+       SELECT 'staff', ?1, ?2, ?3, coalesce(?4, CAST(last_insert_rowid() AS TEXT)), ?5, ?6, ?7
         WHERE changes() > 0`,
     )
     .bind(
@@ -43,6 +45,7 @@ export function recordChange(db: D1Database, change: NewChange): D1PreparedState
       change.entityId?.toString() ?? null,
       change.before ? JSON.stringify(change.before) : null,
       change.after ? JSON.stringify(change.after) : null,
+      change.note ?? '',
     );
 }
 

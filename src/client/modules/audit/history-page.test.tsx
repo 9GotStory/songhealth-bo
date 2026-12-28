@@ -202,6 +202,61 @@ describe('one change', () => {
   });
 });
 
+describe('a LINE Binding', () => {
+  const waiting = {
+    staffId: officer.id,
+    displayName: 'ฟ้าใส',
+    enteredCode: 'ex002',
+    status: 'pending',
+  } as const;
+  const approved: Change = {
+    ...common,
+    id: 7,
+    entityType: 'line_binding',
+    action: 'line_binding.approve',
+    entityId: 31,
+    before: waiting,
+    after: { ...waiting, status: 'approved' },
+  };
+
+  it.each([
+    ['line_binding.approve', 'อนุมัติคำขอผูก LINE ของ นางสาวสมมติ ตั้งใจงาน'],
+    ['line_binding.reject', 'ปฏิเสธคำขอผูก LINE ของ นางสาวสมมติ ตั้งใจงาน'],
+    ['line_binding.revoke', 'ถอนการผูก LINE ของ นางสาวสมมติ ตั้งใจงาน'],
+  ] as const)(
+    'tells after %s whose it was, which account and the reason',
+    async (action, title) => {
+      fakeApi({
+        ...names,
+        'GET /api/audit': answerWith([{ ...approved, action, note: 'โทรถามแล้ว' }]),
+      });
+      open();
+
+      const row = await rowOf(title);
+      expect(valuesIn(row)).toEqual(['ชื่อใน LINE: ฟ้าใส', 'รหัสที่ผู้ขอพิมพ์: ex002']);
+      expect(row).toHaveTextContent('เหตุผล: โทรถามแล้ว');
+    },
+  );
+
+  it('names nobody when the code matched no one', async () => {
+    const values = { ...waiting, staffId: null, displayName: '' };
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([
+        {
+          ...approved,
+          action: 'line_binding.reject',
+          before: values,
+          after: { ...values, status: 'rejected' },
+        },
+      ]),
+    });
+    open();
+
+    expect(valuesIn(await rowOf('ปฏิเสธคำขอผูก LINE'))).toContain('ชื่อใน LINE: LINE ไม่ได้บอกชื่อ');
+  });
+});
+
 it.each([
   ['the System Owner', { kind: 'owner', staffId: null }, 'โดย เจ้าของระบบ'],
   ['the system itself', { kind: 'system', staffId: null }, 'โดย ระบบ'],
@@ -236,6 +291,7 @@ describe('filters', () => {
     expect([...type.children].map((option) => option.textContent)).toEqual([
       'ทุกประเภท',
       'บุคลากร',
+      'การผูก LINE',
       'สิทธิ์เสริม',
       'กลุ่มงาน',
       'ประเภทบุคลากร',

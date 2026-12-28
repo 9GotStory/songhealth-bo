@@ -11,6 +11,7 @@ const isAdmin: Rule = ({ roles }) => roles.includes('admin');
 const RULES = {
   staff: { manage: isAdmin },
   role_grant: { manage: isAdmin },
+  line_binding: { manage: isAdmin },
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
   audit_log: { read: isAdmin },

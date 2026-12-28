@@ -67,9 +67,11 @@ interface NewBinding {
   displayName?: string;
   /** What the admin wrote when they decided. */
   note?: string;
+  /** As the owner of the account typed it. */
+  enteredCode?: string;
 }
 
-/** Adds one LINE Binding directly to D1, as a Binding Request and its review would leave it. */
+/** Adds one LINE Binding directly to D1, as a Binding Request and its review would leave it. Returns its id. */
 export async function addLineBinding({
   lineUserId,
   staffId = null,
@@ -77,13 +79,28 @@ export async function addLineBinding({
   requestedAt = '2027-01-01T00:00:00.000Z',
   displayName = '',
   note = '',
-}: NewBinding): Promise<void> {
+  enteredCode = 'TEST',
+}: NewBinding): Promise<number> {
   added += 1;
-  await env.DB.prepare(
+  const id = await env.DB.prepare(
     `INSERT INTO line_bindings
        (staff_id, entered_staff_code, line_user_id, status, request_id, requested_at, line_display_name, review_note)
-     VALUES (?1, 'TEST', ?2, ?3, ?4, ?5, ?6, ?7)`,
+     VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)
+     RETURNING id`,
   )
-    .bind(staffId, lineUserId, status, `test-request-${added}`, requestedAt, displayName, note)
-    .run();
+    .bind(
+      staffId,
+      lineUserId,
+      status,
+      `test-request-${added}`,
+      requestedAt,
+      displayName,
+      note,
+      enteredCode,
+    )
+    .first<number>('id');
+  if (id === null) {
+    throw new Error('Failed to add a LINE Binding');
+  }
+  return id;
 }

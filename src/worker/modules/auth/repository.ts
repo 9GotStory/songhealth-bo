@@ -1,5 +1,11 @@
-import { BINDING_REQUESTS_PER_HOUR, type LineBindingSummary } from '@shared/schemas/auth';
+import {
+  BINDING_REQUESTS_PER_HOUR,
+  type LineBindingRecord,
+  type LineBindingStatus,
+  type LineBindingSummary,
+} from '@shared/schemas/auth';
 import type { LineAccount } from '../../lib/line';
+import { recordChange } from '../audit';
 
 export interface NewSession {
   tokenHash: string;
@@ -55,7 +61,7 @@ export async function deleteSession(db: D1Database, tokenHash: string): Promise<
 export interface LineBinding {
   /** `null` when the code that was entered matches no one. */
   staffId: number | null;
-  status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'withdrawn';
+  status: LineBindingStatus;
   /** What the admin wrote when they decided. */
   note: string;
 }
@@ -179,4 +185,167 @@ export async function findBindingOfStaff(
     )
     .bind(staffId)
     .first<LineBindingSummary>();
+}
+
+/**
+ * Every request that waits for an admin, oldest first. Those for the same Staff stand together, where
+ * the oldest of them would. Never selects the LINE user ID.
+ */
+export async function listPendingBindings(db: D1Database): Promise<LineBindingRecord[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, staff_id AS staffId, line_display_name AS displayName,
+              entered_staff_code AS enteredCode, status, requested_at AS requestedAt,
+              reviewed_at AS reviewedAt, reviewed_by_staff_id AS reviewedBy, review_note AS note
+         FROM line_bindings
+        WHERE status = 'pending'
+        ORDER BY min(requested_at) OVER (PARTITION BY coalesce(staff_id, -id)),
+                 coalesce(staff_id, -id), requested_at, id
+        LIMIT 500`,
+    )
+    .all<LineBindingRecord>();
+  return results;
+}
+
+export async function findBindingRecord(
+  db: D1Database,
+  id: number,
+): Promise<LineBindingRecord | null> {
+  return db
+    .prepare(
+      `SELECT id, staff_id AS staffId, line_display_name AS displayName,
+              entered_staff_code AS enteredCode, status, requested_at AS requestedAt,
+              reviewed_at AS reviewedAt, reviewed_by_staff_id AS reviewedBy, review_note AS note
+         FROM line_bindings
+        WHERE id = ?1`,
+    )
+    .bind(id)
+    .first<LineBindingRecord>();
+}
+
+/** Every request that was for this Staff, newest first. Never selects the LINE user ID. */
+export async function listBindingsOfStaff(
+  db: D1Database,
+  staffId: number,
+): Promise<LineBindingRecord[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, staff_id AS staffId, line_display_name AS displayName,
+              entered_staff_code AS enteredCode, status, requested_at AS requestedAt,
+              reviewed_at AS reviewedAt, reviewed_by_staff_id AS reviewedBy, review_note AS note
+         FROM line_bindings
+        WHERE staff_id = ?1
+        ORDER BY requested_at DESC, id DESC
+        LIMIT 500`,
+    )
+    .bind(staffId)
+    .all<LineBindingRecord>();
+  return results;
+}
+
+/** The LINE Binding that a Staff signs in with now. */
+export async function findApprovedBinding(
+  db: D1Database,
+  staffId: number,
+): Promise<LineBindingRecord | null> {
+  return db
+    .prepare(
+      `SELECT id, staff_id AS staffId, line_display_name AS displayName,
+              entered_staff_code AS enteredCode, status, requested_at AS requestedAt,
+              reviewed_at AS reviewedAt, reviewed_by_staff_id AS reviewedBy, review_note AS note
+         FROM line_bindings
+        WHERE staff_id = ?1 AND status = 'approved'`,
+    )
+    .bind(staffId)
+    .first<LineBindingRecord>();
+}
+
+/** A LINE Binding as it was and as an admin leaves it. */
+export interface ReviewedBinding {
+  before: LineBindingRecord;
+  after: LineBindingRecord & { reviewedBy: number };
+}
+
+/** What the history keeps. The rest says who and when, which every row of the history does. */
+const valuesForHistory = ({ staffId, displayName, enteredCode, status }: LineBindingRecord) => ({
+  staffId,
+  displayName,
+  enteredCode,
+  status,
+});
+
+const recordReview = (
+  db: D1Database,
+  action: 'approve' | 'reject' | 'revoke',
+  { before, after }: ReviewedBinding,
+) =>
+  recordChange(db, {
+    actorStaffId: after.reviewedBy,
+    action: `line_binding.${action}`,
+    entityId: before.id,
+    before: valuesForHistory(before),
+    after: valuesForHistory(after),
+    note: after.note,
+  });
+
+/**
+ * Approves a request, and with `replaced` revokes the LINE Binding that the Staff had. Returns whether
+ * it did both. It does neither when the request no longer waits, or the Staff is bound by then to
+ * another account than the one that `replaced` names.
+ */
+export async function saveApproval(
+  db: D1Database,
+  approved: ReviewedBinding,
+  replaced: ReviewedBinding | null,
+): Promise<boolean> {
+  const { id, staffId, reviewedAt, reviewedBy, note } = approved.after;
+  const revocation = replaced
+    ? [
+        db
+          .prepare(
+            `UPDATE line_bindings
+                SET status = 'revoked', reviewed_at = ?3, reviewed_by_staff_id = ?4, review_note = ?5
+              WHERE id = ?1 AND status = 'approved'
+                AND EXISTS (SELECT 1 FROM line_bindings WHERE id = ?2 AND status = 'pending')`,
+          )
+          .bind(replaced.before.id, id, reviewedAt, reviewedBy, replaced.after.note),
+        recordReview(db, 'revoke', replaced),
+      ]
+    : [];
+  const results = await db.batch([
+    ...revocation,
+    db
+      .prepare(
+        `UPDATE line_bindings
+            SET status = 'approved', staff_id = ?2, reviewed_at = ?3, reviewed_by_staff_id = ?4,
+                review_note = ?5
+          WHERE id = ?1 AND status = 'pending'
+            AND NOT EXISTS (SELECT 1 FROM line_bindings WHERE staff_id = ?2 AND status = 'approved')
+         RETURNING id`,
+      )
+      .bind(id, staffId, reviewedAt, reviewedBy, note),
+    recordReview(db, 'approve', approved),
+  ]);
+  return (results.at(-2)?.results.length ?? 0) > 0;
+}
+
+/** Rejects a request that waits, or revokes a LINE Binding. Returns whether it was still there to end. */
+export async function saveEnd(
+  db: D1Database,
+  action: 'reject' | 'revoke',
+  ended: ReviewedBinding,
+): Promise<boolean> {
+  const { before, after } = ended;
+  const [saved] = await db.batch([
+    db
+      .prepare(
+        `UPDATE line_bindings
+            SET status = ?3, reviewed_at = ?4, reviewed_by_staff_id = ?5, review_note = ?6
+          WHERE id = ?1 AND status = ?2
+         RETURNING id`,
+      )
+      .bind(before.id, before.status, after.status, after.reviewedAt, after.reviewedBy, after.note),
+    recordReview(db, action, ended),
+  ]);
+  return (saved?.results.length ?? 0) > 0;
 }

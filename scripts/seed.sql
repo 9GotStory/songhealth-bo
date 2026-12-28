@@ -33,3 +33,20 @@ SELECT id, 'admin' FROM staff WHERE staff_code = 'EX004';
 
 INSERT OR IGNORE INTO role_grants (staff_id, role)
 SELECT id, 'schedule_manager' FROM staff WHERE staff_code = 'EX003';
+
+-- LINE Bindings to review: two accounts ask for EX002, one replaces the account that EX003 has, one
+-- typed a code that matches no one, and one is for EX006, who no longer works here.
+INSERT OR IGNORE INTO line_bindings
+  (staff_id, entered_staff_code, line_user_id, line_display_name, status, request_id, requested_at,
+   reviewed_by_staff_id, reviewed_at, review_note)
+SELECT (SELECT id FROM staff WHERE staff_code = column1), column2, column3, column4, column5, column6, column7,
+       (SELECT id FROM staff WHERE staff_code = column8), column9, column10
+FROM (VALUES
+  ('EX003', 'EX003', 'U-sample-1', 'ใจเย็น (เครื่องเก่า)', 'approved', 'sample-1', '2026-12-01T02:00:00.000Z', 'EX004', '2026-12-01T03:00:00.000Z', ''),
+  ('EX003', 'EX003', 'U-sample-2', 'บัญชีแปลก', 'rejected', 'sample-2', '2026-12-02T02:00:00.000Z', 'EX004', '2026-12-02T03:00:00.000Z', 'ไม่ใช่เจ้าตัว'),
+  ('EX002', 'EX002', 'U-sample-3', 'ฟ้าใส', 'pending', 'sample-3', '2026-12-20T01:15:00.000Z', NULL, NULL, ''),
+  (NULL, 'EX999', 'U-sample-4', 'พิมพ์รหัสผิด', 'pending', 'sample-4', '2026-12-20T02:00:00.000Z', NULL, NULL, ''),
+  ('EX002', 'ex002', 'U-sample-5', 'ฟ้าใสบัญชีใหม่', 'pending', 'sample-5', '2026-12-21T01:15:00.000Z', NULL, NULL, ''),
+  ('EX003', 'EX003', 'U-sample-6', 'ใจเย็น', 'pending', 'sample-6', '2026-12-21T04:30:00.000Z', NULL, NULL, ''),
+  ('EX006', 'EX006', 'U-sample-7', 'ย้ายแล้ว', 'pending', 'sample-7', '2026-12-22T06:00:00.000Z', NULL, NULL, '')
+);

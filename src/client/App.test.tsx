@@ -81,7 +81,14 @@ describe('menu', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'หน้านี้สำหรับ admin' })).toBeInTheDocument();
   });
 
-  it.each(['/departments', '/departments/1', '/employment-types/new', '/history'])(
+  it.each([
+    '/departments',
+    '/departments/1',
+    '/employment-types/new',
+    '/binding-requests',
+    '/binding-requests/1',
+    '/history',
+  ])(
     'says whom %s is for, asks the API for nothing, and leads back to the first page',
     async (path) => {
       const user = userEvent.setup();
@@ -187,6 +194,36 @@ it('moves an admin from the saved form to what it says about the save', async ()
 
   const saved = await screen.findByText('บันทึก กลุ่มงานควบคุมโรค แล้ว');
   expect(saved.closest('[role=status]')).toHaveFocus();
+});
+
+it('shows the LINE account of a Staff on the page where an admin changes them', async () => {
+  const person = {
+    id: 3,
+    code: 'EX003',
+    prefix: 'นาย',
+    firstName: 'ทดลอง',
+    lastName: 'ใจเย็น',
+    departmentId: null,
+    position: 'เจ้าพนักงานสาธารณสุข',
+    assignedPositions: [],
+    employmentTypeId: 1,
+    birthDate: null,
+    roles: [],
+    status: 'active',
+  };
+  fakeApi({
+    ...signedInAs({ ...ordinaryStaff, roles: ['admin'] }),
+    'GET /api/staff': () => Response.json({ staff: [] }),
+    'GET /api/staff/3': () => Response.json({ staff: person }),
+    'GET /api/staff/departments': () => Response.json({ categories: [] }),
+    'GET /api/staff/employment-types': () =>
+      Response.json({ categories: [{ id: 1, name: 'ข้าราชการ', isActive: true }] }),
+    'GET /api/auth/line-bindings/staff/3': () => Response.json({ bindings: [] }),
+  });
+  renderWithProviders(<App />, ['/staff/3']);
+
+  expect(await screen.findByRole('heading', { name: 'การผูก LINE' })).toBeInTheDocument();
+  expect(await screen.findByText('ยังไม่ได้ผูกบัญชี LINE')).toBeInTheDocument();
 });
 
 it('keeps the menu on an address that does not exist, and leads back to the first page', async () => {

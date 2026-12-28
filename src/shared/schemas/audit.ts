@@ -1,8 +1,15 @@
 import { z } from 'zod';
+import { lineBindingRecordSchema } from './auth';
 import { categorySchema, roleSchema, staffRecordSchema } from './staff';
 
 /** The kinds of item that have a history. */
-export const changedTypeSchema = z.enum(['staff', 'role_grant', 'department', 'employment_type']);
+export const changedTypeSchema = z.enum([
+  'staff',
+  'line_binding',
+  'role_grant',
+  'department',
+  'employment_type',
+]);
 
 export type ChangedType = z.infer<typeof changedTypeSchema>;
 
@@ -52,6 +59,14 @@ export const changeSchema = z.discriminatedUnion('entityType', [
     'staff',
     ['staff.create', 'staff.update'],
     staffRecordSchema.omit({ id: true, roles: true }).partial(),
+  ),
+  /** Never the LINE user ID. */
+  entrySchema(
+    'line_binding',
+    ['line_binding.approve', 'line_binding.reject', 'line_binding.revoke'],
+    lineBindingRecordSchema
+      .pick({ staffId: true, displayName: true, enteredCode: true, status: true })
+      .partial(),
   ),
   /** `entityId` is the Staff who holds the Role Grant. */
   entrySchema(

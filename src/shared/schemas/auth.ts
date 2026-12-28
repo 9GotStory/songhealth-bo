@@ -48,3 +48,59 @@ export const lineBindingResponseSchema = z.object({
     .nullable(),
 });
 export type LineBindingSummary = NonNullable<z.infer<typeof lineBindingResponseSchema>['binding']>;
+
+export const lineBindingStatusSchema = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+  /** An approved one that ended. */
+  'revoked',
+  /** Taken back by the one who asked. */
+  'withdrawn',
+]);
+
+export type LineBindingStatus = z.infer<typeof lineBindingStatusSchema>;
+
+/**
+ * One Binding Request and what became of it, for an admin. It never holds the LINE user ID, which stays
+ * in the Worker.
+ */
+export const lineBindingRecordSchema = z.object({
+  id: z.number().int().positive(),
+  /** `null` when the code matches no one. */
+  staffId: z.number().int().positive().nullable(),
+  /** The account's name in LINE when it asked. Empty when LINE did not tell. */
+  displayName: z.string(),
+  /** The Staff Code as it was typed. */
+  enteredCode: z.string(),
+  status: lineBindingStatusSchema,
+  /** In UTC. */
+  requestedAt: z.iso.datetime(),
+  /** When it last changed: decided, revoked, or taken back. */
+  reviewedAt: z.iso.datetime().nullable(),
+  /** The Staff who decided or revoked it. `null` when nobody did, or the one who asked took it back. */
+  reviewedBy: z.number().int().positive().nullable(),
+  /** What that Staff wrote. */
+  note: z.string(),
+});
+
+export type LineBindingRecord = z.infer<typeof lineBindingRecordSchema>;
+
+export const lineBindingListResponseSchema = z.object({
+  bindings: z.array(lineBindingRecordSchema),
+});
+
+export const lineBindingRecordResponseSchema = z.object({ binding: lineBindingRecordSchema });
+
+/** The same length as the database keeps. */
+export const REVIEW_NOTE_MAX_LENGTH = 500;
+
+/** What an admin may write when they reject a request or revoke a LINE Binding. */
+export const reviewSchema = z.object({ note: z.string().trim().max(REVIEW_NOTE_MAX_LENGTH) });
+
+export type Review = z.infer<typeof reviewSchema>;
+
+/** Names the Staff even when the code matches one, so what is approved is what the admin saw. */
+export const approvalSchema = reviewSchema.extend({ staffId: z.number().int().positive() });
+
+export type Approval = z.infer<typeof approvalSchema>;
