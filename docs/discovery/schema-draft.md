@@ -1,6 +1,6 @@
 # ร่าง schema
 
-ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง ทั้ง 4 กลุ่มทบทวนกับเจ้าของระบบแล้ว
+ร่างสำหรับทบทวน ยังไม่ใช่ migration จริง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
 ## หลักที่ใช้
@@ -545,11 +545,41 @@ CREATE INDEX notifications_by_leave   ON notifications(leave_request_id) WHERE l
 
 สวิตช์ของระบบเดิมถือว่า "เปิด" เว้นแต่ค่าเป็น `FALSE` พฤติกรรมนี้ยกมาด้วย
 
-## สิ่งที่เหลือก่อนเป็น migration จริง
+## ตารางบันทึกงานตามเวลา
 
-ร่างครบทั้ง 4 กลุ่ม รวม 22 ตาราง สิ่งที่ต้องทำก่อนแปลงเป็นไฟล์ migration:
+Cloudflare เก็บบันทึกของ Worker ในแผนฟรีไว้ 7 วัน และ admin เข้าดูไม่ได้ (ข้อ 69)
+งานตามเวลาที่ล้มเหลวเงียบๆ จึงอาจไม่มีใครเห็น โดยเฉพาะการสำรองข้อมูลรายสัปดาห์
+ซึ่งกว่าจะมีคนสงสัย บันทึกก็หมดอายุแล้ว ตารางนี้จึงเพิ่มเข้ามาตามข้อ 70 เพื่อให้หน้า backoffice บอกได้ว่า
+งานแต่ละอย่างสำเร็จครั้งล่าสุดเมื่อไร และล้มเหลวเพราะอะไร เก็บ 90 วันเท่ากับ `notifications`
 
-- ยืนยันบน D1 ด้วยชุดทดสอบของ Worker: `STRICT`, ค่าเริ่มต้นแบบสุ่ม, ช่องที่ฐานข้อมูลคำนวณเอง,
-  ตัวกันการแก้และลบ และการตรวจ JSON
-- เลือกวิธีอัปโหลดไฟล์แนบ ซึ่งอาจเพิ่มสถานะให้ `task_attachments`
-- ตรวจระยะเวลาเก็บบันทึกของ Cloudflare ซึ่งอาจเพิ่มตารางข้อผิดพลาด
+```sql
+CREATE TABLE job_runs (               -- บันทึกการทำงานของงานตามเวลา เฉพาะรอบที่ทำงานจริงหรือล้มเหลว
+  id          INTEGER PRIMARY KEY,
+  job         TEXT    NOT NULL CHECK (job IN ('daily_summary', 'approver_reminder', 'notification_retry',
+                'session_cleanup', 'notification_cleanup', 'attachment_cleanup', 'backup')),
+  started_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  finished_at TEXT,
+  status      TEXT    NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'ok', 'failed')),
+  detail      TEXT    NOT NULL DEFAULT '' CHECK (length(detail) <= 500),
+  CHECK ((status = 'running') = (finished_at IS NULL))
+) STRICT;
+CREATE INDEX job_runs_by_job ON job_runs(job, started_at);
+```
+
+งานที่รันทุก 15 นาทีแต่ไม่มีอะไรให้ทำไม่เขียนแถว ตารางจึงไม่โตตามจำนวนรอบ
+
+## สถานะการตรวจ
+
+ตรวจแล้วเมื่อ 28 ธ.ค. 2026:
+
+- **SQLite ในเครื่อง:** โหลดร่างทั้งหมดเป็น schema เดียวได้ และลองแถวที่ควรผ่านกับแถวที่ควรถูกปฏิเสธของทุกกลุ่ม
+- **D1 แบบ local:** รันร่างทั้งหมดผ่านชุดทดสอบของ Worker (ตัวจำลอง D1 ของ Cloudflare ที่ template ใช้)
+  ด้วยไฟล์ทดสอบชั่วคราว 12 ชุด ผ่านทั้งหมด ครอบคลุม `STRICT`, ค่าเริ่มต้นแบบสุ่ม, การตรวจวันที่และเวลา,
+  foreign key, ช่องที่ฐานข้อมูลคำนวณเอง, ดัชนีไม่ซ้ำแบบมีเงื่อนไข, ตัวกันการแก้และลบของ `audit_log`,
+  การตรวจ JSON และการลบงานที่มีไฟล์แนบ ไฟล์ทดสอบชั่วคราวไม่ได้เก็บไว้ใน repo
+  เพราะจะเขียนใหม่เป็นชุดทดสอบของ migration จริง
+
+ยังไม่ได้ตรวจ:
+
+- **D1 จริงบน Cloudflare:** ยืนยันตอน deploy staging ครั้งแรก ด้วย migration ชุดเดียวกัน
+- **วิธีอัปโหลดไฟล์แนบ:** อาจเพิ่มสถานะให้ `task_attachments`
