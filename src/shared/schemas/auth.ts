@@ -100,7 +100,12 @@ export const reviewSchema = z.object({ note: z.string().trim().max(REVIEW_NOTE_M
 
 export type Review = z.infer<typeof reviewSchema>;
 
-/** Names the Staff even when the code matches one, so what is approved is what the admin saw. */
-export const approvalSchema = reviewSchema.extend({ staffId: z.number().int().positive() });
+/** Repeats what the admin saw, so nothing else is approved, and no account is revoked unasked. */
+export const approvalSchema = reviewSchema.extend({
+  /** The Staff, even when the code matches one. */
+  staffId: z.number().int().positive(),
+  /** The LINE Binding that this revokes. `null` when the Staff has none. */
+  replaces: z.number().int().positive().nullable(),
+});
 
 export type Approval = z.infer<typeof approvalSchema>;

@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
-import { NAMELESS_ACCOUNT } from '@/lib/line-account';
+import { accountName } from '@/lib/line-account';
 import { formatThaiMoment } from '@/lib/thai-date';
 import { staffListQueryOptions } from '../staff';
 import { NoteField } from './note-field';
@@ -23,7 +23,7 @@ import {
   pendingRequestsQueryOptions,
   staffBindingsQueryOptions,
   useReviewBinding,
-} from './review-queries';
+} from './queries';
 
 export function ReviewRequestPage({ id }: { id: number }) {
   const requests = useQuery(pendingRequestsQueryOptions);
@@ -52,7 +52,7 @@ export function ReviewRequestPage({ id }: { id: number }) {
       ) : !requests.data || !staff.data ? (
         <ListSkeleton label="กำลังโหลดคำขอผูก LINE" />
       ) : request ? (
-        <Request
+        <RequestReview
           request={request}
           others={requests.data.filter(
             (other) =>
@@ -79,7 +79,7 @@ export function ReviewRequestPage({ id }: { id: number }) {
   );
 }
 
-interface RequestProps {
+interface RequestReviewProps {
   request: LineBindingRecord;
   /** The other requests that wait for the same Staff. */
   others: LineBindingRecord[];
@@ -87,9 +87,7 @@ interface RequestProps {
   review: ReturnType<typeof useReviewBinding>;
 }
 
-const accountName = ({ displayName }: LineBindingRecord) => displayName || NAMELESS_ACCOUNT;
-
-function Request({ request, others, staff, review }: RequestProps) {
+function RequestReview({ request, others, staff, review }: RequestReviewProps) {
   const navigate = useNavigate();
   const choiceRef = useRef<HTMLSelectElement>(null);
   const [chosenId, setChosenId] = useState<number | null>(null);
@@ -107,6 +105,8 @@ function Request({ request, others, staff, review }: RequestProps) {
   // Right after the approval it is this very request.
   const current = approved?.id === request.id ? undefined : approved;
 
+  const isAccountUnknown = bindings.isError && !bindings.data;
+
   const leave = (saved: string) => navigate('/binding-requests', { state: { saved } });
   const approve = () => {
     setIsChoiceMissing(staffId === null);
@@ -115,14 +115,18 @@ function Request({ request, others, staff, review }: RequestProps) {
       return;
     }
     review.mutate(
-      { action: 'approve', binding: request, json: { staffId, note } },
+      {
+        action: 'approve',
+        binding: request,
+        json: { staffId, replaces: current?.id ?? null, note },
+      },
       { onSuccess: () => leave(`อนุมัติคำขอผูก LINE ของ ${name} แล้ว`) },
     );
   };
   const reject = () =>
     review.mutate(
       { action: 'reject', binding: request, json: { note } },
-      { onSuccess: () => leave(`ปฏิเสธคำขอผูก LINE ของบัญชี ${accountName(request)} แล้ว`) },
+      { onSuccess: () => leave(`ปฏิเสธคำขอผูก LINE ของบัญชี ${accountName(request.displayName)} แล้ว`) },
     );
   const underWay = review.isPending ? review.variables.action : undefined;
 
@@ -130,13 +134,14 @@ function Request({ request, others, staff, review }: RequestProps) {
     <div className="max-w-3xl">
       {others.length > 0 && (
         <Notice tone="attention" title={`มีอีก ${others.length} บัญชีที่ขอผูกกับคนนี้`}>
-          {others.map(accountName).join(', ')} ตรวจให้แน่ใจว่าบัญชีใดเป็นของเจ้าตัว
+          {others.map(({ displayName }) => accountName(displayName)).join(', ')}{' '}
+          ตรวจให้แน่ใจว่าบัญชีใดเป็นของเจ้าตัว
         </Notice>
       )}
       <Card className="p-5 sm:p-7">
         <h2 className="mb-4 text-card-title">ข้อมูลคำขอ</h2>
         <FactList>
-          <Fact term="ชื่อใน LINE">{accountName(request)}</Fact>
+          <Fact term="ชื่อใน LINE">{accountName(request.displayName)}</Fact>
           <Fact term="รหัสที่ผู้ขอพิมพ์">{request.enteredCode}</Fact>
           <Fact term="ส่งเมื่อ">
             <time dateTime={request.requestedAt}>{formatThaiMoment(request.requestedAt)}</time>
@@ -156,7 +161,7 @@ function Request({ request, others, staff, review }: RequestProps) {
               ? 'เลือกบุคลากรก่อน'
               : bindings.data
                 ? current
-                  ? accountName(current)
+                  ? accountName(current.displayName)
                   : 'ไม่มี'
                 : bindings.isError
                   ? 'ตรวจไม่ได้'
@@ -165,6 +170,17 @@ function Request({ request, others, staff, review }: RequestProps) {
         </FactList>
       </Card>
 
+      {isAccountUnknown && (
+        <div className="mt-6">
+          <LoadError
+            title="ตรวจบัญชีเดิมของคนนี้ไม่ได้"
+            retryLabel="ตรวจบัญชีเดิมอีกครั้ง"
+            onRetry={() => void bindings.refetch()}
+          >
+            {failureAdvice(bindings.error)} ระหว่างนี้ยังอนุมัติไม่ได้
+          </LoadError>
+        </div>
+      )}
       <Card className="mt-6 space-y-6 p-5 sm:p-7">
         <h2 className="text-card-title">ผลการตรวจ</h2>
         {review.isError && (
@@ -218,21 +234,12 @@ function Request({ request, others, staff, review }: RequestProps) {
               </Link>{' '}
               ก่อน หรือปฏิเสธคำขอ
             </p>
-          ) : bindings.isError && !bindings.data ? (
-            <div>
-              <Notice tone="error" title="ตรวจบัญชีเดิมของคนนี้ไม่ได้">
-                {failureAdvice(bindings.error)}
-              </Notice>
-              <Button variant="outline" onClick={() => void bindings.refetch()}>
-                ตรวจบัญชีเดิมอีกครั้ง
-              </Button>
-            </div>
-          ) : current ? (
+          ) : isAccountUnknown ? null : current ? (
             <ConfirmStep
-              // Another choice is another question.
-              key={staffId}
+              // Another account to revoke is another question.
+              key={current.id}
               action="อนุมัติและถอนบัญชีเดิม"
-              question={`อนุมัติคำขอผูก LINE ของ ${name} แล้วถอนบัญชีเดิม ${accountName(current)} คนนี้จะหลุดจากระบบทันที และเข้าใช้ด้วยบัญชีใหม่เท่านั้น`}
+              question={`อนุมัติคำขอผูก LINE ของ ${name} แล้วถอนบัญชีเดิม ${accountName(current.displayName)} คนนี้จะหลุดจากระบบทันที และเข้าใช้ด้วยบัญชีใหม่เท่านั้น`}
               cancelLabel="ยกเลิกการอนุมัติ"
               pendingLabel="กำลังอนุมัติ…"
               isPending={underWay === 'approve'}
@@ -251,7 +258,7 @@ function Request({ request, others, staff, review }: RequestProps) {
           <div>
             <ConfirmStep
               action="ปฏิเสธคำขอ"
-              question={`ปฏิเสธคำขอผูก LINE ของบัญชี ${accountName(request)} ${
+              question={`ปฏิเสธคำขอผูก LINE ของบัญชี ${accountName(request.displayName)} ${
                 note.trim() ? `ผู้ขอจะเห็นหมายเหตุ: ${note.trim()}` : 'ผู้ขอจะไม่ทราบเหตุ เพราะยังไม่มีหมายเหตุ'
               }`}
               cancelLabel="ยกเลิกการปฏิเสธ"

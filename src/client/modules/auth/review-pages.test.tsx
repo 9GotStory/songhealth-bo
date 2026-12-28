@@ -177,7 +177,11 @@ describe('reviewing a request', () => {
 
     const told = await screen.findByText(`อนุมัติคำขอผูก LINE ของ ${officer.name} แล้ว`);
     expect(told.closest('[role=status]')).toHaveFocus();
-    expect(post).toHaveBeenCalledExactlyOnceWith({ staffId: 2, note: 'โทรถามแล้ว' });
+    expect(post).toHaveBeenCalledExactlyOnceWith({
+      staffId: 2,
+      replaces: null,
+      note: 'โทรถามแล้ว',
+    });
     expect(screen.getByRole('heading', { level: 1, name: 'คำขอผูก LINE' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'ฟ้าใส' })).not.toBeInTheDocument();
   });
@@ -197,7 +201,7 @@ describe('reviewing a request', () => {
 
     await user.click(within(question).getByRole('button', { name: 'อนุมัติและถอนบัญชีเดิม' }));
     await screen.findByText(/อนุมัติคำขอผูก LINE ของ/);
-    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledExactlyOnceWith({ staffId: 2, replaces: current.id, note: '' });
   });
 
   it('needs a Staff chosen when the code matches no one, from those who work here', async () => {
@@ -217,7 +221,7 @@ describe('reviewing a request', () => {
     await user.selectOptions(choice, within(choice).getByRole('option', { name: /ใจเย็น/ }));
     await user.click(await approveButton());
     await screen.findByText(`อนุมัติคำขอผูก LINE ของ ${colleague.name} แล้ว`);
-    expect(post).toHaveBeenCalledExactlyOnceWith({ staffId: 3, note: '' });
+    expect(post).toHaveBeenCalledExactlyOnceWith({ staffId: 3, replaces: null, note: '' });
   });
 
   it('gives the reason in place of the button for someone who no longer works here', async () => {
@@ -286,6 +290,22 @@ describe('reviewing a request', () => {
     const gone = await screen.findByText('คำขอนี้ไม่รอตรวจแล้ว');
     await waitFor(() => expect(gone.closest('[tabindex]')).toHaveFocus());
     expect(screen.getByRole('link', { name: 'กลับไปคำขอผูก LINE' })).toBeInTheDocument();
+  });
+
+  it('asks after all when the Staff got an account while the page was open', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(answers([matched]));
+    api['POST /api/auth/line-bindings/31/approve'] = () => {
+      api['GET /api/auth/line-bindings/staff/2'] = () =>
+        Response.json({ bindings: [matched, current] });
+      return errorAnswer(409, 'CHANGED_MEANWHILE')();
+    };
+    open('/31');
+
+    await user.click(await approveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('ยังบันทึกผลการตรวจไม่ได้');
+    expect(await screen.findByRole('button', { name: 'อนุมัติและถอนบัญชีเดิม' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'อนุมัติคำขอ' })).not.toBeInTheDocument();
   });
 
   it('waits to approve until it knows whether the Staff has an account', async () => {

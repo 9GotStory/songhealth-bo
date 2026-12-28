@@ -5,16 +5,16 @@ import { useState } from 'react';
 import { ConfirmStep } from '@/components/confirm-step';
 import { Disclosure } from '@/components/disclosure';
 import { Notice } from '@/components/notice';
+import { LoadError } from '@/components/states';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
-import { NAMELESS_ACCOUNT } from '@/lib/line-account';
+import { accountName } from '@/lib/line-account';
 import { formatThaiMoment } from '@/lib/thai-date';
 import { activeAdmins, staffListQueryOptions } from '../staff';
 import { NoteField } from './note-field';
-import { approvedOf, staffBindingsQueryOptions, useReviewBinding } from './review-queries';
+import { approvedOf, staffBindingsQueryOptions, useReviewBinding } from './queries';
 
 interface LineBindingCardProps {
   staff: { id: number; name: string };
@@ -29,6 +29,19 @@ export function LineBindingCard({ staff }: LineBindingCardProps) {
   const failed = [bindings, people].filter((query) => query.isError && !query.data);
   const current = bindings.data && approvedOf(bindings.data);
 
+  if (failed.length > 0) {
+    return (
+      <div className="mt-6 max-w-3xl">
+        <LoadError
+          title="โหลดการผูก LINE ไม่สำเร็จ"
+          retryLabel="โหลดการผูก LINE อีกครั้ง"
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        >
+          {failureAdvice(failed[0]?.error)}
+        </LoadError>
+      </div>
+    );
+  }
   return (
     <Card className="mt-6 max-w-3xl space-y-4 p-5 sm:p-7">
       <h2 className="text-card-title">การผูก LINE</h2>
@@ -58,15 +71,6 @@ export function LineBindingCard({ staff }: LineBindingCardProps) {
           )}
           {bindings.data.length > 0 && <Requests bindings={bindings.data} people={people.data} />}
         </>
-      ) : failed.length > 0 ? (
-        <div>
-          <Notice tone="error" title="โหลดการผูก LINE ไม่สำเร็จ">
-            {failureAdvice(failed[0]?.error)}
-          </Notice>
-          <Button variant="outline" onClick={() => failed.forEach((query) => void query.refetch())}>
-            โหลดการผูก LINE อีกครั้ง
-          </Button>
-        </div>
       ) : (
         <p role="status" className="text-text-secondary">
           กำลังโหลดการผูก LINE…
@@ -101,7 +105,7 @@ function CurrentBinding({
     <>
       <p>
         ผูกกับบัญชี{' '}
-        <span className="font-medium wrap-anywhere">{binding.displayName || NAMELESS_ACCOUNT}</span>
+        <span className="font-medium wrap-anywhere">{accountName(binding.displayName)}</span>
       </p>
       <ConfirmStep
         action="ถอนการผูก LINE"
@@ -151,7 +155,7 @@ function Requests({ bindings, people }: RequestsProps) {
           return (
             <li key={binding.id} className="space-y-1 py-4 text-15 wrap-anywhere last:pb-0">
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium">{binding.displayName || NAMELESS_ACCOUNT}</span>
+                <span className="font-medium">{accountName(binding.displayName)}</span>
                 <Badge variant={badge}>{label}</Badge>
               </p>
               <p>รหัสที่ผู้ขอพิมพ์ {binding.enteredCode}</p>

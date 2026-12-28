@@ -1,5 +1,5 @@
 import type { Change, ChangedType } from '@shared/schemas/audit';
-import { NAMELESS_ACCOUNT } from '@/lib/line-account';
+import { accountName } from '@/lib/line-account';
 import { formatThaiDate } from '@/lib/thai-date';
 import { CATEGORY_NOUNS, GRANT_NAMES, STATUS_LABELS } from '../staff';
 
@@ -147,7 +147,7 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
         title: `${REVIEWS[change.action]}${staffId ? ` ของ ${nameOf(names.staff, staffId)}` : ''}`,
         // A review never changes these. They tell which account it was about.
         values: [
-          { label: 'ชื่อใน LINE', after: displayName || NAMELESS_ACCOUNT },
+          { label: 'ชื่อใน LINE', after: accountName(displayName) },
           { label: 'รหัสที่ผู้ขอพิมพ์', after: enteredCode },
         ],
       };

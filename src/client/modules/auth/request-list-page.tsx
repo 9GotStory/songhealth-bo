@@ -10,11 +10,11 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
 import { focusInPlace } from '@/lib/focus';
-import { NAMELESS_ACCOUNT } from '@/lib/line-account';
+import { accountName } from '@/lib/line-account';
 import { formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { STATUS_LABELS, staffListQueryOptions } from '../staff';
-import { pendingRequestsQueryOptions } from './review-queries';
+import { pendingRequestsQueryOptions } from './queries';
 
 export function RequestListPage() {
   const saved = useJustSaved();
@@ -92,7 +92,7 @@ function RequestRow({ request, person, accounts }: RequestRowProps) {
   return (
     <RowLink
       to={`/binding-requests/${request.id}`}
-      title={request.displayName || NAMELESS_ACCOUNT}
+      title={accountName(request.displayName)}
       details={
         <>
           {request.staffId === null ? (

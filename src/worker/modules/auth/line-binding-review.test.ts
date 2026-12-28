@@ -33,8 +33,12 @@ type Options = Parameters<typeof sendJson>[3];
 const send = (path: string, body: object, options: Options = {}) =>
   sendJson('POST', `/api/auth/line-bindings/${path}`, body, { cookie: admin, ...options });
 
-const approve = (id: number, staffId: number, options?: Options) =>
-  send(`${id}/approve`, { staffId, note: '' }, options);
+/** `replaces` is the LINE Binding that the admin was told would be revoked. */
+const approve = (
+  id: number,
+  staffId: number,
+  { replaces = null, ...options }: Options & { replaces?: number | null } = {},
+) => send(`${id}/approve`, { staffId, replaces, note: '' }, options);
 
 const reject = (id: number, note = '', options?: Options) =>
   send(`${id}/reject`, { note }, options);
@@ -152,7 +156,9 @@ describe('approving a request', () => {
     expect((await signInWithLine('U-asks')).outcome).toBe('pending');
 
     const started = Date.now();
-    const binding = await saved(await send(`${id}/approve`, { staffId, note: ' ตรวจบัตรแล้ว ' }));
+    const binding = await saved(
+      await send(`${id}/approve`, { staffId, replaces: null, note: ' ตรวจบัตรแล้ว ' }),
+    );
     expect(binding).toMatchObject({
       id,
       staffId,
@@ -175,7 +181,7 @@ describe('approving a request', () => {
     const account = { displayName: 'ชื่อใน LINE', enteredCode: 'WRONG' };
     const id = await addLineBinding({ lineUserId: 'U-history', status: 'pending', ...account });
     const before = await historyLength();
-    await saved(await send(`${id}/approve`, { staffId, note: 'พิมพ์รหัสผิด' }));
+    await saved(await send(`${id}/approve`, { staffId, replaces: null, note: 'พิมพ์รหัสผิด' }));
 
     expect(await historyOf('line_binding', id)).toEqual([
       {
@@ -191,7 +197,11 @@ describe('approving a request', () => {
 
   it('needs an admin to choose the Staff when the code matches no one', async () => {
     const id = await addLineBinding({ lineUserId: 'U-mistyped', status: 'pending' });
-    await expectRefusal(await send(`${id}/approve`, { note: '' }), 400, 'VALIDATION_ERROR');
+    await expectRefusal(
+      await send(`${id}/approve`, { replaces: null, note: '' }),
+      400,
+      'VALIDATION_ERROR',
+    );
     expect((await list('/pending')).map((request) => request.id)).toEqual([id]);
 
     const staffId = await addStaff();
@@ -243,11 +253,11 @@ describe('approving a request of someone who is bound already', () => {
   }
 
   it('revokes the old binding and ends its sessions', async () => {
-    const { staffId, id } = await askFromNewAccount();
+    const { staffId, old, id } = await askFromNewAccount();
     const { cookie } = await signInWithLine('U-old');
     expect(await sessionStatus(cookie)).toBe(200);
 
-    await saved(await approve(id, staffId));
+    await saved(await approve(id, staffId, { replaces: old }));
 
     expect(await sessionStatus(cookie)).toBe(401);
     expect((await signInWithLine('U-old')).outcome).toBe('unbound');
@@ -257,7 +267,7 @@ describe('approving a request of someone who is bound already', () => {
   it('leaves one row of history for each of the two', async () => {
     const { staffId, old, id } = await askFromNewAccount();
     const before = await historyLength();
-    await saved(await approve(id, staffId));
+    await saved(await approve(id, staffId, { replaces: old }));
 
     const values = { staffId, displayName: 'บัญชีเดิม', enteredCode: 'TEST' };
     expect(await historyOf('line_binding', old)).toEqual([
@@ -273,31 +283,54 @@ describe('approving a request of someone who is bound already', () => {
   });
 
   it('revokes nothing when the request is taken back at that moment', async () => {
-    const { staffId, id } = await askFromNewAccount();
+    const { staffId, old, id } = await askFromNewAccount();
     const before = await historyLength();
     const bindings = envWithOverlap(async () => {
       await env.DB.prepare("UPDATE line_bindings SET status = 'withdrawn' WHERE id = ?1")
         .bind(id)
         .run();
     });
-    await expectRefusal(await approve(id, staffId, { bindings }), 409, 'LINE_BINDING_CHANGED');
+    await expectRefusal(
+      await approve(id, staffId, { replaces: old, bindings }),
+      409,
+      'LINE_BINDING_CHANGED',
+    );
     expect((await signInWithLine('U-old')).outcome).toBe('signed-in');
     expect(await historyLength()).toBe(before);
   });
 
   it('gives way to another approval for the same Staff at that moment', async () => {
-    const { staffId, id } = await askFromNewAccount();
+    const { staffId, old, id } = await askFromNewAccount();
     const rival = await addLineBinding({ lineUserId: 'U-rival', staffId, status: 'pending' });
     let isFirst = true;
     const bindings = envWithOverlap(async () => {
       if (isFirst) {
         isFirst = false;
-        await saved(await approve(rival, staffId));
+        await saved(await approve(rival, staffId, { replaces: old }));
       }
     });
-    await expectRefusal(await approve(id, staffId, { bindings }), 409, 'CHANGED_MEANWHILE');
+    await expectRefusal(
+      await approve(id, staffId, { replaces: old, bindings }),
+      409,
+      'CHANGED_MEANWHILE',
+    );
     expect((await signInWithLine('U-rival')).outcome).toBe('signed-in');
     expect((await signInWithLine('U-new')).outcome).toBe('pending');
+  });
+
+  it('is refused when the admin was told of no account, or of another one', async () => {
+    const { staffId, old, id } = await askFromNewAccount();
+    const before = await historyLength();
+    await expectRefusal(await approve(id, staffId), 409, 'CHANGED_MEANWHILE');
+    await expectRefusal(
+      await approve(id, staffId, { replaces: old + 1 }),
+      409,
+      'CHANGED_MEANWHILE',
+    );
+
+    expect((await signInWithLine('U-old')).outcome).toBe('signed-in');
+    expect((await signInWithLine('U-new')).outcome).toBe('pending');
+    expect(await historyLength()).toBe(before);
   });
 });
 
@@ -421,7 +454,7 @@ describe('a decision', () => {
     const bound = await addLineBinding({ lineUserId: 'U-kept', staffId, status: 'approved' });
     const waits = await addLineBinding({ lineUserId: 'U-waits', staffId, status: 'pending' });
     for (const attempt of [
-      () => approve(waits, staffId),
+      () => approve(waits, staffId, { replaces: bound }),
       () => reject(waits),
       () => revoke(bound),
     ]) {

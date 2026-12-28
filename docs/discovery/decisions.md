@@ -604,10 +604,11 @@
 ข้อเท็จจริงจากการทำ #29 ที่งานถัดไปใช้:
 
 - **เส้นทางของ admin:** `GET /api/auth/line-bindings/pending`, `GET /api/auth/line-bindings/staff/:id`
-  และ `POST /api/auth/line-bindings/:id/approve` รับ `{ staffId, note }` ส่วน `/reject` กับ `/revoke` รับ `{ note }`
+  และ `POST /api/auth/line-bindings/:id/approve` รับ `{ staffId, replaces, note }` ส่วน `/reject` กับ `/revoke` รับ `{ note }`
   อยู่นอก `/api/auth/line/` เพราะที่นั่นมีเส้นทางสาธารณะ และไม่มีเส้นทางใดส่งรหัสผู้ใช้ LINE ออกมา
 - **รหัสข้อผิดพลาด:** `LINE_BINDING_NOT_FOUND` (404) กับ `LINE_BINDING_CHANGED`, `STAFF_MISMATCH`,
-  `STAFF_UNAVAILABLE` และ `CHANGED_MEANWHILE` (409)
+  `STAFF_UNAVAILABLE` และ `CHANGED_MEANWHILE` (409) `replaces` คือการผูกเดิมที่ admin เห็นก่อนกด (`null` ถ้าไม่มี)
+  ถ้าไม่ตรงกับของจริงได้ `CHANGED_MEANWHILE` จึงไม่มีบัญชีใดถูกถอนโดย admin ไม่รู้
 - **ประวัติการแก้ไข:** ชนิด `line_binding` มี `line_binding.approve`, `line_binding.reject` และ `line_binding.revoke`
   `entityId` คือเลขที่ของแถวใน `line_bindings` และหมายเหตุอยู่ใน `audit_log.note` ผ่าน `recordChange({ note })`
   การอนุมัติที่ถอนบัญชีเดิมได้สองแถว คำสั่งของเจ้าของระบบ (#30) ต้องเขียนแถวแบบเดียวกันเอง

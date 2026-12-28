@@ -1,2 +1,2 @@
-/** Stands for the name of a LINE account that LINE did not tell. */
-export const NAMELESS_ACCOUNT = 'LINE ไม่ได้บอกชื่อ';
+/** What to call a LINE account. LINE does not always tell its name. */
+export const accountName = (displayName: string | undefined) => displayName || 'LINE ไม่ได้บอกชื่อ';

@@ -31,7 +31,7 @@ const review = (
 export async function approveRequest(
   db: D1Database,
   id: number,
-  { staffId, note }: Approval,
+  { staffId, replaces, note }: Approval,
   actorStaffId: number,
 ): Promise<ReviewResult> {
   const request = await findBindingRecord(db, id);
@@ -52,6 +52,9 @@ export async function approveRequest(
   const { before, after } = review(request, 'approved', note, actorStaffId);
   const approved = { before, after: { ...after, staffId } };
   const current = await findApprovedBinding(db, staffId);
+  if ((current?.id ?? null) !== replaces) {
+    return { refusal: 'CHANGED_MEANWHILE' };
+  }
   const replaced = current && review(current, 'revoked', '', actorStaffId);
   if (await saveApproval(db, approved, replaced)) {
     return { binding: approved.after };
