@@ -1,18 +1,44 @@
+import { lazy, Suspense } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router';
+import { SYSTEM_NAME } from '@/components/brand';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { HealthPage } from '@/modules/health/health-page';
 import { ItemsPage } from '@/modules/items/items-page';
 import { NotFoundPage } from '@/routes/not-found-page';
 
+// The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
+const DesignSample = import.meta.env.DEV
+  ? lazy(async () => ({ default: (await import('@/routes/design/design-sample')).DesignSample }))
+  : null;
+
 export function App() {
+  return (
+    <Routes>
+      {DesignSample && (
+        <Route
+          path="/design/*"
+          element={
+            <Suspense fallback={null}>
+              <DesignSample />
+            </Suspense>
+          }
+        />
+      )}
+      <Route path="*" element={<StarterApp />} />
+    </Routes>
+  );
+}
+
+/** The template's own pages, until the first real Module replaces them. */
+function StarterApp() {
   const { pathname } = useLocation();
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div lang="en" className="min-h-screen bg-background text-foreground">
       <header className="border-b">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <span className="text-sm font-semibold tracking-tight">songhealth-bo</span>
-          <nav aria-label="Primary" className="flex items-center gap-4 text-sm">
+          <span className="text-14 font-semibold tracking-tight">{SYSTEM_NAME}</span>
+          <nav aria-label="Primary" className="flex items-center gap-4 text-14">
             <NavLink
               to="/"
               end

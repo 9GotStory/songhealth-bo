@@ -40,12 +40,12 @@ describe('App', () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/does-not-exist']);
 
-    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'ไม่พบหน้านี้' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Back to Items' }));
+    await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
 
     expect(await screen.findByText('Existing item')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'ไม่พบหน้านี้' })).not.toBeInTheDocument();
   });
 });
