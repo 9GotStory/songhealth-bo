@@ -64,6 +64,9 @@ export const newCategorySchema = z.object({ name: categoryNameSchema });
 /** From the address of one entry or one Staff. */
 export const idParamSchema = z.object({ id: z.coerce.number().int().positive() });
 
+/** From the address of one Role Grant of one Staff. */
+export const roleParamSchema = idParamSchema.extend({ role: roleSchema });
+
 /** Only what is sent changes. */
 export const categoryChangeSchema = z.object({
   name: categoryNameSchema.optional(),
@@ -96,14 +99,16 @@ export const staffRecordSchema = z.object({
   /** A Thai date, as in `1985-04-02`. `null` when nobody has entered it. */
   birthDate: z.iso.date().nullable(),
   status: staffStatusSchema,
+  /** Given and taken away one by one, never together with the values above. */
+  roles: z.array(roleSchema),
 });
 
 export type StaffRecord = z.infer<typeof staffRecordSchema>;
 
 /** One Staff in the list that an admin searches. */
-export const staffListEntrySchema = staffIdentitySchema
-  .omit({ roles: true })
-  .extend(staffRecordSchema.pick({ code: true, departmentId: true, status: true }).shape);
+export const staffListEntrySchema = staffIdentitySchema.extend(
+  staffRecordSchema.pick({ code: true, departmentId: true, status: true }).shape,
+);
 
 export type StaffListEntry = z.infer<typeof staffListEntrySchema>;
 

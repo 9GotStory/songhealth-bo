@@ -86,6 +86,7 @@ describe('adding a Staff', () => {
       id: expect.any(Number),
       ...someone({ code: `New-${round}` }),
       status: 'active',
+      roles: [],
     });
     expect(await read(added.id)).toEqual(added);
   });
@@ -216,8 +217,8 @@ describe('changing a Staff', () => {
 
     const response = await change(id, values);
     expect(response.status).toBe(200);
-    expect(await personIn(response)).toEqual({ id, ...values });
-    expect(await read(id)).toEqual({ id, ...values });
+    expect(await personIn(response)).toEqual({ id, ...values, roles: [] });
+    expect(await read(id)).toEqual({ id, ...values, roles: [] });
     expect(await lastChanges()).toEqual([
       {
         actor: adminId,
@@ -235,6 +236,7 @@ describe('changing a Staff', () => {
       ...original,
       position: 'เจ้าพนักงานสาธารณสุข',
       status: 'active',
+      roles: [],
     });
   });
 
@@ -385,8 +387,10 @@ describe('the list', () => {
       department: departmentName(),
       position: 'นักวิชาการสาธารณสุข',
       assignedPositions: ['หัวหน้ากลุ่มงาน'],
+      roles: [],
       status: 'active',
     });
+    expect(people.find((person) => person.id === adminId)).toMatchObject({ roles: ['admin'] });
     expect(people.find((person) => person.id === left)).toMatchObject({
       departmentId: null,
       department: null,

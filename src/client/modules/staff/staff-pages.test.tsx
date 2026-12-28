@@ -26,6 +26,7 @@ const head: StaffListEntry = {
   department: null,
   position: 'นักวิชาการสาธารณสุขชำนาญการพิเศษ',
   assignedPositions: ['สาธารณสุขอำเภอ', 'กรรมการ'],
+  roles: ['admin'],
   status: 'active',
 };
 const officer: StaffListEntry = {
@@ -36,6 +37,7 @@ const officer: StaffListEntry = {
   department: health.name,
   position: 'นักวิชาการสาธารณสุข',
   assignedPositions: [],
+  roles: ['admin', 'schedule_manager'],
   status: 'active',
 };
 const former: StaffListEntry = {
@@ -46,6 +48,7 @@ const former: StaffListEntry = {
   department: disease.name,
   position: 'เจ้าพนักงานสาธารณสุข',
   assignedPositions: [],
+  roles: ['admin'],
   status: 'inactive',
 };
 
@@ -206,6 +209,7 @@ const officerRecord: StaffRecord = {
   employmentTypeId: 21,
   birthDate: '1985-04-02',
   status: 'active',
+  roles: ['admin', 'schedule_manager'],
 };
 const formerRecord: StaffRecord = {
   ...officerRecord,
@@ -219,6 +223,7 @@ const formerRecord: StaffRecord = {
   assignedPositions: [],
   birthDate: null,
   status: 'inactive',
+  roles: ['admin'],
 };
 
 const field = (name: string) => screen.getByRole('textbox', { name });
@@ -251,7 +256,10 @@ describe('adding a Staff', () => {
   };
   const added = () =>
     vi.fn((body: unknown) =>
-      Response.json({ staff: { id: 7, ...(body as object), status: 'active' } }, { status: 201 }),
+      Response.json(
+        { staff: { id: 7, ...(body as object), status: 'active', roles: [] } },
+        { status: 201 },
+      ),
     );
 
   it('sends what was filled in, and the list says who was saved', async () => {
