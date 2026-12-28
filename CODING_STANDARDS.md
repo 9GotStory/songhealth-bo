@@ -17,7 +17,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **One Module per domain**: put every feature in `src/worker/modules/<name>/`, `src/client/modules/<name>/` and `src/shared/schemas/<name>.ts`, following [docs/modules.md](./docs/modules.md). It names the reference Modules.
 - **Import another Module only through its `index.ts`** (enforced by ESLint). Shared code in `lib/` and `components/` never imports a Module.
 - **Thin routes**: a route validates, calls the repository or service, and responds. It holds no SQL or business rules.
-- **One owner per table**: only the owning Module's `repository.ts` queries it.
+- **One owner per table**: only the owning Module's `repository.ts` queries it. The exceptions run outside the Worker: `scripts/seed.sql` and `scripts/set-admin-steps.ts`, which must follow every change to the tables and history that they write.
 
 ## Worker API & Error Contract
 

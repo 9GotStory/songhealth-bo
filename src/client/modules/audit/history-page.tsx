@@ -13,7 +13,7 @@ import { focusOnMount } from '@/lib/focus';
 import { useAddressFilters } from '@/lib/use-address-filters';
 import { categoriesQueryOptions, staffListQueryOptions } from '../staff';
 import { ChangeRow } from './change-row';
-import { lacksName, nameOf, TYPE_LABELS, type Names } from './describe-change';
+import { ACTOR_LABELS, lacksName, nameOf, TYPE_LABELS, type Names } from './describe-change';
 import { changesQueryOptions, type ChangeFilters } from './queries';
 
 export function HistoryPage() {
@@ -76,12 +76,13 @@ export function HistoryPage() {
             onChange={(event) => filter('actor', event.target.value)}
           >
             <option value="">ผู้ทำทุกคน</option>
+            <option value="owner">{ACTOR_LABELS.owner}</option>
             {[...names.staff].map(([id, name]) => (
               <option key={id} value={id}>
                 {name}
               </option>
             ))}
-            {filters.actor !== undefined && !names.staff.has(filters.actor) && (
+            {typeof filters.actor === 'number' && !names.staff.has(filters.actor) && (
               <option value={filters.actor}>{nameOf(names.staff, filters.actor)}</option>
             )}
           </NativeSelect>

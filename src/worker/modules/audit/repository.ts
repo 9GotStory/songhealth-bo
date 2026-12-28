@@ -81,26 +81,32 @@ const toChange = (row: ChangeRow): Change =>
 const PAGE_SIZE = 50;
 
 // One statement for each set of filters, so that each finds its place in an index. With both filters
-// that is the person's, and the kind of item is checked row by row.
+// that is the person's, and the kind of item is checked row by row. The System Owner is no Staff, so their
+// rows are checked one by one among those that name none.
 function selectChanges(
   db: D1Database,
   { type, actor, before = Number.MAX_SAFE_INTEGER }: ChangeQuery,
   limit: number,
 ): D1PreparedStatement {
+  const actorStaffId = actor === 'owner' ? null : actor;
   if (type !== undefined && actor !== undefined) {
     return db
       .prepare(
         `SELECT * FROM audit_log
-          WHERE id < ?1 AND actor_staff_id = ?3 AND entity_type = ?4 ORDER BY id DESC LIMIT ?2`,
+          WHERE id < ?1 AND actor_staff_id IS ?3 AND (?3 IS NOT NULL OR actor_kind = 'owner')
+            AND entity_type = ?4
+          ORDER BY id DESC LIMIT ?2`,
       )
-      .bind(before, limit, actor, type);
+      .bind(before, limit, actorStaffId, type);
   }
   if (actor !== undefined) {
     return db
       .prepare(
-        `SELECT * FROM audit_log WHERE id < ?1 AND actor_staff_id = ?3 ORDER BY id DESC LIMIT ?2`,
+        `SELECT * FROM audit_log
+          WHERE id < ?1 AND actor_staff_id IS ?3 AND (?3 IS NOT NULL OR actor_kind = 'owner')
+          ORDER BY id DESC LIMIT ?2`,
       )
-      .bind(before, limit, actor);
+      .bind(before, limit, actorStaffId);
   }
   if (type !== undefined) {
     return db
