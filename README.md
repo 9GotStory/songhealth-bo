@@ -1,6 +1,6 @@
 # songhealth-bo
 
-The back office that replaces the legacy schedule, leave and LINE morning-summary system. Staff sign in with LINE, and the public schedule is served to other websites through an open API. It is under construction: what is agreed is in [docs/discovery/decisions.md](./docs/discovery/decisions.md), and the work is tracked in [GitHub Issues](https://github.com/9GotStory/songhealth-bo/issues).
+The back office that replaces the `Legacy System` for Tasks, Leave Requests and the Daily Summary. Staff sign in with LINE, and other websites read the schedule through the Public API. It is under construction: formal agreements are in [GLOSSARY.md](./GLOSSARY.md) and [docs/adr/](./docs/adr/), the full decision record behind them is [docs/discovery/decisions.md](./docs/discovery/decisions.md), and the work is tracked in [GitHub Issues](https://github.com/9GotStory/songhealth-bo/issues).
 
 It runs on **Cloudflare Workers + D1** and was created from a starter template, called the **Base Template** in [GLOSSARY.md](./GLOSSARY.md). Item 86 of the decisions records the matching template commit and how later versions come in.
 
@@ -35,7 +35,7 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── dependabot.yml
 ├── docs/
-│   ├── adr/                        # Architecture Decision Records (ADR-0001..0004)
+│   ├── adr/                        # Architecture Decision Records (0001-0005 from the template)
 │   ├── agents/                     # Repository Matt Pocock config (issue tracker, triage, domain)
 │   ├── agent-workflow.md           # Read-on-demand proportional workflow & 3-tier UI overlay
 │   ├── deployment.md               # Base Template → Connected Project promotion guide
@@ -46,7 +46,7 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/
 │   ├── deployment-preflight.mjs    # Checks the staging/production build output before deploy
-│   ├── init-project.mjs            # Renames the package and Workers for a new project
+│   ├── init-project.mjs            # Template rename script (already used, cannot run again)
 │   └── seed.sql                    # Idempotent local development seed data
 ├── src/
 │   ├── client/                     # React SPA (browser DOM boundary)
@@ -111,12 +111,12 @@ Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the la
 
 ### 4. Staging & Production
 
-Neither environment exists yet. To connect them, follow **[docs/deployment.md](./docs/deployment.md)**:
+Neither environment exists yet, and `pnpm preflight:staging` and `pnpm preflight:production` fail until their D1 databases are set.
 
-1. Create separate Staging and Production D1 databases (`cf d1 create`).
-2. Replace `REPLACE_WITH_*` placeholders in the `staging` and `prod` modes inside [cloudflare.config.ts](./cloudflare.config.ts), keeping the local D1 ID untouched.
-3. Verify with `pnpm preflight:staging` and `pnpm preflight:production`.
-4. Configure GitHub Environments (`staging` and `production` with required reviewers), add `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `APP_URL`, and set repository variable `ENABLE_CLOUDFLARE_DEPLOY=true`.
+- **Staging** comes first. Deploys are switched on only after every API route requires sign-in and the sample `items` Module is gone (items 89-91 of the decisions).
+- **Production** is set up while preparing the Cutover (item 97).
+
+[docs/deployment.md](./docs/deployment.md) explains the steps.
 
 ## Scripts
 

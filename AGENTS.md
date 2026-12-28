@@ -1,8 +1,8 @@
 # Agent Operating Guide
 
-This repository is `songhealth-bo`, a back office for tasks, leave and the LINE morning summary. It is built from the `Base Template` with React (Vite) + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query on Cloudflare Workers + D1.
+This repository is `songhealth-bo`, a back office for Tasks, Leave Requests and the Daily Summary. It is built from the `Base Template` with React (Vite) + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query on Cloudflare Workers + D1.
 
-The agreed decisions are in `docs/discovery/decisions.md`; read the items a ticket cites before starting it.
+The decision record behind `GLOSSARY.md` and `docs/adr/` is `docs/discovery/decisions.md`; read the items a ticket cites before starting it.
 
 Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making architectural changes.
 

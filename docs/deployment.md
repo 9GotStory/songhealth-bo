@@ -1,6 +1,11 @@
 # Deployment Guide: Base Template → Connected Project
 
-This repository starts as a **Base Template**: `pnpm verify` and `pnpm dev` run 100% offline with zero Cloudflare credentials. Follow this guide to promote it into a **Connected Project** with separate Staging and Production environments on Cloudflare Workers + D1 (Free Tier).
+This repository starts as a **Base Template**: `pnpm verify` and `pnpm dev` run 100% offline with zero Cloudflare credentials. Follow this guide to promote it into a **Connected Project** with separate Staging and Production environments on Cloudflare Workers + D1.
+
+> For `songhealth-bo`, `docs/discovery/decisions.md` decides the order and the options:
+>
+> - Set up Staging first, and set `ENABLE_CLOUDFLARE_DEPLOY` only after every API route requires sign-in and the sample `items` Module is gone (items 89-91). Production waits for the Cutover (item 97).
+> - Sign-in is LINE Login (ADR-0006), not the options in step 4.
 
 ## 1. Create Remote D1 Databases
 
@@ -8,8 +13,8 @@ Create separate D1 databases for Staging and Production:
 
 ```bash
 pnpm exec cf auth login
-pnpm exec cf d1 create --name my-app-db-staging
-pnpm exec cf d1 create --name my-app-db-production
+pnpm exec cf d1 create --name songhealth-bo-db-staging
+pnpm exec cf d1 create --name songhealth-bo-db-production
 ```
 
 Each command prints the new database, including the ID you need in the next step.
@@ -20,17 +25,17 @@ Each command prints the new database, including the ID you need in the next step
 
 Keep the local entry pointed at the dummy ID (`00000000-0000-4000-8000-000000000000`) so local builds can never be deployed against a real database.
 
-Update the `staging` and `prod` modes with your real Worker names, D1 database names, and D1 database IDs:
+The Worker names are already set. Update the `staging` and `prod` modes with your real D1 database names and IDs:
 
 ```ts
 case 'staging':
-  return worker('my-app-staging', 'staging', {
-    name: 'my-app-db-staging',
+  return worker('songhealth-bo-staging', 'staging', {
+    name: 'songhealth-bo-db-staging',
     id: '<your-staging-d1-id>',
   });
 case 'prod':
-  return worker('my-app-production', 'production', {
-    name: 'my-app-db-production',
+  return worker('songhealth-bo', 'production', {
+    name: 'songhealth-bo-db-production',
     id: '<your-production-d1-id>',
   });
 ```
@@ -50,7 +55,7 @@ pnpm preflight:production
 2. In each environment, add:
    - Secret `CLOUDFLARE_API_TOKEN` (least-privilege token for Workers Scripts + D1)
    - Secret `CLOUDFLARE_ACCOUNT_ID`
-   - Variable `APP_URL` (e.g., `https://my-app-staging.<subdomain>.workers.dev`) for post-deploy smoke checks, which require `/api/health` to respond and report the matching `environment`
+   - Variable `APP_URL` (e.g., `https://songhealth-bo-staging.<subdomain>.workers.dev`) for post-deploy smoke checks, which require `/api/health` to respond and report the matching `environment`
 3. Add repository variable `ENABLE_CLOUDFLARE_DEPLOY` = `true` to enable `.github/workflows/deploy-staging.yml` and `.github/workflows/deploy-production.yml`.
 
 ## 4. Secure the App Before Using Real Data (Required)
