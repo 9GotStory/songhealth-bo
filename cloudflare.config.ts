@@ -36,10 +36,10 @@ export default defineConfig((ctx) => {
       return worker(
         'songhealth-bo-staging',
         'staging',
-        { name: 'REPLACE_WITH_STAGING_D1_NAME', id: 'REPLACE_WITH_STAGING_D1_ID' },
+        { name: 'songhealth-bo-db-staging', id: '7265b793-512b-4006-9695-1dcafa7e178e' },
         {
-          channelId: 'REPLACE_WITH_STAGING_LINE_CHANNEL_ID',
-          liffId: 'REPLACE_WITH_STAGING_LIFF_ID',
+          channelId: '2013469838',
+          liffId: '2013469838-BIP0DnJG',
         },
       );
     // Named `prod` because Vite builds default to `production`, which must stay local.
