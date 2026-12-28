@@ -7,8 +7,9 @@ import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-// Every call to a fake tool starts Node, so the tests run together and get time on a slow machine.
-vi.setConfig({ testTimeout: 60_000 });
+// Every call to a fake tool starts Node. Two wizards at a time keep this file quick
+// without starving the page tests that run beside it.
+vi.setConfig({ testTimeout: 60_000, maxConcurrency: 2 });
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const accountId = 'a'.repeat(32);
