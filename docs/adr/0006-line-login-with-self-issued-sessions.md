@@ -6,7 +6,7 @@ Staff already use LINE Login, LIFF and the Messaging API in the Legacy System, a
 
 ## Considered Options
 
-- **LINE Login with an opaque session stored in D1 (Selected):** Staff keep the accounts and the LIFF entry points they have, a request costs one D1 read and no call to LINE, and deleting the row ends the session at once.
+- **LINE Login with an opaque session stored in D1 (Selected):** Staff keep the accounts and the LIFF entry points they have, a request costs two short D1 reads and no call to LINE, and deleting the row ends the session at once.
 - **Verify the LINE token with LINE on every request:** What the Legacy System does. It needs no session storage, but every request waits on two calls to LINE and fails whenever LINE does.
 - **A signed token (JWT) as the session:** Needs no D1 read, but cannot be withdrawn before it expires, so a Staff set to inactive would keep access.
 - **Cloudflare Access or Google Sign-in, the template's recipes:** Would require every Staff to hold and bind a second account, and LINE user IDs would still be needed to send messages.

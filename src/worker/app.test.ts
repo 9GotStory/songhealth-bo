@@ -1,18 +1,13 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './app';
-import { get, sendJson, signInAs } from './test/client';
+import { errorCodeOf, get, sendJson, signInAs } from './test/client';
 import { envWithFailingDatabase } from './test/failing-database';
 import { addStaff } from './test/staff';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-async function errorCodeOf(response: Response) {
-  const body = (await response.json()) as { error: { code: string } };
-  return body.error.code;
-}
 
 describe('API behavior shared by every module', () => {
   it('requires a session on every route that is not declared public', async () => {

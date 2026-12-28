@@ -25,6 +25,12 @@ export function sendJson(
 export const get = (path: string, cookie = '', bindings: Cloudflare.Env = env) =>
   app.request(path, { headers: { cookie } }, bindings);
 
+/** The code in the standard error envelope. */
+export async function errorCodeOf(response: Response) {
+  const body = (await response.json()) as { error: { code: string } };
+  return body.error.code;
+}
+
 /** The `name=value` part of the session cookie that a response sets. */
 export function sessionCookieFrom(response: Response): string {
   const cookie = response.headers

@@ -11,17 +11,19 @@ const run = (sql: string, ...values: unknown[]) =>
     .bind(...values)
     .run();
 
-let bindings = 0;
-
-function addBinding(staffId: number | null, lineUserId: string, status: string) {
-  bindings += 1;
+function addBinding(
+  staffId: number | null,
+  lineUserId: string,
+  status: string,
+  requestId: string = crypto.randomUUID(),
+) {
   return run(
     `INSERT INTO line_bindings (staff_id, entered_staff_code, line_user_id, status, request_id)
      VALUES (?1, 'TEST', ?2, ?3, ?4)`,
     staffId,
     lineUserId,
     status,
-    `request-${bindings}`,
+    requestId,
   );
 }
 
@@ -122,9 +124,10 @@ describe('line_bindings', () => {
 
   it('rejects an unknown status and a repeated request id', async () => {
     await expect(addBinding(null, 'line-status', 'cancelled')).rejects.toThrow(/CHECK/);
-    await addBinding(null, 'line-repeat-1', 'withdrawn');
-    bindings -= 1;
-    await expect(addBinding(null, 'line-repeat-2', 'withdrawn')).rejects.toThrow(/UNIQUE/);
+    await addBinding(null, 'line-repeat-1', 'withdrawn', 'same-request');
+    await expect(addBinding(null, 'line-repeat-2', 'withdrawn', 'same-request')).rejects.toThrow(
+      /UNIQUE/,
+    );
   });
 });
 
@@ -161,15 +164,21 @@ describe('sessions', () => {
     expect(await sessionsOf(staffId)).toBe(1);
   });
 
-  it('end when the approved LINE Binding changes status', async () => {
-    const staffId = await addStaff();
-    await addBinding(staffId, 'line-revoked', 'approved');
-    await addSession(staffId, nextHash());
+  it.each(['revoked', 'rejected', 'withdrawn', 'pending'])(
+    "end when the approved LINE Binding becomes %s, and only that person's",
+    async (status) => {
+      const [unbound, bystander] = [await addStaff(), await addStaff()];
+      const lineUserId = `line-to-${status}`;
+      await addBinding(unbound, lineUserId, 'approved');
+      await addSession(unbound, nextHash());
+      await addSession(bystander, nextHash());
 
-    await run("UPDATE line_bindings SET status = 'revoked' WHERE line_user_id = 'line-revoked'");
+      await run('UPDATE line_bindings SET status = ?1 WHERE line_user_id = ?2', status, lineUserId);
 
-    expect(await sessionsOf(staffId)).toBe(0);
-  });
+      expect(await sessionsOf(unbound)).toBe(0);
+      expect(await sessionsOf(bystander)).toBe(1);
+    },
+  );
 
   it('stay when a request that was never approved is rejected', async () => {
     const staffId = await addStaff();
@@ -228,6 +237,29 @@ describe('audit_log', () => {
 
   it('rejects a repeated request id', async () => {
     await addEntry({ request_id: 'same-request' });
-    await expect(addEntry({ request_id: 'same-request' })).rejects.toThrow(/UNIQUE/);
+    await expect(addEntry({ request_id: 'same-request' })).rejects.toThrow(/append-only/);
   });
+
+  // REPLACE deletes the old row without firing delete triggers.
+  it.each(['id', 'request_id', 'legacy_key'])(
+    'cannot be overwritten through a repeated %s',
+    async (column) => {
+      const key = column === 'id' ? 777 : `replace-${column}`;
+      const write = (verb: string, action: string) =>
+        run(
+          `${verb} INTO audit_log (${column}, actor_kind, action, entity_type, entity_id)
+           VALUES (?1, 'system', ?2, 'staff', '1')`,
+          key,
+          action,
+        );
+      await write('INSERT', 'staff.create');
+
+      await expect(write('INSERT OR REPLACE', 'staff.forged')).rejects.toThrow(/append-only/);
+      const kept = await db
+        .prepare(`SELECT action FROM audit_log WHERE ${column} = ?1`)
+        .bind(key)
+        .first<string>('action');
+      expect(kept).toBe('staff.create');
+    },
+  );
 });

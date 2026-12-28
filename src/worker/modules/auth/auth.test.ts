@@ -2,17 +2,12 @@ import { localStaffResponseSchema, sessionResponseSchema } from '@shared/schemas
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app';
-import { get, sendJson, sessionCookieFrom, signInAs } from '../../test/client';
+import { errorCodeOf, get, sendJson, sessionCookieFrom, signInAs } from '../../test/client';
 import { addStaff } from '../../test/staff';
 
 const signIn = (staffId: number, bindings = env) =>
   sendJson('POST', '/api/auth/local/sign-in', { staffId }, { bindings });
 const statusOf = async (cookie: string) => (await get('/api/auth/session', cookie)).status;
-
-async function errorCodeOf(response: Response) {
-  const body = (await response.json()) as { error: { code: string } };
-  return body.error.code;
-}
 
 describe('session', () => {
   it('tells who is signed in, with department, positions and roles', async () => {

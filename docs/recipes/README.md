@@ -11,7 +11,7 @@ Optional how-tos for a `Connected Project`. Nothing here is part of the `Base Te
 
 After following a recipe, run `pnpm verify`.
 
-> The recipes come from the template and use its sample `items` Module in their examples. This repository removed it, so put your own `Module` in its place.
+> The recipes come from the template and use its sample `items` Module in their examples. This repository removed it, so put your own `Module` in its place. The two sign-in recipes do not apply here: this repository signs in with LINE (ADR-0006) and already has an `auth` Module.
 
 ## Choose a sign-in option
 
