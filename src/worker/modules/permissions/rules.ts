@@ -9,6 +9,7 @@ const isAdmin: Rule = ({ roles }) => roles.includes('admin');
 
 // The permission table: for each kind of item, who may do what. Whatever it does not name is refused.
 const RULES = {
+  staff: { manage: isAdmin },
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
 } satisfies Record<string, Record<string, Rule>>;

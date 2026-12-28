@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { categoryRoutes } from './category-routes';
 import { findStaffDetails } from './repository';
+import { staffAdminRoutes } from './staff-admin-routes';
 
 export const staffRoutes = new Hono<AppEnv>()
   .get('/me', async (c) => {
@@ -13,4 +14,6 @@ export const staffRoutes = new Hono<AppEnv>()
     return c.json({ profile: { ...staff, ...details } });
   })
   .route('/departments', categoryRoutes('department'))
-  .route('/employment-types', categoryRoutes('employment_type'));
+  .route('/employment-types', categoryRoutes('employment_type'))
+  // Last, so that `/:id` does not take the addresses above.
+  .route('/', staffAdminRoutes);

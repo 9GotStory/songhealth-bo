@@ -5,7 +5,7 @@ import { can } from '.';
 const as = (...roles: Role[]) => ({ id: 1, roles });
 
 // One group for each row of the permission table (ADR 0010).
-describe.each(['department', 'employment_type'] as const)('managing a %s', (type) => {
+describe.each(['staff', 'department', 'employment_type'] as const)('managing a %s', (type) => {
   it.each([
     ['an admin', as('admin')],
     ['an admin who also manages the schedule', as('admin', 'schedule_manager')],

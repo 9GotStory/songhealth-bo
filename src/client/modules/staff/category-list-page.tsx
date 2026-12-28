@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { ClipboardDrawing } from '@/components/illustrations';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
@@ -11,8 +10,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
+import { focusInPlace } from '@/lib/focus';
 import { CATEGORY_NOUNS } from './category-nouns';
 import { categoriesQueryOptions, type CategoryType } from './queries';
+import { useJustSaved } from './use-just-saved';
 
 export function CategoryListPage({ type }: { type: CategoryType }) {
   const noun = CATEGORY_NOUNS[type];
@@ -36,7 +37,7 @@ export function CategoryListPage({ type }: { type: CategoryType }) {
         lead={`เพิ่ม แก้ชื่อ จัดลำดับ และปิดใช้${noun}ของหน่วยงาน`}
         action={!isEmpty && addLink}
       />
-      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusOnMount} />}
+      {saved && <Notice tone="success" title={`บันทึก ${saved} แล้ว`} ref={focusInPlace} />}
       {isEmpty ? (
         <EmptyState title={`ยังไม่มี${noun}`} drawing={<ClipboardDrawing />} action={addLink}>
           เพิ่มรายการแรก แล้วจึงเลือกให้บุคลากรได้
@@ -62,23 +63,6 @@ export function CategoryListPage({ type }: { type: CategoryType }) {
       )}
     </>
   );
-}
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
-
-/** The name that the form has just saved. Coming back or loading the page again does not repeat it. */
-function useJustSaved(): string | undefined {
-  const { pathname, state } = useLocation();
-  const navigate = useNavigate();
-  const [saved] = useState(() => (state as { saved?: string } | null)?.saved);
-
-  useEffect(() => {
-    if (state) {
-      void navigate(pathname, { replace: true, state: null });
-    }
-  }, [navigate, pathname, state]);
-
-  return saved;
 }
 
 interface CategoryLoadErrorProps {

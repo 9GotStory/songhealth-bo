@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ApiError, failureAdvice } from '@/lib/api';
+import { focusOnMount } from '@/lib/focus';
 import { CATEGORY_NOUNS } from './category-nouns';
 import { useAddCategory, useChangeCategory, type CategoryType } from './queries';
 
@@ -138,8 +139,6 @@ export function CategoryForm({ type, editing }: CategoryFormProps) {
     </form>
   );
 }
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 interface PlaceFieldProps {
   category: Category;

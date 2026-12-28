@@ -1,7 +1,21 @@
-import type { Category, CategoryChange } from '@shared/schemas/staff';
-import { listCategories, saveCategory, type CategoryType } from './repository';
+import type {
+  Category,
+  CategoryChange,
+  NewStaff,
+  StaffChange,
+  StaffRecord,
+} from '@shared/schemas/staff';
+import {
+  addStaff,
+  findAvailability,
+  findStaffRecord,
+  listCategories,
+  saveCategory,
+  saveStaff,
+  type CategoryType,
+} from './repository';
 
-type Refusal = 'CATEGORY_NOT_FOUND' | 'NAME_TAKEN' | 'CHANGED_MEANWHILE';
+type CategoryRefusal = 'CATEGORY_NOT_FOUND' | 'NAME_TAKEN' | 'CHANGED_MEANWHILE';
 
 /** Renames, closes, opens or moves one category, all as one change in the history. */
 export async function changeCategory(
@@ -10,7 +24,7 @@ export async function changeCategory(
   id: number,
   { afterId, ...values }: CategoryChange,
   actorStaffId: number,
-): Promise<{ category: Category } | { refusal: Refusal }> {
+): Promise<{ category: Category } | { refusal: CategoryRefusal }> {
   const list = await listCategories(db, type);
   const category = list.find((entry) => entry.id === id);
   if (!category) {
@@ -50,4 +64,66 @@ function moveBehind(order: number[], id: number, afterId: number | null): number
   const others = order.filter((other) => other !== id);
   const place = afterId === null ? 0 : others.indexOf(afterId) + 1;
   return afterId !== null && place === 0 ? null : others.toSpliced(place, 0, id);
+}
+
+type StaffRefusal =
+  | 'STAFF_NOT_FOUND'
+  | 'STAFF_CODE_TAKEN'
+  | 'DEPARTMENT_UNAVAILABLE'
+  | 'EMPLOYMENT_TYPE_UNAVAILABLE'
+  | 'CHANGED_MEANWHILE';
+
+export async function createStaff(
+  db: D1Database,
+  values: NewStaff,
+  actorStaffId: number,
+): Promise<{ staff: StaffRecord } | { refusal: StaffRefusal }> {
+  const id = await addStaff(db, values, actorStaffId);
+  return id === null
+    ? { refusal: await whyNotSaved(db, null, values) }
+    : { staff: { id, ...values, status: 'active' } };
+}
+
+/** Saves everything sent, the status included, as one change in the history. */
+export async function changeStaff(
+  db: D1Database,
+  id: number,
+  change: StaffChange,
+  actorStaffId: number,
+): Promise<{ staff: StaffRecord } | { refusal: StaffRefusal }> {
+  const before = await findStaffRecord(db, id);
+  if (!before) {
+    return { refusal: 'STAFF_NOT_FOUND' };
+  }
+  const after: StaffRecord = { ...before, ...change };
+  if (JSON.stringify(after) === JSON.stringify(before)) {
+    return { staff: before };
+  }
+  return (await saveStaff(db, before, after, actorStaffId))
+    ? { staff: after }
+    : { refusal: await whyNotSaved(db, before, after) };
+}
+
+/** The write itself refuses the values. This looks afterwards for the reason to give. */
+async function whyNotSaved(
+  db: D1Database,
+  before: StaffRecord | null,
+  values: NewStaff | StaffRecord,
+): Promise<StaffRefusal> {
+  const available = await findAvailability(db, before?.id ?? null, values);
+  if (!available.isCodeFree) {
+    return 'STAFF_CODE_TAKEN';
+  }
+  const { departmentId, employmentTypeId } = values;
+  if (
+    departmentId !== null &&
+    departmentId !== before?.departmentId &&
+    !available.isDepartmentOpen
+  ) {
+    return 'DEPARTMENT_UNAVAILABLE';
+  }
+  if (employmentTypeId !== before?.employmentTypeId && !available.isEmploymentTypeOpen) {
+    return 'EMPLOYMENT_TYPE_UNAVAILABLE';
+  }
+  return 'CHANGED_MEANWHILE';
 }

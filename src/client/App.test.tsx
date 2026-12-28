@@ -128,7 +128,12 @@ const menuOnScreen = () => screen.queryByRole('navigation', { name: 'เมน�
 const SESSION_ENDED = 'การเข้าใช้ครั้งก่อนสิ้นสุดแล้ว';
 
 async function openAs(staff = ordinaryStaff, path = '/me') {
-  const api = fakeApi({ ...signedInAs(staff), 'GET /api/auth/local/staff': localStaff });
+  const api = fakeApi({
+    ...signedInAs(staff),
+    'GET /api/auth/local/staff': localStaff,
+    'GET /api/staff': () => Response.json({ staff: [] }),
+    'GET /api/staff/departments': () => Response.json({ categories: [] }),
+  });
   const page = renderWithProviders(<App />, [path]);
   await screen.findByText('EX002');
   return { api, page };

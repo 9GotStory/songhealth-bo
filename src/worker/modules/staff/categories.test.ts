@@ -4,9 +4,10 @@ import {
   staffProfileResponseSchema,
 } from '@shared/schemas/staff';
 import { env } from 'cloudflare:workers';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { historyLength, historyOf } from '../../test/audit';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { historyLength, historyOf, withoutHistory } from '../../test/audit';
 import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
+import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 
 let adminId = 0;
@@ -31,21 +32,6 @@ describe.each([
 
   const categoryIn = async (response: Response) =>
     categoryResponseSchema.parse(await response.json()).category;
-
-  /** Runs `attempt` while no history can be written. */
-  async function withoutHistory(attempt: () => Response | Promise<Response>) {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await env.DB.prepare(
-      `CREATE TRIGGER refuse_history BEFORE INSERT ON audit_log
-       BEGIN SELECT RAISE(ABORT, 'no history today'); END`,
-    ).run();
-    try {
-      return await attempt();
-    } finally {
-      await env.DB.prepare('DROP TRIGGER refuse_history').run();
-      vi.restoreAllMocks();
-    }
-  }
 
   it('are added by an admin at the end of the list', async () => {
     const before = await list();
@@ -247,22 +233,12 @@ describe.each([
     ])('refuse a change that overlaps with one that %s', async (_what, overlap, body) => {
       let afterOverlap: unknown;
       const state = async () => ({ list: await list(), history: await historyLength() });
-      // The other request is complete just before this one writes, after it has read the list.
-      const DB = new Proxy(env.DB, {
-        get(db, key) {
-          if (key === 'batch') {
-            return async (statements: D1PreparedStatement[]) => {
-              expect((await overlap()).status).toBe(200);
-              afterOverlap = await state();
-              return db.batch(statements);
-            };
-          }
-          const value: unknown = Reflect.get(db, key);
-          return typeof value === 'function' ? (value.bind(db) as unknown) : value;
-        },
+      const bindings = envWithOverlap(async () => {
+        expect((await overlap()).status).toBe(200);
+        afterOverlap = await state();
       });
 
-      const response = await change(b, body(), { bindings: { ...env, DB } });
+      const response = await change(b, body(), { bindings });
       expect(response.status).toBe(409);
       expect(await errorCodeOf(response)).toBe('CHANGED_MEANWHILE');
       expect(await state()).toEqual(afterOverlap);
