@@ -12,6 +12,17 @@ Concise engineering standards enforced across this repository (used by contribut
   - `src/shared/**` — runtime-agnostic Zod schemas and domain types only; never import `react`, `hono`, `client`, or `worker`.
 - **Generated Worker types**: `.cloudflare/types/` is generated and ignored; run `pnpm cf-typegen` after changing `cloudflare.config.ts`.
 
+## Domain Modules
+
+Decided in `docs/adr/0010-domain-modules-in-one-worker.md`. The template's sample feature predates these rules and is removed when the first real module lands.
+
+- **One module per domain**: Worker code for a domain (routes, rules, SQL) lives in that domain's module; the client keeps the matching `src/client/features/<domain>/` and shared schemas are named for the same domain.
+- **One entry point**: a module exposes a single entry file; other modules import only from it, never from files inside the module.
+- **One owner per table**: only the owning module runs SQL against a table; other modules call a function the owner exposes.
+- **No cycles**: Staff, sign-in, permissions and audit history never import the modules built on them, and no two modules import each other.
+- **External services at the edge**: call LINE and Google Drive only through their adapter, and substitute a fake there in tests.
+- **Enforced by lint**: declare each module's allowed imports with `no-restricted-imports` in `eslint.config.js`, so a boundary violation fails `pnpm verify`.
+
 ## Worker API & Error Contract
 
 - **Validate at the boundary**: validate all incoming payloads with Zod (`@hono/zod-validator`) using schemas in `src/shared/schemas/`.

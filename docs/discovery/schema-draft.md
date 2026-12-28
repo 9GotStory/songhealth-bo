@@ -63,19 +63,22 @@ CREATE TABLE staff_assigned_positions (   -- ตำแหน่งที่ไ�
 
 CREATE TABLE line_bindings (          -- คำขอผูก LINE ทุกครั้ง เก็บเป็นประวัติ
   id                   INTEGER PRIMARY KEY,
-  staff_id             INTEGER NOT NULL REFERENCES staff(id),
-  line_user_id         TEXT    NOT NULL,
+  staff_id             INTEGER REFERENCES staff(id),           -- NULL = รหัสที่พิมพ์ไม่ตรงกับบุคลากรคนใด
+  entered_staff_code   TEXT    NOT NULL CHECK (length(entered_staff_code) BETWEEN 1 AND 50),
+  line_user_id         TEXT    NOT NULL CHECK (length(line_user_id) > 0),
   line_display_name    TEXT    NOT NULL DEFAULT '',
-  status               TEXT    NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+  status               TEXT    NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'revoked', 'withdrawn')),
   request_id           TEXT    NOT NULL UNIQUE,                -- กันส่งคำขอซ้ำ
   requested_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   reviewed_by_staff_id INTEGER REFERENCES staff(id),
   reviewed_at          TEXT,
-  review_note          TEXT    NOT NULL DEFAULT ''
+  review_note          TEXT    NOT NULL DEFAULT '' CHECK (length(review_note) <= 500),
+  CHECK (status NOT IN ('approved', 'revoked') OR staff_id IS NOT NULL)
 ) STRICT;
 CREATE UNIQUE INDEX line_bindings_approved_staff ON line_bindings(staff_id)     WHERE status = 'approved';
 CREATE UNIQUE INDEX line_bindings_approved_line  ON line_bindings(line_user_id) WHERE status = 'approved';
-CREATE UNIQUE INDEX line_bindings_pending_staff  ON line_bindings(staff_id)     WHERE status = 'pending';
+CREATE UNIQUE INDEX line_bindings_pending_line   ON line_bindings(line_user_id) WHERE status = 'pending';
+CREATE INDEX line_bindings_by_line ON line_bindings(line_user_id, requested_at);
 
 CREATE TABLE role_grants (            -- สิทธิ์เสริมรายคน
   staff_id            INTEGER NOT NULL REFERENCES staff(id),
@@ -95,9 +98,16 @@ CREATE TABLE role_grants (            -- สิทธิ์เสริมรา
 - **ผู้บริหารสูงสุดไม่สังกัดกลุ่มงาน:** `department_id` จึงว่างได้ ไม่สร้างกลุ่มงานปลอม
 - **ระดับไม่แยกช่อง:** "ชำนาญการ" หรือ "ปฏิบัติการ" เก็บรวมในชื่อตำแหน่งจริง
   เพราะพนักงานราชการและลูกจ้างไม่มีระดับ
-- **การผูก LINE เป็นแถว:** มีประวัติทุกคำขอ และรองรับคนที่เปลี่ยนบัญชี LINE
-  index 3 ตัวบังคับว่าบุคลากรหนึ่งคนผูกได้บัญชีเดียว บัญชี LINE หนึ่งบัญชีผูกได้คนเดียว
-  และมีคำขอค้างได้ครั้งละหนึ่ง
+- **การผูก LINE เก็บทุกคำขอ:** คำขอทุกครั้งเป็นหนึ่งแถว รวมถึงคำขอที่รหัสไม่ตรงกับบุคลากรคนใด
+  ซึ่ง `staff_id` ว่างและ admin เห็นรหัสที่พิมพ์มาใน `entered_staff_code` (ข้อ 75)
+  ผู้ขอจึงเห็นสถานะ "รออนุมัติ" เหมือนกันทุกกรณี และคนนอกแยกรหัสจริงออกจากรหัสปลอมไม่ได้
+- **ข้อบังคับของการผูก LINE:** index แบบมีเงื่อนไขบังคับว่าบุคลากรหนึ่งคนผูกได้บัญชีเดียว
+  บัญชี LINE หนึ่งบัญชีผูกได้คนเดียว และบัญชี LINE หนึ่งบัญชีมีคำขอค้างได้ครั้งละหนึ่ง
+  บุคลากรหนึ่งคนมีคำขอค้างจากหลายบัญชี LINE ได้ คนที่รู้รหัสของผู้อื่นจึงขวางเจ้าตัวไม่ได้
+  และ admin เป็นผู้เลือกว่าคำขอใดเป็นของเจ้าตัวจริง
+- **สถานะ `withdrawn`:** ผู้ขอยกเลิกคำขอของตัวเองเพื่อส่งใหม่ แถวเดิมยังอยู่
+  เพดาน 5 ครั้งต่อชั่วโมงต่อบัญชี LINE (ข้อ 57) จึงนับจากตารางนี้ได้โดยไม่ต้องมีตารางนับแยก
+- **อนุมัติคำขอที่รหัสไม่ตรง:** admin ต้องเลือกบุคลากรก่อน ฐานข้อมูลไม่ยอมให้แถวที่อนุมัติแล้วไม่มีบุคลากร
 - **สิทธิ์เป็นแถว:** การถอนสิทธิ์คือลบแถว แล้วบันทึกลง audit log
 - **ไม่ลบบุคลากร:** คนที่ย้ายออกเปลี่ยนเป็น `inactive` เพราะงานและใบลาเก่ายังอ้างถึง
 - **รหัสบุคลากรไม่สนตัวพิมพ์:** ข้อมูลเดิมมีทั้งตัวพิมพ์เล็กและพิมพ์ใหญ่
@@ -115,6 +125,7 @@ CREATE TABLE role_grants (            -- สิทธิ์เสริมรา
   และตำแหน่งที่ได้รับมอบหมายอื่นก่อนนำเข้า
 - ผู้ดูแลระบบในชีต Settings กลายเป็นแถวใน `role_grants`
 - แถวที่ผูก LINE แล้วในชีต Staff กลายเป็นแถวสถานะ `approved` ใน `line_bindings`
+  โดย `entered_staff_code` ใช้รหัสบุคลากรของคนนั้น
 
 ## กลุ่มตารางงาน
 
@@ -577,6 +588,9 @@ CREATE INDEX job_runs_by_job ON job_runs(job, started_at);
   foreign key, ช่องที่ฐานข้อมูลคำนวณเอง, ดัชนีไม่ซ้ำแบบมีเงื่อนไข, ตัวกันการแก้และลบของ `audit_log`,
   การตรวจ JSON และการลบงานที่มีไฟล์แนบ ไฟล์ทดสอบชั่วคราวไม่ได้เก็บไว้ใน repo
   เพราะจะเขียนใหม่เป็นชุดทดสอบของ migration จริง
+
+ตาราง `line_bindings` แก้ตามข้อ 75 หลังการตรวจข้างบน รุ่นที่แก้ตรวจกับ SQLite ในเครื่องแล้ว
+ยังไม่ได้รันซ้ำบน D1 แบบ local ซึ่งจะตรวจด้วยชุดทดสอบของ migration จริง
 
 ยังไม่ได้ตรวจ:
 
