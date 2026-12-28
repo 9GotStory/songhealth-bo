@@ -25,6 +25,16 @@ Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making archite
 
 For task-specific execution flows (New Project, New Feature, UI Redesign, Bug Fix, Refactoring, Maintenance), impact-driven UI Tier 1–3 selection (skip UI tools on non-UI work; require PO Design Approval before new UI surfaces or major redesigns), Graceful Degradation when skills are missing, or optional Global Skills bootstrap, read `docs/agent-workflow.md` on demand.
 
+## Working with the System Owner
+
+These rules come from the System Owner (`GLOSSARY.md`) and take precedence over `docs/agent-workflow.md`, including its shortcuts.
+
+- **Run the real skills**: every stage of the Matt Pocock workflow runs its actual skill, start to finish. Only the owner can start `/grill-with-docs`, `/to-spec`, `/to-tickets` and `/implement`, so when one is next, reply with the exact command to type. If a stage was done by hand, say so.
+- **One ticket per session**: the owner clears the session before each `/implement`. Start from the ticket, its parent spec and the decision items they cite. Before finishing, write any new agreement into `docs/discovery/decisions.md` or the next ticket, then give the command for the next ticket.
+- **Merge through pull requests**: once the owner approves and CI passes, push the branch, open the pull request and squash-merge it yourself. `main` changes only this way.
+- **Public repository**: files, issues, pull requests and commits here are readable by anyone. Use fictional people in samples and tests, and leave personal data, secrets, connection IDs of the `Legacy System` and names of the owner's other Cloudflare projects out.
+- **Thai replies, approved libraries**: reply to the owner in Thai, and get their approval before installing a new dependency.
+
 ## Hard Guardrails
 
 - **Single instruction source & Claude adapter contract**: `AGENTS.md` is the canonical single source of truth for Project Rules across Claude Code, Codex CLI, and Antigravity; `CLAUDE.md` must remain strictly a single-line cross-platform import (`@AGENTS.md`). Whenever Matt Pocock setup skills (`setup-matt-pocock-skills`) or instruction updates run, they **must update only `AGENTS.md` and never edit `CLAUDE.md`**.
