@@ -2,24 +2,32 @@ import type { Role } from '@shared/schemas/staff';
 import { describe, expect, it } from 'vitest';
 import { can } from '.';
 
-const as = (...roles: Role[]) => ({ id: 1, roles });
+type Actor = Parameters<typeof can>[0];
+
+const as = (...roles: Role[]): Actor => ({ id: 1, roles });
 
 // One group for each row of the permission table (ADR 0010).
-describe.each(['staff', 'role_grant', 'department', 'employment_type'] as const)(
-  'managing a %s',
-  (type) => {
-    it.each([
-      ['an admin', as('admin')],
-      ['an admin who also manages the schedule', as('admin', 'schedule_manager')],
-    ])('is allowed for %s', (_name, actor) => {
-      expect(can(actor, 'manage', { type })).toBe(true);
-    });
+describe.each([
+  ['managing a staff', (actor: Actor) => can(actor, 'manage', { type: 'staff' })],
+  ['managing a role_grant', (actor: Actor) => can(actor, 'manage', { type: 'role_grant' })],
+  ['managing a department', (actor: Actor) => can(actor, 'manage', { type: 'department' })],
+  [
+    'managing an employment_type',
+    (actor: Actor) => can(actor, 'manage', { type: 'employment_type' }),
+  ],
+  ['reading the audit_log', (actor: Actor) => can(actor, 'read', { type: 'audit_log' })],
+])('%s', (_what, isAllowed) => {
+  it.each([
+    ['an admin', as('admin')],
+    ['an admin who also manages the schedule', as('admin', 'schedule_manager')],
+  ])('is allowed for %s', (_name, actor) => {
+    expect(isAllowed(actor)).toBe(true);
+  });
 
-    it.each([
-      ['someone without a Role Grant', as()],
-      ['a schedule manager', as('schedule_manager')],
-    ])('is refused for %s', (_name, actor) => {
-      expect(can(actor, 'manage', { type })).toBe(false);
-    });
-  },
-);
+  it.each([
+    ['someone without a Role Grant', as()],
+    ['a schedule manager', as('schedule_manager')],
+  ])('is refused for %s', (_name, actor) => {
+    expect(isAllowed(actor)).toBe(false);
+  });
+});

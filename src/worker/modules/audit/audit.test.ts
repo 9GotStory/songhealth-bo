@@ -1,0 +1,255 @@
+import { changeListResponseSchema } from '@shared/schemas/audit';
+import { env } from 'cloudflare:workers';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../../app';
+import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
+import { addStaff } from '../../test/staff';
+
+let adminId = 0;
+let admin = '';
+
+beforeAll(async () => {
+  adminId = await addStaff({ roles: ['admin'] });
+  admin = await signInAs(adminId);
+});
+
+async function read(query = '', cookie = admin) {
+  const response = await get(`/api/audit${query}`, cookie);
+  expect(response.status).toBe(200);
+  return changeListResponseSchema.parse(await response.json());
+}
+
+const addDepartment = async (name: string, cookie = admin) => {
+  const response = await sendJson('POST', '/api/staff/departments', { name }, { cookie });
+  expect(response.status).toBe(201);
+  const { category } = (await response.json()) as { category: { id: number } };
+  return category.id;
+};
+
+describe('reading the history', () => {
+  it('tells who did what to which item, when, and the values before and after, newest first', async () => {
+    const id = await addDepartment('กลุ่มงานทดสอบ');
+    const started = Date.now();
+    await sendJson(
+      'PATCH',
+      `/api/staff/departments/${id}`,
+      { name: 'กลุ่มงานชื่อใหม่', isActive: false },
+      { cookie: admin },
+    );
+
+    const [renamed, added] = (await read()).changes;
+    expect(renamed).toMatchObject({
+      actor: { kind: 'staff', staffId: adminId },
+      action: 'department.update',
+      entityType: 'department',
+      entityId: id,
+      before: { name: 'กลุ่มงานทดสอบ', isActive: true },
+      after: { name: 'กลุ่มงานชื่อใหม่', isActive: false },
+      note: '',
+    });
+    expect(Math.abs(Date.parse(renamed?.occurredAt ?? '') - started)).toBeLessThan(60_000);
+    expect(added).toMatchObject({
+      action: 'department.create',
+      entityId: id,
+      before: null,
+      after: { name: 'กลุ่มงานทดสอบ', isActive: true },
+    });
+  });
+});
+
+it.each([
+  ['someone without a Role Grant', []],
+  ['a schedule manager', ['schedule_manager']],
+])('is closed to %s', async (_who, roles) => {
+  const cookie = await signInAs(await addStaff({ roles }));
+  // What makes no sense is refused for the same reason, so nobody learns more.
+  for (const query of ['', '?type=nonsense']) {
+    const response = await get(`/api/audit${query}`, cookie);
+    expect(response.status).toBe(403);
+    expect(await errorCodeOf(response)).toBe('FORBIDDEN');
+  }
+});
+
+/** Adds rows that no route can write yet, or faster than through one. */
+const addRows = (count: number, { actor = adminId, after = {} as object } = {}) =>
+  env.DB.batch(
+    Array.from({ length: count }, () =>
+      env.DB.prepare(
+        `INSERT INTO audit_log (actor_kind, actor_staff_id, action, entity_type, entity_id, after_json)
+         VALUES ('staff', ?1, 'department.create', 'department', '1', ?2)`,
+      ).bind(actor, JSON.stringify(after)),
+    ),
+  );
+
+describe('a long history', () => {
+  it('comes 50 at a time, and nothing is repeated or skipped while more is added', async () => {
+    const actor = await addStaff();
+    await addRows(101, { actor });
+
+    const first = await read(`?actor=${actor}`);
+    expect(first.changes).toHaveLength(50);
+    await addRows(3, { actor });
+    const second = await read(`?actor=${actor}&before=${first.nextBefore}`);
+    expect(second.changes).toHaveLength(50);
+    const last = await read(`?actor=${actor}&before=${second.nextBefore}`);
+    expect(last.changes).toHaveLength(1);
+    expect(last.nextBefore).toBeNull();
+
+    const ids = [first, second, last].flatMap(({ changes }) => changes.map(({ id }) => id));
+    expect(new Set(ids).size).toBe(101);
+    expect(ids).toEqual(ids.toSorted((a, b) => b - a));
+  });
+
+  it('offers nothing more when exactly one page is left', async () => {
+    const actor = await addStaff();
+    await addRows(50, { actor });
+    const page = await read(`?actor=${actor}`);
+    expect(page.changes).toHaveLength(50);
+    expect(page.nextBefore).toBeNull();
+  });
+});
+
+describe('filters', () => {
+  it('narrow the history by the kind of item, by who did it, and by both', async () => {
+    const other = await signInAs(await addStaff({ roles: ['admin'] }));
+    const actor = await addStaff({ roles: ['admin'] });
+    const cookie = await signInAs(actor);
+    const person = await addStaff();
+    const mine = await addDepartment('ของผู้ทำคนนี้', cookie);
+    const theirs = await addDepartment('ของผู้ทำอีกคน', other);
+    await sendJson('PUT', `/api/staff/${person}/roles/schedule_manager`, undefined, { cookie });
+
+    const found = async (query: string) =>
+      (await read(query)).changes.map(({ action, entityId }) => `${action} ${entityId}`);
+
+    expect(await found(`?actor=${actor}`)).toEqual([
+      `role_grant.create ${person}`,
+      `department.create ${mine}`,
+    ]);
+    expect(await found(`?actor=${actor}&type=department`)).toEqual([`department.create ${mine}`]);
+    expect((await found('?type=department')).slice(0, 2)).toEqual([
+      `department.create ${theirs}`,
+      `department.create ${mine}`,
+    ]);
+    expect(await found(`?actor=${person}`)).toEqual([]);
+  });
+
+  it.each(['type=session', 'actor=someone', 'actor=0', 'before=-1', 'before=x'])(
+    'refuse %s',
+    async (query) => {
+      const response = await get(`/api/audit?${query}`, admin);
+      expect(response.status).toBe(400);
+      expect(await errorCodeOf(response)).toBe('VALIDATION_ERROR');
+    },
+  );
+});
+
+it('gives every kind of change that the system records, with its values', async () => {
+  const actor = await addStaff({ roles: ['admin'] });
+  const cookie = await signInAs(actor);
+  const send = async (
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    body?: unknown,
+  ) => {
+    const response = await sendJson(method, `/api/staff${path}`, body, { cookie });
+    expect(response.ok, `${method} ${path}`).toBe(true);
+    return (await response.json()) as { staff: { id: number }; category: { id: number } };
+  };
+
+  const type = (await send('POST', '/employment-types', { name: 'ประเภททดสอบ' })).category.id;
+  await send('PATCH', `/employment-types/${type}`, { afterId: null });
+  const values = {
+    code: 'HISTORY-1',
+    prefix: 'นาง',
+    firstName: 'ประวัติ',
+    lastName: 'ทดสอบ',
+    departmentId: null,
+    position: 'เจ้าพนักงานธุรการ',
+    assignedPositions: ['เลขานุการ', 'กรรมการ'],
+    employmentTypeId: type,
+    birthDate: '1990-02-28',
+  };
+  const person = (await send('POST', '', values)).staff.id;
+  await send('PATCH', `/${person}`, { status: 'inactive', birthDate: null });
+  await send('PUT', `/${person}/roles/admin`);
+  await send('DELETE', `/${person}/roles/admin`);
+
+  const { changes } = await read(`?actor=${actor}`);
+  expect(changes.map(({ action, entityId, before, after }) => [action, entityId, before, after]))
+    // Newest first.
+    .toEqual([
+      ['role_grant.delete', person, { role: 'admin' }, null],
+      ['role_grant.create', person, null, { role: 'admin' }],
+      [
+        'staff.update',
+        person,
+        { ...values, status: 'active' },
+        { ...values, status: 'inactive', birthDate: null },
+      ],
+      ['staff.create', person, null, { ...values, status: 'active' }],
+      [
+        'employment_type.update',
+        type,
+        { name: 'ประเภททดสอบ', isActive: true, position: 2 },
+        { name: 'ประเภททดสอบ', isActive: true, position: 1 },
+      ],
+      ['employment_type.create', type, null, { name: 'ประเภททดสอบ', isActive: true }],
+    ]);
+});
+
+describe('secrets', () => {
+  it('stay out, even when a row was written with one', async () => {
+    const actor = await addStaff();
+    await addRows(1, {
+      actor,
+      after: {
+        name: 'กลุ่มงานที่แสดงได้',
+        token: 'secret-token',
+        token_hash: 'secret-hash',
+        sessionHash: 'secret-session',
+        lineUserId: 'secret-line-account',
+        nested: { password: 'secret-password' },
+      },
+    });
+
+    const response = await get(`/api/audit?actor=${actor}`, admin);
+    const text = await response.text();
+    expect(text).toContain('กลุ่มงานที่แสดงได้');
+    expect(text).not.toContain('secret');
+  });
+
+  it('of a real session are nowhere in the whole history', async () => {
+    const person = await addStaff({ roles: ['admin'] });
+    const cookie = await signInAs(person);
+    await addDepartment('ก่อนออกจากระบบ', cookie);
+    const { results } = await env.DB.prepare(
+      'SELECT token_hash AS hash FROM sessions WHERE staff_id = ?1',
+    )
+      .bind(person)
+      .all<{ hash: string }>();
+    expect(results).toHaveLength(1);
+    await sendJson('POST', '/api/auth/sign-out', undefined, { cookie });
+
+    const text = await (await get('/api/audit', admin)).text();
+    expect(text).toContain('ก่อนออกจากระบบ');
+    expect(text).not.toContain(results[0]?.hash);
+    expect(text).not.toContain(cookie.split('=')[1]);
+  });
+});
+
+it('has no route that changes or deletes it', async () => {
+  const before = await read();
+  const id = before.changes[0]?.id;
+
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
+    for (const path of ['/api/audit', `/api/audit/${id}`]) {
+      const response = await sendJson(method, path, { note: 'แก้แล้ว' }, { cookie: admin });
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
+  }
+  const routes = app.routes.filter(({ path }) => path.startsWith('/api/audit'));
+  // `ALL` entries are middleware.
+  expect(routes.filter(({ method }) => !['ALL', 'GET'].includes(method))).toEqual([]);
+  expect(await read()).toEqual(before);
+});

@@ -5,9 +5,11 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import type { AppEnv } from './lib/app-env';
 import { requireOwnOrigin } from './lib/own-origin';
+import { auditRoutes } from './modules/audit/routes';
 import { authRoutes } from './modules/auth/routes';
 import { requireSession } from './modules/auth/session';
 import { healthRoutes } from './modules/health/routes';
+import { requirePermission } from './modules/permissions';
 import { staffRoutes } from './modules/staff/routes';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -68,7 +70,10 @@ baseApp.onError((err, c) => {
 const apiRoutes = new Hono<AppEnv>()
   .route('/health', healthRoutes)
   .route('/auth', authRoutes)
-  .route('/staff', staffRoutes);
+  .route('/staff', staffRoutes)
+  // Asked here, because `audit` sits below every Module that keeps a history and imports none.
+  .use('/audit/*', requirePermission('read', { type: 'audit_log' }))
+  .route('/audit', auditRoutes);
 
 const app = baseApp.route('/api', apiRoutes);
 
