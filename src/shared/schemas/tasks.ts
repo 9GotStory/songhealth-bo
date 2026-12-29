@@ -55,10 +55,23 @@ export const monthScheduleResponseSchema = z.object({
 
 export type MonthSchedule = z.infer<typeof monthScheduleResponseSchema>;
 
+/** What can be done with one Task. */
+export const taskActionSchema = z.enum(['edit', 'confirm', 'cancel', 'restore']);
+
+export type TaskAction = z.infer<typeof taskActionSchema>;
+
 /** One Task on its own page. */
 export const taskDetailsSchema = taskSchema.extend({
-  /** In UTC. */
+  assignees: z.array(
+    taskPersonSchema.extend({
+      /** Whether they still work here. */
+      isActive: z.boolean(),
+    }),
+  ),
+  /** In UTC. It is also the version of the Task: no two of its changes have the same one. */
   updatedAt: z.iso.datetime(),
+  /** What the one who asks may do with it as it is now. */
+  actions: z.array(taskActionSchema),
 });
 
 export type TaskDetails = z.infer<typeof taskDetailsSchema>;
@@ -70,6 +83,8 @@ export const taskValuesSchema = taskSchema
   .omit({ id: true, assignees: true, creator: true })
   .extend({ assigneeIds: z.array(z.number().int().positive()) });
 
+export type TaskValues = z.infer<typeof taskValuesSchema>;
+
 export const TASK_TITLE_MAX_LENGTH = 300;
 export const TASK_LOCATION_MAX_LENGTH = 200;
 export const TASK_DESCRIPTION_MAX_LENGTH = 5000;
@@ -80,11 +95,25 @@ export const TASK_YEARS_AHEAD_MAX = 2;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** What is wrong with the days of a new Task, by field. A day that has passed is not. */
+type Days = Pick<Task, 'startDate' | 'endDate'>;
+
+export interface DayProblems {
+  startDate?: 'TOO_FAR_AHEAD';
+  endDate?: 'BEFORE_START' | 'TOO_LONG';
+}
+
+/**
+ * What is wrong with the days of a Task, by field. A day that has passed is not, and neither are the
+ * days that the Task already has: an Imported Task may be longer than a new one.
+ */
 export function problemsOfDays(
-  { startDate, endDate }: Pick<Task, 'startDate' | 'endDate'>,
+  { startDate, endDate }: Days,
   today: string,
-): { startDate?: 'TOO_FAR_AHEAD'; endDate?: 'BEFORE_START' | 'TOO_LONG' } {
+  current?: Days,
+): DayProblems {
+  if (startDate === current?.startDate && endDate === current.endDate) {
+    return {};
+  }
   // Dates compare as text, so it does not matter that 29 February is missing in the year it leads to.
   const lastStart = `${Number(today.slice(0, 4)) + TASK_YEARS_AHEAD_MAX}${today.slice(4)}`;
   const days = (Date.parse(endDate) - Date.parse(startDate)) / DAY_MS + 1;
@@ -112,38 +141,76 @@ export function problemsOfHours({ startTime, endTime }: Pick<Task, 'startTime' |
 /** Far more than work here. It bounds what one request can write. */
 const ASSIGNEES_MAX = 500;
 
+/** What the form of a Task sends. */
+const taskInputFields = {
+  title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+  startDate: z.iso.date(),
+  endDate: z.iso.date(),
+  startTime: clockTimeSchema.nullable(),
+  endTime: clockTimeSchema.nullable(),
+  location: z.string().trim().max(TASK_LOCATION_MAX_LENGTH),
+  description: z.string().trim().max(TASK_DESCRIPTION_MAX_LENGTH),
+  /** Cancelling is a change of its own. */
+  status: taskStatusSchema.exclude(['cancelled']),
+  isAllStaff: z.boolean(),
+  /** In the order the Task shows them. */
+  assigneeIds: z
+    .array(z.number().int().positive())
+    .max(ASSIGNEES_MAX)
+    .refine((ids) => new Set(ids).size === ids.length),
+};
+
+/** Refuses what no field is wrong with alone. The days have a rule that needs more than this. */
+function checkTogether(
+  task: Pick<TaskValues, 'startTime' | 'endTime' | 'isAllStaff' | 'assigneeIds'>,
+  context: z.RefinementCtx,
+  dayProblems: DayProblems = {},
+) {
+  const problems = {
+    ...dayProblems,
+    ...problemsOfHours(task),
+    ...(task.isAllStaff && task.assigneeIds.length > 0 && { assigneeIds: 'NOT_WITH_ALL_STAFF' }),
+  };
+  for (const [field, message] of Object.entries(problems)) {
+    context.addIssue({ code: 'custom', path: [field], message });
+  }
+}
+
 /** Only the title, the first day and the status must be given. */
 export const newTaskSchema = z
   .object({
-    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
-    startDate: z.iso.date(),
+    ...taskInputFields,
     /** The day it starts when left out. */
-    endDate: z.iso.date().optional(),
-    startTime: clockTimeSchema.nullable().default(null),
-    endTime: clockTimeSchema.nullable().default(null),
-    location: z.string().trim().max(TASK_LOCATION_MAX_LENGTH).default(''),
-    description: z.string().trim().max(TASK_DESCRIPTION_MAX_LENGTH).default(''),
-    status: taskStatusSchema.exclude(['cancelled']),
-    isAllStaff: z.boolean().default(false),
-    /** In the order the Task shows them. */
-    assigneeIds: z
-      .array(z.number().int().positive())
-      .max(ASSIGNEES_MAX)
-      .refine((ids) => new Set(ids).size === ids.length)
-      .default([]),
-  })
-  .refine(({ isAllStaff, assigneeIds }) => !isAllStaff || assigneeIds.length === 0, {
-    path: ['assigneeIds'],
+    endDate: taskInputFields.endDate.optional(),
+    startTime: taskInputFields.startTime.default(null),
+    endTime: taskInputFields.endTime.default(null),
+    location: taskInputFields.location.default(''),
+    description: taskInputFields.description.default(''),
+    isAllStaff: taskInputFields.isAllStaff.default(false),
+    assigneeIds: taskInputFields.assigneeIds.default([]),
   })
   .transform(({ endDate, ...task }) => ({ ...task, endDate: endDate ?? task.startDate }))
-  .superRefine((task, context) => {
-    const problems = { ...problemsOfDays(task, thaiToday()), ...problemsOfHours(task) };
-    for (const [field, message] of Object.entries(problems)) {
-      context.addIssue({ code: 'custom', path: [field], message });
-    }
-  });
+  .superRefine((task, context) => checkTogether(task, context, problemsOfDays(task, thaiToday())));
 
 export type NewTask = z.output<typeof newTaskSchema>;
+
+/** The `updatedAt` of the Task that the person had before them. */
+const seenVersion = { updatedAt: z.iso.datetime() };
+
+/**
+ * Every field again, so that none is emptied by being forgotten. What is wrong with the days depends on
+ * those that the Task has, so it is found once the Task is read.
+ */
+export const taskEditSchema = z
+  .object({ ...taskInputFields, ...seenVersion })
+  .superRefine((task, context) => checkTogether(task, context));
+
+export type TaskEdit = z.output<typeof taskEditSchema>;
+
+/** Confirms, cancels or restores a Task. */
+export const taskStatusChangeSchema = z.object({ status: taskStatusSchema, ...seenVersion });
+
+export type TaskStatusChange = z.infer<typeof taskStatusChangeSchema>;
 
 export const newTaskResponseSchema = z.object({ id: z.number().int().positive() });
 

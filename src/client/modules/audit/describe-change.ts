@@ -153,6 +153,14 @@ const REVIEWS: Record<Extract<Change, { entityType: 'line_binding' }>['action'],
   'line_binding.revoke': 'ถอนการผูก LINE',
 };
 
+const TASK_VERBS: Record<Extract<Change, { entityType: 'task' }>['action'], string> = {
+  'task.create': 'เพิ่ม',
+  'task.update': 'แก้ไข',
+  'task.confirm': 'ยืนยัน',
+  'task.cancel': 'ยกเลิก',
+  'task.restore': 'กู้',
+};
+
 export function describeChange(change: Change, names: Names): ChangeInWords {
   switch (change.entityType) {
     case 'role_grant': {
@@ -195,7 +203,7 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
       // The history keeps the title, because the Task itself may be gone.
       const title = (change.after ?? change.before)?.title ?? `(เลขที่ ${change.entityId})`;
       return {
-        title: `${verbOf(change)}${TYPE_LABELS.task} ${title}`,
+        title: `${TASK_VERBS[change.action]}${TYPE_LABELS.task} ${title}`,
         values: changedValues(taskFields(names), change.before, change.after),
       };
     }

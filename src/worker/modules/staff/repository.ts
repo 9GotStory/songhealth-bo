@@ -59,22 +59,22 @@ export async function findStaffIdByCode(db: D1Database, code: string): Promise<n
   return db.prepare('SELECT id FROM staff WHERE staff_code = ?1').bind(code).first<number>('id');
 }
 
-/** The names behind these ids, by id. Those who no longer work here keep theirs. */
+/** The names behind these ids, by id. Those who no longer work here keep theirs, and are told apart. */
 export async function listStaffNames(
   db: D1Database,
   staffIds: number[],
-): Promise<Map<number, string>> {
+): Promise<Map<number, { name: string; isActive: boolean }>> {
   const { results } = await db
     .prepare(
-      `SELECT id, prefix || first_name || ' ' || last_name AS name
+      `SELECT id, prefix || first_name || ' ' || last_name AS name, status = 'active' AS isActive
          FROM staff
         WHERE id IN (SELECT value FROM json_each(?1))
         LIMIT json_array_length(?1)`,
     )
     .bind(JSON.stringify([...new Set(staffIds)]))
-    .all<{ id: number; name: string }>();
+    .all<{ id: number; name: string; isActive: number }>();
 
-  return new Map(results.map(({ id, name }) => [id, name]));
+  return new Map(results.map(({ id, name, isActive }) => [id, { name, isActive: isActive === 1 }]));
 }
 
 /** Whether every one of these ids is someone who works here. No id may stand twice. */

@@ -1,11 +1,13 @@
 import type { StaffDirectoryEntry } from '@shared/schemas/staff';
+import type { TaskDetails } from '@shared/schemas/tasks';
+import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
-import { TaskFormPage } from './task-form-page';
+import { EditTaskPage, TaskFormPage } from './task-form-page';
 import { TaskPage } from './task-page';
 
 // Still Tuesday 15 December in UTC, and already Wednesday the 16th in Thailand.
@@ -37,7 +39,7 @@ const CALM = person(3, 'นายทดลอง ใจเย็น', 'กลุ
 
 const directoryOf = (staff: StaffDirectoryEntry[]) => () => Response.json({ staff });
 
-const SAVED_TASK = {
+const SAVED_TASK: TaskDetails = {
   id: 41,
   title: 'ประชุมทีม',
   startDate: '2026-12-18',
@@ -51,6 +53,7 @@ const SAVED_TASK = {
   assignees: [],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
   updatedAt: '2026-12-15T17:30:00.000Z',
+  actions: ['edit', 'cancel'],
 };
 
 const DIRECTORY = 'GET /api/staff/directory';
@@ -65,7 +68,11 @@ function Address() {
 const address = () => screen.getByRole('status', { name: 'ที่อยู่' }).textContent;
 
 /** Opens the form. `sent` holds the body of each request to save. */
-async function openForm(answers: Parameters<typeof fakeApi>[0] = {}, state?: object) {
+async function openForm(
+  answers: Parameters<typeof fakeApi>[0] = {},
+  state?: object,
+  pathname = '/new-task',
+) {
   const user = userEvent.setup();
   const sent: unknown[] = [];
   const api = fakeApi({
@@ -83,10 +90,11 @@ async function openForm(answers: Parameters<typeof fakeApi>[0] = {}, state?: obj
       <Routes>
         <Route path="/new-task" element={<TaskFormPage />} />
         <Route path="/tasks/:id" element={<TaskPage />} />
+        <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
       </Routes>
       <Address />
     </>,
-    [{ pathname: '/new-task', state }],
+    [{ pathname, state }],
   );
   return { user, api, sent };
 }
@@ -397,5 +405,205 @@ describe('opening the form', () => {
     for (const name of ['ตารางงาน', 'ยกเลิกการเพิ่ม']) {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/tasks?month=2027-03');
     }
+  });
+});
+
+describe('editing a task', () => {
+  const TASK_PATH = 'GET /api/tasks/41';
+  const SAVE = 'PUT /api/tasks/41';
+  const NEWER = '2026-12-16T02:00:00.000Z';
+
+  const KEPT: TaskDetails = {
+    ...SAVED_TASK,
+    title: 'ลงพื้นที่',
+    startDate: '2026-12-10',
+    endDate: '2026-12-11',
+    startTime: '09:00',
+    location: 'ศาลาตัวอย่าง',
+    description: 'เตรียมอุปกรณ์',
+    assignees: [
+      { id: 6, name: 'นายจำลอง ย้ายแล้ว', isActive: false },
+      { id: CALM.id, name: CALM.name, isActive: true },
+    ],
+  };
+  const answerWith =
+    (values: Partial<TaskDetails> = {}) =>
+    () =>
+      Response.json({ task: { ...KEPT, ...values } });
+
+  async function openEdit(task: Partial<TaskDetails> = {}, state?: object) {
+    const saved: unknown[] = [];
+    const opened = await openForm(
+      {
+        [TASK_PATH]: answerWith(task),
+        [SAVE]: (body) => {
+          saved.push(body);
+          const { title, status } = body as TaskDetails;
+          const after = answerWith({ title, status, updatedAt: NEWER });
+          opened.api[TASK_PATH] = after;
+          return after();
+        },
+      },
+      state,
+      '/tasks/41/edit',
+    );
+    return { ...opened, saved };
+  }
+
+  it('starts from the values of the task, and sends all of them with the version it saw', async () => {
+    const { user, saved } = await openEdit();
+    expect(await titleField()).toHaveValue('ลงพื้นที่');
+    expect(screen.getByRole('heading', { level: 1, name: 'แก้ไขงาน' })).toBeInTheDocument();
+    expect(dateButton('วันเริ่ม')).toHaveAccessibleName('วันเริ่ม พฤหัสบดี 10 ธันวาคม 2569');
+    expect(dateButton('วันสิ้นสุด')).toHaveAccessibleName(/11 ธันวาคม 2569/);
+    expect(field('เวลาเริ่ม')).toHaveValue('09:00');
+    expect(chosen()).toEqual(['นายจำลอง ย้ายแล้ว', CALM.name]);
+
+    await user.clear(await titleField());
+    await user.type(await titleField(), 'ลงพื้นที่รอบสอง');
+    // A confirmed task has nothing left to choose.
+    expect(screen.queryByRole('button', { name: /ร่าง|ยืนยัน/ })).not.toBeInTheDocument();
+    await user.click(button('บันทึกงาน'));
+
+    expect(await screen.findByText('บันทึกงาน ลงพื้นที่รอบสอง แล้ว')).toBeInTheDocument();
+    expect(address()).toBe('/tasks/41');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ลงพื้นที่รอบสอง');
+    expect(saved).toEqual([
+      {
+        title: 'ลงพื้นที่รอบสอง',
+        startDate: '2026-12-10',
+        endDate: '2026-12-11',
+        startTime: '09:00',
+        endTime: null,
+        location: 'ศาลาตัวอย่าง',
+        description: 'เตรียมอุปกรณ์',
+        status: 'confirmed',
+        isAllStaff: false,
+        assigneeIds: [6, CALM.id],
+        updatedAt: KEPT.updatedAt,
+      },
+    ]);
+  });
+
+  it('marks an assignee who has left, who can be taken out and not chosen again', async () => {
+    const { user, saved } = await openEdit();
+    await titleField();
+    const people = screen.getByRole('group', { name: /^ผู้รับผิดชอบ/ });
+    expect(within(people).getAllByText('ไม่ปฏิบัติงาน')).toHaveLength(1);
+    await user.click(button('เอา นายจำลอง ย้ายแล้ว ออก'));
+    expect(screen.queryByRole('checkbox', { name: /^นายจำลอง/ })).not.toBeInTheDocument();
+    await user.click(button('บันทึกงาน'));
+    await waitFor(() => expect(saved).toMatchObject([{ assigneeIds: [CALM.id] }]));
+  });
+
+  it.each([
+    ['บันทึกเป็นร่าง', 'draft', 'บันทึกร่างงาน ลงพื้นที่ แล้ว'],
+    ['บันทึกและยืนยัน', 'confirmed', 'บันทึกและยืนยันงาน ลงพื้นที่ แล้ว'],
+  ])('keeps a draft or confirms it: %s', async (name, status, message) => {
+    const { user, saved } = await openEdit({ status: 'draft', actions: ['edit', 'confirm'] });
+    await titleField();
+    await user.click(button(name));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(saved).toMatchObject([{ status }]);
+  });
+
+  it('lets a long Imported Task keep its days, and limits only new ones', async () => {
+    const long = { startDate: '2026-10-01', endDate: '2026-12-11', creator: null };
+    const { user, saved } = await openEdit(long);
+    await titleField();
+    await pickDate(user, 'วันสิ้นสุด', /^เสาร์ 12 /);
+    await user.click(button('บันทึกงาน'));
+    expect(dateButton('วันสิ้นสุด')).toHaveAccessibleDescription(/งานหนึ่งยาวได้ไม่เกิน 31 วัน/);
+    expect(saved).toEqual([]);
+
+    await pickDate(user, 'วันสิ้นสุด', /^ศุกร์ 11 /);
+    await user.click(button('บันทึกงาน'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+  });
+
+  it('keeps what was typed when someone else saved first, until the latest is asked for', async () => {
+    const { user, api, saved } = await openEdit();
+    const save = api[SAVE]!;
+    await user.type(await titleField(), ' ของฉัน');
+    api[SAVE] = errorAnswer(409, 'CHANGED_MEANWHILE');
+    api[TASK_PATH] = answerWith({ title: 'ของคนอื่น', updatedAt: NEWER });
+    await user.click(button('บันทึกงาน'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('มีคนแก้งานนี้ไปก่อนแล้ว');
+    expect(alert).toHaveFocus();
+    expect(field('ชื่องาน')).toHaveValue('ลงพื้นที่ ของฉัน');
+
+    api[SAVE] = save;
+    await user.click(button('โหลดข้อมูลล่าสุด'));
+    await waitFor(() => expect(field('ชื่องาน')).toHaveValue('ของคนอื่น'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('โหลดข้อมูลล่าสุดแล้ว').closest('[role=status]')).toHaveFocus();
+    await user.click(button('บันทึกงาน'));
+    await waitFor(() => expect(saved).toMatchObject([{ title: 'ของคนอื่น', updatedAt: NEWER }]));
+  });
+
+  it('keeps what was typed when someone comes back to the tab', async () => {
+    const { user, api, saved } = await openEdit();
+    await user.type(await titleField(), ' ต่อ');
+    api[TASK_PATH] = answerWith({ title: 'ของคนอื่น', updatedAt: NEWER });
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await user.click(button('บันทึกงาน'));
+    await waitFor(() =>
+      expect(saved).toMatchObject([{ title: 'ลงพื้นที่ ต่อ', updatedAt: KEPT.updatedAt }]),
+    );
+    focusManager.setFocused(undefined);
+  });
+
+  it.each([
+    ['cancelled', { status: 'cancelled', actions: ['restore'] }, 'กู้งานกลับก่อน'],
+    ['of someone else', { actions: [] }, 'ผู้สร้างกับผู้ดูแลตารางงาน'],
+  ] as [string, Partial<TaskDetails>, string][])(
+    'is not offered for a task that is %s',
+    async (_what, task, reason) => {
+      await openEdit(task);
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'แก้ไขงานนี้ไม่ได้' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(reason))).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'กลับไปหน้าของงาน' })).toHaveAttribute(
+        'href',
+        '/tasks/41',
+      );
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['one that does not exist, or a draft of someone else', '/tasks/41/edit'],
+    ['an address that names none', '/tasks/abc/edit'],
+  ])('is not possible without a task: %s', async (_what, pathname) => {
+    await openForm({ [TASK_PATH]: errorAnswer(404, 'TASK_NOT_FOUND') }, undefined, pathname);
+    expect(await screen.findByRole('heading', { level: 1, name: 'ไม่พบงานนี้' })).toBeInTheDocument();
+  });
+
+  it('says so when the task does not load, and loads it again on request', async () => {
+    const { user, api } = await openForm(
+      { [TASK_PATH]: noConnection },
+      undefined,
+      '/tasks/41/edit',
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('เปิดฟอร์มแก้ไขงานไม่สำเร็จ');
+    api[TASK_PATH] = answerWith();
+    await user.click(button('โหลดฟอร์มอีกครั้ง'));
+    expect(await titleField()).toHaveValue('ลงพื้นที่');
+    expect(screen.queryByText('โหลดข้อมูลล่าสุดแล้ว')).not.toBeInTheDocument();
+  });
+
+  it('leads back to the task, and from there to the month that it came from', async () => {
+    const { user } = await openEdit({}, { schedule: '?month=2027-03' });
+    await titleField();
+    expect(screen.getByRole('link', { name: 'ลงพื้นที่' })).toHaveAttribute('href', '/tasks/41');
+    await user.click(screen.getByRole('link', { name: 'ยกเลิกการแก้ไข' }));
+    expect(await screen.findByRole('link', { name: 'ตารางงาน' })).toHaveAttribute(
+      'href',
+      '/tasks?month=2027-03',
+    );
   });
 });

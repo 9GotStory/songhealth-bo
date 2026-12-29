@@ -205,11 +205,45 @@ it('gives every kind of change that the system records, with its values', async 
   };
   const added = await sendJson('POST', '/api/tasks', task, { cookie });
   const { id: taskId } = (await added.json()) as { id: number };
+  /** Changes the Task as it is now. */
+  const changeTask = async (path: string, change: object) => {
+    const response = await get(`/api/tasks/${taskId}`, cookie);
+    const { task: seen } = (await response.json()) as { task: { updatedAt: string } };
+    const body = { ...change, updatedAt: seen.updatedAt };
+    const changed = await sendJson('PUT', `/api/tasks/${taskId}${path}`, body, { cookie });
+    expect(changed.status).toBe(200);
+  };
+  const edited = { ...task, title: 'งานที่แก้แล้ว', assigneeIds: [person, actor] };
+  await send('PATCH', `/${person}`, { status: 'active' });
+  await changeTask('', edited);
+  await changeTask('/status', { status: 'confirmed' });
+  await changeTask('/status', { status: 'cancelled' });
+  await changeTask('/status', { status: 'confirmed' });
 
   const { changes } = await read(`?actor=${actor}`);
   expect(changes.map(({ action, entityId, before, after }) => [action, entityId, before, after]))
     // Newest first.
     .toEqual([
+      [
+        'task.restore',
+        taskId,
+        { ...edited, status: 'cancelled' },
+        { ...edited, status: 'confirmed' },
+      ],
+      [
+        'task.cancel',
+        taskId,
+        { ...edited, status: 'confirmed' },
+        { ...edited, status: 'cancelled' },
+      ],
+      ['task.confirm', taskId, edited, { ...edited, status: 'confirmed' }],
+      ['task.update', taskId, task, edited],
+      [
+        'staff.update',
+        person,
+        { ...values, status: 'inactive', birthDate: null },
+        { ...values, status: 'active', birthDate: null },
+      ],
       ['task.create', taskId, null, task],
       ['role_grant.delete', person, { role: 'admin' }, null],
       ['role_grant.create', person, null, { role: 'admin' }],

@@ -1,13 +1,24 @@
-import { TASKS_PER_MONTH, type NewTask, type Task, type TaskDetails } from '@shared/schemas/tasks';
+import {
+  TASKS_PER_MONTH,
+  taskValuesSchema,
+  type NewTask,
+  type Task,
+  type TaskValues,
+} from '@shared/schemas/tasks';
 import { recordChange } from '../audit';
 
 /** A Task that names its people by id, since their names belong to the `staff` Module. */
-export type RecordOf<Shown extends Task> = Omit<Shown, 'assignees' | 'creator'> & {
+export interface TaskRecord extends Omit<Task, 'assignees' | 'creator'> {
   assigneeIds: number[];
   creatorId: number | null;
-};
+}
 
-type RowOf<Shown extends Task> = Omit<RecordOf<Shown>, 'isAllStaff' | 'assigneeIds'> & {
+/** One as it was at a certain moment, which `updatedAt` tells. */
+export interface VersionedTaskRecord extends TaskRecord {
+  updatedAt: string;
+}
+
+type RowOf<Kept extends TaskRecord> = Omit<Kept, 'isAllStaff' | 'assigneeIds'> & {
   isAllStaff: number;
   assigneeIds: string;
 };
@@ -32,7 +43,7 @@ export async function listTasksOfMonth(
   db: D1Database,
   month: string,
   { staffId, readsEveryDraft }: DraftReader,
-): Promise<RecordOf<Task>[]> {
+): Promise<TaskRecord[]> {
   const { results } = await db
     .prepare(
       `SELECT id, title,
@@ -50,7 +61,7 @@ export async function listTasksOfMonth(
         LIMIT ?2`,
     )
     .bind(month, TASKS_PER_MONTH + 1, staffId, readsEveryDraft ? 1 : 0)
-    .all<RowOf<Task>>();
+    .all<RowOf<TaskRecord>>();
 
   return results.map(readRow);
 }
@@ -60,7 +71,7 @@ export async function findTask(
   db: D1Database,
   id: number,
   { staffId, readsEveryDraft }: DraftReader,
-): Promise<RecordOf<TaskDetails> | null> {
+): Promise<VersionedTaskRecord | null> {
   const row = await db
     .prepare(
       `SELECT id, title,
@@ -77,7 +88,7 @@ export async function findTask(
           AND (status <> 'draft' OR created_by_staff_id = ?2 OR ?3 = 1)`,
     )
     .bind(id, staffId, readsEveryDraft ? 1 : 0)
-    .first<RowOf<TaskDetails>>();
+    .first<RowOf<VersionedTaskRecord>>();
 
   return row && readRow(row);
 }
@@ -123,4 +134,68 @@ export async function addTask(db: D1Database, task: NewTask, creatorId: number):
     throw new Error('The database returned no id for a new task');
   }
   return id;
+}
+
+/** What an edit can change, and the history keeps. The schema leaves out the rest. */
+export const valuesOf = (task: TaskRecord): TaskValues => taskValuesSchema.parse(task);
+
+/** Returns whether it was saved. It is not when someone changed the Task after `before` was read. */
+export async function saveTask(
+  db: D1Database,
+  before: VersionedTaskRecord,
+  after: TaskValues,
+  action: 'task.update' | 'task.confirm' | 'task.cancel' | 'task.restore',
+  actorStaffId: number,
+): Promise<boolean> {
+  const { id } = before;
+  const assigneeIds = JSON.stringify(after.assigneeIds);
+
+  // Each write after the first goes through only when the one just before it did (`changes()`).
+  const [saved] = await db.batch([
+    db
+      .prepare(
+        // The time doubles as the version, so it moves on even when the clock has not.
+        `UPDATE tasks
+            SET title = ?3 ->> 'title',
+                start_date = ?3 ->> 'startDate',
+                end_date = ?3 ->> 'endDate',
+                start_time = ?3 ->> 'startTime',
+                end_time = ?3 ->> 'endTime',
+                location = ?3 ->> 'location',
+                description = ?3 ->> 'description',
+                status = ?3 ->> 'status',
+                is_all_staff = ?3 ->> 'isAllStaff',
+                updated_at = max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                                 strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
+          WHERE id = ?1 AND updated_at = ?2
+         RETURNING id`,
+      )
+      .bind(id, before.updatedAt, JSON.stringify(after)),
+    recordChange(db, {
+      actorStaffId,
+      action,
+      entityId: id,
+      before: valuesOf(before),
+      after,
+    }),
+    // Left out when there are none, because it would then change nothing and stop the next write.
+    ...(after.assigneeIds.length > 0
+      ? [
+          db
+            .prepare(
+              `INSERT INTO task_assignees (task_id, staff_id, sort_order)
+               SELECT ?1, value, key FROM json_each(?2) WHERE changes() > 0
+               ON CONFLICT (task_id, staff_id) DO UPDATE SET sort_order = excluded.sort_order`,
+            )
+            .bind(id, assigneeIds),
+        ]
+      : []),
+    db
+      .prepare(
+        `DELETE FROM task_assignees
+          WHERE task_id = ?1 AND staff_id NOT IN (SELECT value FROM json_each(?2)) AND changes() > 0`,
+      )
+      .bind(id, assigneeIds),
+  ]);
+  return (saved?.results.length ?? 0) > 0;
 }

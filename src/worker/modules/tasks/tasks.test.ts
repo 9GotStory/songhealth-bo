@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { historyLength, historyOf, withoutHistory } from '../../test/audit';
 import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
+import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
 
@@ -169,6 +170,36 @@ describe('one task', () => {
     }
   });
 
+  it('marks the assignees who no longer work here', async () => {
+    const [left, here] = [await addStaff({ status: 'inactive' }), await addStaff()];
+    const id = await addTask({ startDate: '2027-06-20', assignees: [left, here] });
+    expect((await taskFor(here, id)).assignees).toEqual([
+      { id: left, name: 'นายสมมติ ทดสอบ', isActive: false },
+      { id: here, name: 'นายสมมติ ทดสอบ', isActive: true },
+    ]);
+  });
+
+  it('tells its creator and a schedule manager what they may do with it, and nobody else', async () => {
+    const [creator, assignee] = [await addStaff(), await addStaff()];
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const task = { startDate: '2027-06-20', createdBy: creator, assignees: [assignee] };
+
+    for (const [status, actions] of [
+      ['draft', ['edit', 'confirm']],
+      ['confirmed', ['edit', 'cancel']],
+      ['cancelled', ['restore']],
+    ] as const) {
+      const id = await addTask({ ...task, status });
+      for (const reader of [creator, manager]) {
+        expect((await taskFor(reader, id)).actions).toEqual(actions);
+      }
+    }
+    const id = await addTask(task);
+    for (const other of [assignee, await addStaff(), await addStaff({ roles: ['admin'] })]) {
+      expect((await taskFor(other, id)).actions).toEqual([]);
+    }
+  });
+
   it.each(['x', '0', '1.5'])('is refused for an address that names none: %s', async (id) => {
     const response = await open(await addStaff(), id);
     expect(response.status).toBe(400);
@@ -287,6 +318,7 @@ describe('adding a task', () => {
       isAllStaff: false,
       assignees: [],
       creator: { id: me, name: 'นายผู้เพิ่ม ทดสอบ' },
+      actions: [],
     });
     expect(Math.abs(Date.parse(updatedAt) - started)).toBeLessThan(60_000);
   });
@@ -422,4 +454,434 @@ describe('what a new task is refused for', () => {
     await added(await addStaff(), NEW);
     expect(send).not.toHaveBeenCalled();
   });
+});
+
+const edit = async (staffId: number, id: number, values: object, bindings?: Cloudflare.Env) =>
+  sendJson('PUT', `/api/tasks/${id}`, values, { cookie: await signInAs(staffId), bindings });
+
+/** The task that a change answers with. */
+async function changedTask(response: Response) {
+  expect(response.status).toBe(200);
+  const body: unknown = await response.json();
+  const answer = taskResponseSchema.parse(body);
+  expect(body).toEqual(answer);
+  return answer.task;
+}
+
+async function expectRefusal(response: Response, status: number, code: string) {
+  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
+}
+
+/** What the form sends for this task when nothing in it was touched, with the version it was opened at. */
+async function formOf(staffId: number, id: number) {
+  const { title, startDate, endDate, startTime, endTime, location, description, ...task } =
+    await taskFor(staffId, id);
+  return {
+    ...{ title, startDate, endDate, startTime, endTime, location, description },
+    status: task.status,
+    isAllStaff: task.isAllStaff,
+    assigneeIds: task.assignees.map((person) => person.id),
+    updatedAt: task.updatedAt,
+  };
+}
+
+/** A creator, an Assignee of theirs, someone else, an admin and a Schedule Manager. */
+async function everyKindOfStaff() {
+  return {
+    creator: await addStaff(),
+    assignee: await addStaff(),
+    other: await addStaff(),
+    admin: await addStaff({ roles: ['admin'] }),
+    manager: await addStaff({ roles: ['schedule_manager'] }),
+  };
+}
+
+describe('editing a task', () => {
+  it.each(['draft', 'confirmed'] as const)(
+    'replaces every field of a %s one, long past or not, and records it once',
+    async (status) => {
+      const [creator, first, second] = [await addStaff(), await addStaff(), await addStaff()];
+      const id = await addTask({
+        title: 'เดิม',
+        startDate: '2020-02-03',
+        startTime: '09:00',
+        status,
+        createdBy: creator,
+        assignees: [first, creator],
+      });
+      const { updatedAt, ...before } = await formOf(creator, id);
+      const after = {
+        title: 'ใหม่',
+        startDate: '2020-02-04',
+        endDate: '2020-02-05',
+        startTime: '10:00',
+        endTime: '11:30',
+        location: 'ศาลาตัวอย่าง',
+        description: 'รายละเอียดใหม่',
+        status,
+        isAllStaff: false,
+        assigneeIds: [creator, second, first],
+      };
+
+      const task = await changedTask(await edit(creator, id, { ...after, updatedAt }));
+      expect(task).toEqual(await taskFor(creator, id));
+      const { updatedAt: newVersion, ...saved } = await formOf(creator, id);
+      expect(saved).toEqual(after);
+      expect(newVersion > updatedAt).toBe(true);
+      expect(await historyOf('task', id)).toEqual([
+        { actor: creator, action: 'task.update', before, after },
+      ]);
+    },
+  );
+
+  it('takes people out, all of them when it becomes a task for everyone', async () => {
+    const [creator, first, second] = [await addStaff(), await addStaff(), await addStaff()];
+    const id = await addTask({
+      startDate: '2028-01-03',
+      createdBy: creator,
+      assignees: [first, second],
+    });
+    const people = async (values: object) => {
+      const form = { ...(await formOf(creator, id)), ...values };
+      return (await changedTask(await edit(creator, id, form))).assignees.map((each) => each.id);
+    };
+    expect(await people({ assigneeIds: [second] })).toEqual([second]);
+    expect(await people({ assigneeIds: [first, second] })).toEqual([first, second]);
+    expect(await people({ assigneeIds: [], isAllStaff: true })).toEqual([]);
+  });
+
+  it('is for its creator and a schedule manager alone, and never changes the creator', async () => {
+    const { creator, assignee, other, admin, manager } = await everyKindOfStaff();
+    const id = await addTask({
+      startDate: '2028-01-04',
+      createdBy: creator,
+      assignees: [assignee],
+    });
+
+    for (const person of [assignee, other, admin]) {
+      const form = { ...(await formOf(person, id)), title: 'แก้โดยคนอื่น' };
+      await expectRefusal(await edit(person, id, form), 403, 'FORBIDDEN');
+    }
+    expect(await historyOf('task', id)).toEqual([]);
+    for (const person of [creator, manager]) {
+      const form = { ...(await formOf(person, id)), title: `แก้โดย ${person}` };
+      expect(await changedTask(await edit(person, id, form))).toMatchObject({
+        title: `แก้โดย ${person}`,
+        creator: { id: creator },
+      });
+    }
+  });
+
+  it('is for a schedule manager alone when nobody who works here created it', async () => {
+    const { creator, other, admin, manager } = await everyKindOfStaff();
+    const session = await signInAs(creator);
+    const imported = await addTask({ startDate: '2028-01-05' });
+    const left = await addTask({ startDate: '2028-01-05', createdBy: creator });
+    const form = await formOf(creator, left);
+    await env.DB.prepare("UPDATE staff SET status = 'inactive' WHERE id = ?1").bind(creator).run();
+
+    const byCreator = await sendJson('PUT', `/api/tasks/${left}`, form, { cookie: session });
+    await expectRefusal(byCreator, 401, 'UNAUTHENTICATED');
+    for (const id of [imported, left]) {
+      for (const person of [other, admin]) {
+        await expectRefusal(await edit(person, id, await formOf(person, id)), 403, 'FORBIDDEN');
+      }
+      const changed = { ...(await formOf(manager, id)), title: 'แก้แล้ว' };
+      const task = await changedTask(await edit(manager, id, changed));
+      expect(task.creator?.id).toBe(id === imported ? undefined : creator);
+    }
+  });
+
+  it('answers for a draft of someone else as if it did not exist', async () => {
+    const { creator, assignee, other, admin } = await everyKindOfStaff();
+    const id = await addTask({
+      startDate: '2028-01-06',
+      status: 'draft',
+      createdBy: creator,
+      assignees: [assignee],
+    });
+    const form = await formOf(creator, id);
+    for (const person of [assignee, other, admin]) {
+      const [hidden, missing] = [await edit(person, id, form), await edit(person, 999_999, form)];
+      expect([hidden.status, missing.status]).toEqual([404, 404]);
+      expect(await hidden.text()).toBe(await missing.text());
+    }
+  });
+
+  it('can confirm a draft with the same save, and never turns a confirmed one back', async () => {
+    const creator = await addStaff();
+    const id = await addTask({ startDate: '2028-01-07', status: 'draft', createdBy: creator });
+    const confirmed = { ...(await formOf(creator, id)), title: 'ยืนยันเลย', status: 'confirmed' };
+    expect(await changedTask(await edit(creator, id, confirmed))).toMatchObject({
+      title: 'ยืนยันเลย',
+      status: 'confirmed',
+    });
+    expect((await historyOf('task', id)).map(({ action }) => action)).toEqual(['task.confirm']);
+
+    const back = { ...(await formOf(creator, id)), status: 'draft' };
+    await expectRefusal(await edit(creator, id, back), 409, 'STATUS_CHANGE_NOT_ALLOWED');
+    const cancelled = { ...back, status: 'cancelled' };
+    await expectRefusal(await edit(creator, id, cancelled), 400, 'VALIDATION_ERROR');
+    expect(await taskFor(creator, id)).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('is refused to everyone while the task is cancelled', async () => {
+    const { creator, manager } = await everyKindOfStaff();
+    const id = await addTask({ startDate: '2028-01-08', status: 'cancelled', createdBy: creator });
+    for (const person of [creator, manager]) {
+      const form = { ...(await formOf(person, id)), title: 'แก้งานยกเลิก' };
+      for (const status of ['confirmed', 'draft']) {
+        await expectRefusal(await edit(person, id, { ...form, status }), 409, 'TASK_CANCELLED');
+      }
+    }
+    expect(await taskFor(creator, id)).toMatchObject({ title: 'งานทดสอบ', status: 'cancelled' });
+    expect(await historyOf('task', id)).toEqual([]);
+  });
+
+  it('is refused when someone else changed the task first, and writes nothing', async () => {
+    const { creator, manager } = await everyKindOfStaff();
+    const id = await addTask({ startDate: '2028-01-09', createdBy: creator, assignees: [creator] });
+    const opened = await formOf(creator, id);
+    const late = { ...opened, title: 'มาทีหลัง', assigneeIds: [manager] };
+    const first = async (title: string) =>
+      changedTask(await edit(manager, id, { ...(await formOf(manager, id)), title }));
+
+    await first('มาก่อน');
+    await expectRefusal(await edit(creator, id, late), 409, 'CHANGED_MEANWHILE');
+
+    // Between what the request reads and what it writes.
+    const current = { ...late, updatedAt: (await taskFor(creator, id)).updatedAt };
+    const bindings = envWithOverlap(async () => {
+      await first('มาก่อนนิดเดียว');
+    });
+    await expectRefusal(await edit(creator, id, current, bindings), 409, 'CHANGED_MEANWHILE');
+
+    expect(await taskFor(creator, id)).toMatchObject({
+      title: 'มาก่อนนิดเดียว',
+      assignees: [{ id: creator }],
+    });
+    expect((await historyOf('task', id)).map(({ actor }) => actor)).toEqual([manager, manager]);
+  });
+
+  it('gives two changes different versions, even within the same moment', async () => {
+    const creator = await addStaff();
+    const id = await addTask({ startDate: '2028-01-10', createdBy: creator });
+    // As if the clock of the database stood still or went back.
+    const ahead = '2999-12-31T23:59:59.500Z';
+    await env.DB.prepare('UPDATE tasks SET updated_at = ?1 WHERE id = ?2').bind(ahead, id).run();
+    const form = { ...(await formOf(creator, id)), title: 'ใหม่' };
+    const { updatedAt } = await changedTask(await edit(creator, id, form));
+    expect(updatedAt).toBe('2999-12-31T23:59:59.501Z');
+  });
+
+  it('writes nothing when nothing is different, or when its history cannot be written', async () => {
+    const creator = await addStaff();
+    const id = await addTask({ startDate: '2028-01-11', createdBy: creator, assignees: [creator] });
+    const form = await formOf(creator, id);
+    expect((await changedTask(await edit(creator, id, form))).updatedAt).toBe(form.updatedAt);
+
+    const failed = await withoutHistory(() =>
+      edit(creator, id, { ...form, title: 'ไม่มีประวัติ', assigneeIds: [] }),
+    );
+    expect(failed.status).toBe(500);
+    expect(await formOf(creator, id)).toEqual(form);
+    expect(await historyOf('task', id)).toEqual([]);
+  });
+
+  it('keeps an assignee who has left, and takes them out but never in again', async () => {
+    const [creator, left, here] = [await addStaff(), await addStaff(), await addStaff()];
+    const id = await addTask({
+      startDate: '2028-01-12',
+      createdBy: creator,
+      assignees: [left, here],
+    });
+    await env.DB.prepare("UPDATE staff SET status = 'inactive' WHERE id = ?1").bind(left).run();
+    const save = async (assigneeIds: number[]) =>
+      edit(creator, id, { ...(await formOf(creator, id)), assigneeIds });
+
+    expect((await changedTask(await save([here, left]))).assignees).toMatchObject([
+      { id: here, isActive: true },
+      { id: left, isActive: false },
+    ]);
+    expect((await changedTask(await save([here]))).assignees).toMatchObject([{ id: here }]);
+    await expectRefusal(await save([here, left]), 409, 'ASSIGNEE_UNAVAILABLE');
+    expect((await taskFor(creator, id)).assignees).toMatchObject([{ id: here }]);
+  });
+
+  it('follows the rules of a new task, and needs every field', async () => {
+    const creator = await addStaff();
+    const id = await addTask({ startDate: '2028-01-13', createdBy: creator });
+    const form = await formOf(creator, id);
+    const wrong: [object, string][] = [
+      [{ title: ' ' }, 'title'],
+      [{ location: undefined }, 'location'],
+      [{ updatedAt: undefined }, 'updatedAt'],
+      [{ endDate: '2028-01-12' }, 'endDate'],
+      [{ endDate: '2028-02-13' }, 'endDate'],
+      [{ startDate: '2199-01-01', endDate: '2199-01-01' }, 'startDate'],
+      [{ endTime: '10:00' }, 'startTime'],
+      [{ startTime: '10:00', endTime: '10:00' }, 'endTime'],
+      [{ isAllStaff: true, assigneeIds: [creator] }, 'assigneeIds'],
+    ];
+    for (const [values, field] of wrong) {
+      const response = await edit(creator, id, { ...form, ...values });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: { code: 'VALIDATION_ERROR', details: [{ path: field }] },
+      });
+    }
+    expect(await formOf(creator, id)).toEqual(form);
+  });
+
+  it('limits the days only when they change, so a long Imported Task can still be edited', async () => {
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const id = await addTask({ startDate: '2028-01-01', endDate: '2028-03-31' });
+    const form = { ...(await formOf(manager, id)), title: 'งานยาวที่นำเข้า' };
+    expect(await changedTask(await edit(manager, id, form))).toMatchObject({ title: form.title });
+
+    const moved = { ...(await formOf(manager, id)), endDate: '2028-03-30' };
+    await expectRefusal(await edit(manager, id, moved), 400, 'VALIDATION_ERROR');
+  });
+});
+
+const changeStatus = async (
+  staffId: number,
+  id: number,
+  change: { status: string; updatedAt: string },
+  bindings?: Cloudflare.Env,
+) =>
+  sendJson('PUT', `/api/tasks/${id}/status`, change, { cookie: await signInAs(staffId), bindings });
+
+/** Asks for this status with the version that the person sees now. */
+const moveTo = async (staffId: number, id: number, status: string) =>
+  changeStatus(staffId, id, { status, updatedAt: (await taskFor(staffId, id)).updatedAt });
+
+const STATUSES = ['draft', 'confirmed', 'cancelled'] as const;
+
+describe('changing the status of a task', () => {
+  it.each([
+    ['draft', 'confirmed', 'task.confirm'],
+    ['confirmed', 'cancelled', 'task.cancel'],
+    ['cancelled', 'confirmed', 'task.restore'],
+  ] as const)('goes from %s to %s, and records it once', async (from, to, action) => {
+    const [creator, first, second] = [await addStaff(), await addStaff(), await addStaff()];
+    const id = await addTask({
+      title: 'เปลี่ยนสถานะ',
+      startDate: '2028-05-01',
+      location: 'ศาลาตัวอย่าง',
+      status: from,
+      createdBy: creator,
+      assignees: [second, first],
+    });
+    const { updatedAt, ...before } = await formOf(creator, id);
+
+    const task = await changedTask(await moveTo(creator, id, to));
+    expect(task).toEqual(await taskFor(creator, id));
+    expect(task.updatedAt > updatedAt).toBe(true);
+    const after = { ...before, status: to };
+    expect(await formOf(creator, id)).toEqual({ ...after, updatedAt: task.updatedAt });
+    expect(await historyOf('task', id)).toEqual([{ actor: creator, action, before, after }]);
+  });
+
+  it('goes no other way', async () => {
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const allowed = ['draft to confirmed', 'confirmed to cancelled', 'cancelled to confirmed'];
+    for (const from of STATUSES) {
+      const id = await addTask({ startDate: '2028-05-02', status: from, createdBy: manager });
+      for (const to of STATUSES.filter((status) => !allowed.includes(`${from} to ${status}`))) {
+        await expectRefusal(await moveTo(manager, id, to), 409, 'STATUS_CHANGE_NOT_ALLOWED');
+      }
+      expect(await taskFor(manager, id)).toMatchObject({ status: from });
+      expect(await historyOf('task', id)).toEqual([]);
+    }
+    const id = await addTask({ startDate: '2028-05-02' });
+    await expectRefusal(await moveTo(manager, id, 'deleted'), 400, 'VALIDATION_ERROR');
+  });
+
+  it('is for its creator and a schedule manager alone', async () => {
+    const { creator, assignee, other, admin, manager } = await everyKindOfStaff();
+    const task = { startDate: '2028-05-03', createdBy: creator, assignees: [assignee] };
+    for (const [status, to] of [
+      ['confirmed', 'cancelled'],
+      ['cancelled', 'confirmed'],
+    ] as const) {
+      const id = await addTask({ ...task, status });
+      for (const person of [assignee, other, admin]) {
+        await expectRefusal(await moveTo(person, id, to), 403, 'FORBIDDEN');
+      }
+      expect(await historyOf('task', id)).toEqual([]);
+      expect(await changedTask(await moveTo(manager, id, to))).toMatchObject({
+        status: to,
+        creator: { id: creator },
+      });
+    }
+
+    const draft = await addTask({ ...task, status: 'draft' });
+    const change = { status: 'confirmed', updatedAt: (await taskFor(creator, draft)).updatedAt };
+    for (const person of [assignee, other, admin]) {
+      const hidden = await changeStatus(person, draft, change);
+      const missing = await changeStatus(person, 999_999, change);
+      expect([hidden.status, missing.status]).toEqual([404, 404]);
+      expect(await hidden.text()).toBe(await missing.text());
+    }
+    expect((await changeStatus(manager, draft, change)).status).toBe(200);
+  });
+
+  it('is for a schedule manager alone when the task was imported', async () => {
+    const { other, admin, manager } = await everyKindOfStaff();
+    const id = await addTask({ startDate: '2028-05-04' });
+    for (const person of [other, admin]) {
+      await expectRefusal(await moveTo(person, id, 'cancelled'), 403, 'FORBIDDEN');
+    }
+    expect((await moveTo(manager, id, 'cancelled')).status).toBe(200);
+  });
+
+  it('is refused when someone else changed the task first, and writes nothing', async () => {
+    const { creator, manager } = await everyKindOfStaff();
+    const id = await addTask({ startDate: '2028-05-05', createdBy: creator });
+    const seen = await formOf(creator, id);
+    const cancel = { status: 'cancelled', updatedAt: seen.updatedAt };
+    await changedTask(await edit(manager, id, { ...seen, title: 'มาก่อน' }));
+    await expectRefusal(await changeStatus(creator, id, cancel), 409, 'CHANGED_MEANWHILE');
+
+    const { updatedAt } = await taskFor(creator, id);
+    const bindings = envWithOverlap(async () => {
+      expect((await moveTo(manager, id, 'cancelled')).status).toBe(200);
+    });
+    const late = await changeStatus(creator, id, { ...cancel, updatedAt }, bindings);
+    await expectRefusal(late, 409, 'CHANGED_MEANWHILE');
+    expect((await historyOf('task', id)).map(({ actor }) => actor)).toEqual([manager, manager]);
+  });
+});
+
+describe('the Role Grant of a schedule manager', () => {
+  it('counts from the next request on, both when it is given and when it is taken away', async () => {
+    const [admin, person] = [await addStaff({ roles: ['admin'] }), await addStaff()];
+    const [asAdmin, asPerson] = [await signInAs(admin), await signInAs(person)];
+    const id = await addTask({ startDate: '2028-05-06', createdBy: await addStaff() });
+    const grant = `/api/staff/${person}/roles/schedule_manager`;
+    const rename = async (title: string) => {
+      const form = { ...(await formOf(admin, id)), title };
+      return (await sendJson('PUT', `/api/tasks/${id}`, form, { cookie: asPerson })).status;
+    };
+
+    expect(await rename('ก่อนได้สิทธิ์')).toBe(403);
+    expect((await sendJson('PUT', grant, undefined, { cookie: asAdmin })).status).toBe(200);
+    expect(await rename('มีสิทธิ์')).toBe(200);
+    expect((await sendJson('DELETE', grant, undefined, { cookie: asAdmin })).status).toBe(200);
+    expect(await rename('ถูกถอนสิทธิ์')).toBe(403);
+    expect(await taskFor(person, id)).toMatchObject({ title: 'มีสิทธิ์', actions: [] });
+  });
+});
+
+it('sends nothing to LINE when a task changes', async () => {
+  const creator = await addStaff();
+  const id = await addTask({ startDate: '2028-05-07', status: 'draft', createdBy: creator });
+  const send = vi.spyOn(globalThis, 'fetch');
+  await changedTask(await edit(creator, id, { ...(await formOf(creator, id)), title: 'ใหม่' }));
+  for (const status of ['confirmed', 'cancelled', 'confirmed']) {
+    await changedTask(await moveTo(creator, id, status));
+  }
+  expect(send).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
 });

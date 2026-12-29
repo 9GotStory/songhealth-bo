@@ -5,9 +5,11 @@ import {
   taskResponseSchema,
   type MonthSchedule,
   type NewTask,
+  type TaskAction,
   type TaskDetails,
+  type TaskStatus,
 } from '@shared/schemas/tasks';
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
 import { staffDirectoryQueryOptions } from '../staff';
 
@@ -26,6 +28,8 @@ export const monthScheduleQueryOptions = (month: string) =>
     },
   });
 
+const readTask = (body: unknown) => parseApiResponse(taskResponseSchema, body).task;
+
 export const taskQueryOptions = (id: number) =>
   queryOptions({
     queryKey: ['task', id] as const,
@@ -36,7 +40,7 @@ export const taskQueryOptions = (id: number) =>
       if (!response.ok) {
         throw await apiErrorFrom(response);
       }
-      return parseApiResponse(taskResponseSchema, await response.json()).task;
+      return readTask(await response.json());
     },
   });
 
@@ -55,17 +59,32 @@ export const locationsQueryOptions = queryOptions({
 /** The API refused because someone chosen for the Task no longer works here. */
 export const isAssigneeRefusal = (error: unknown) => hasErrorCode(error, 'ASSIGNEE_UNAVAILABLE');
 
-/** Gives the id of the new Task. */
-export function useAddTask() {
+/** The API refused because the Task is no longer the one that the person had before them. */
+export const isStaleRefusal = (error: unknown) => hasErrorCode(error, 'CHANGED_MEANWHILE');
+
+/** Adds a Task, or edits `current` as this person saw it. Gives the id. */
+export function useSaveTask(current?: TaskDetails) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (task: NewTask): Promise<number> => {
-      const response = await apiClient.api.tasks.$post({ json: task });
+      if (!current) {
+        const response = await apiClient.api.tasks.$post({ json: task });
+        if (!response.ok) {
+          throw await apiErrorFrom(response);
+        }
+        return parseApiResponse(newTaskResponseSchema, await response.json()).id;
+      }
+      const { id, updatedAt } = current;
+      const response = await apiClient.api.tasks[':id'].$put({
+        param: { id: String(id) },
+        json: { ...task, updatedAt },
+      });
       if (!response.ok) {
         throw await apiErrorFrom(response);
       }
-      return parseApiResponse(newTaskResponseSchema, await response.json()).id;
+      showTask(queryClient, readTask(await response.json()));
+      return id;
     },
     // The months, the locations and the history all change. Each loads again when it is next shown.
     onSuccess: () => {
@@ -78,3 +97,44 @@ export function useAddTask() {
     },
   });
 }
+
+const STATUS_AFTER = {
+  confirm: 'confirmed',
+  cancel: 'cancelled',
+  restore: 'confirmed',
+} satisfies Partial<Record<TaskAction, TaskStatus>>;
+
+export type StatusAction = keyof typeof STATUS_AFTER;
+
+export function useChangeTaskStatus(id: number) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ action, updatedAt }: { action: StatusAction; updatedAt: string }) => {
+      const response = await apiClient.api.tasks[':id'].status.$put({
+        param: { id: String(id) },
+        json: { status: STATUS_AFTER[action], updatedAt },
+      });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+      return readTask(await response.json());
+    },
+    // As for saving.
+    onSuccess: (task) => {
+      showTask(queryClient, task);
+      void queryClient.invalidateQueries();
+    },
+    onError: (error) => {
+      // A Role Grant that went, or a Task that did, takes the buttons with it. A newer Task waits
+      // for the person to ask for it.
+      if (!isStaleRefusal(error)) {
+        void queryClient.invalidateQueries({ queryKey: taskQueryOptions(id).queryKey });
+      }
+    },
+  });
+}
+
+/** Keeps what a change answered, so its page shows it at once. */
+const showTask = (queryClient: QueryClient, task: TaskDetails) =>
+  queryClient.setQueryData(taskQueryOptions(task.id).queryKey, task);

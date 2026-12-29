@@ -9,17 +9,12 @@ export function rejectInvalid(result: ValidationResult, c: Context) {
     return undefined;
   }
 
-  return c.json(
-    {
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Invalid request payload',
-        details: result.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          message: issue.message,
-        })),
-      },
-    },
-    400,
+  return answerInvalid(
+    c,
+    result.error.issues.map(({ path, message }) => ({ path: path.join('.'), message })),
   );
 }
+
+/** The same answer, for what only a look at the stored item can find wrong. */
+export const answerInvalid = (c: Context, details: { path: string; message: string }[]) =>
+  c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request payload', details } }, 400);

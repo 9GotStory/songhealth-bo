@@ -1,19 +1,51 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
 import {
+  problemsOfDays,
   TASKS_PER_MONTH,
+  type DayProblems,
   type MonthSchedule,
   type NewTask,
-  type Task,
+  type TaskAction,
   type TaskDetails,
+  type TaskEdit,
+  type TaskStatus,
+  type TaskStatusChange,
+  type TaskValues,
 } from '@shared/schemas/tasks';
+import { thaiToday } from '@shared/thai-time';
 import { can } from '../permissions';
 import { areActiveStaff, listStaffNames } from '../staff';
-import { addTask, findTask, listTasksOfMonth, type DraftReader, type RecordOf } from './repository';
+import {
+  addTask,
+  findTask,
+  listTasksOfMonth,
+  saveTask,
+  valuesOf,
+  type DraftReader,
+  type TaskRecord,
+  type VersionedTaskRecord,
+} from './repository';
 
 const draftReader = (staff: StaffIdentity): DraftReader => ({
   staffId: staff.id,
-  readsEveryDraft: can(staff, 'readEveryDraft', { type: 'task' }),
+  readsEveryDraft: can(staff, 'readEveryDraft', { type: 'schedule' }),
 });
+
+/** The only ways from one status to another. Nothing leads back to a draft. */
+const STATUS_CHANGES: Record<TaskStatus, { action: Exclude<TaskAction, 'edit'>; to: TaskStatus }> =
+  {
+    draft: { action: 'confirm', to: 'confirmed' },
+    confirmed: { action: 'cancel', to: 'cancelled' },
+    cancelled: { action: 'restore', to: 'confirmed' },
+  };
+
+function actionsFor(staff: StaffIdentity, { status, creatorId }: TaskRecord): TaskAction[] {
+  const task = { type: 'task', creatorId } as const;
+  return [
+    ...(can(staff, 'edit', task) && status !== 'cancelled' ? (['edit'] as const) : []),
+    ...(can(staff, 'changeStatus', task) ? [STATUS_CHANGES[status].action] : []),
+  ];
+}
 
 /** One month of the Schedule, with the drafts that this Staff may see. */
 export async function readMonth(
@@ -22,8 +54,15 @@ export async function readMonth(
   staff: StaffIdentity,
 ): Promise<MonthSchedule> {
   const found = await listTasksOfMonth(db, month, draftReader(staff));
+  const shown = found.slice(0, TASKS_PER_MONTH);
+  const personOf = await peopleIn(db, shown);
+  const nameOf = (id: number) => ({ id, name: personOf(id).name });
   return {
-    tasks: await withNames(db, found.slice(0, TASKS_PER_MONTH)),
+    tasks: shown.map(({ assigneeIds, creatorId, ...task }) => ({
+      ...task,
+      assignees: assigneeIds.map(nameOf),
+      creator: creatorId === null ? null : nameOf(creatorId),
+    })),
     isCut: found.length > TASKS_PER_MONTH,
   };
 }
@@ -35,7 +74,17 @@ export async function readTask(
   staff: StaffIdentity,
 ): Promise<TaskDetails | null> {
   const found = await findTask(db, id, draftReader(staff));
-  return found && ((await withNames<TaskDetails>(db, [found]))[0] ?? null);
+  if (!found) {
+    return null;
+  }
+  const { assigneeIds, creatorId, ...task } = found;
+  const personOf = await peopleIn(db, [found]);
+  return {
+    ...task,
+    assignees: assigneeIds.map(personOf),
+    creator: creatorId === null ? null : { id: creatorId, name: personOf(creatorId).name },
+    actions: actionsFor(staff, found),
+  };
 }
 
 export async function createTask(
@@ -49,19 +98,114 @@ export async function createTask(
     : { refusal: 'ASSIGNEE_UNAVAILABLE' };
 }
 
-async function withNames<Shown extends Task>(db: D1Database, records: RecordOf<Shown>[]) {
-  const names = await listStaffNames(
+type ChangeRefusal =
+  | 'TASK_NOT_FOUND'
+  | 'FORBIDDEN'
+  | 'CHANGED_MEANWHILE'
+  | 'TASK_CANCELLED'
+  | 'STATUS_CHANGE_NOT_ALLOWED'
+  | 'ASSIGNEE_UNAVAILABLE';
+
+type Refused = { refusal: ChangeRefusal };
+
+/** Replaces the fields of a Task, and confirms a draft when asked to, all as one change in the history. */
+export async function editTask(
+  db: D1Database,
+  id: number,
+  { updatedAt, ...values }: TaskEdit,
+  staff: StaffIdentity,
+): Promise<{ task: TaskDetails } | Refused | { problems: DayProblems }> {
+  const found = await findToChange(db, id, updatedAt, staff, 'edit');
+  if ('refusal' in found) {
+    return found;
+  }
+  const { before } = found;
+  if (before.status === 'cancelled') {
+    return { refusal: 'TASK_CANCELLED' };
+  }
+  if (values.status !== before.status && values.status !== STATUS_CHANGES[before.status].to) {
+    return { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
+  }
+  const problems = problemsOfDays(values, thaiToday(), before);
+  if (Object.keys(problems).length > 0) {
+    return { problems };
+  }
+  // Whoever is in the Task already may have left since. Someone new must work here.
+  const added = values.assigneeIds.filter((staffId) => !before.assigneeIds.includes(staffId));
+  if (!(await areActiveStaff(db, added))) {
+    return { refusal: 'ASSIGNEE_UNAVAILABLE' };
+  }
+  return save(db, before, values, staff);
+}
+
+/** Confirms, cancels or restores a Task, whatever its days and people are by now. */
+export async function changeTaskStatus(
+  db: D1Database,
+  id: number,
+  { status, updatedAt }: TaskStatusChange,
+  staff: StaffIdentity,
+): Promise<{ task: TaskDetails } | Refused> {
+  const found = await findToChange(db, id, updatedAt, staff, 'changeStatus');
+  if ('refusal' in found) {
+    return found;
+  }
+  const { before } = found;
+  return status === STATUS_CHANGES[before.status].to
+    ? save(db, before, { ...valuesOf(before), status }, staff)
+    : { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
+}
+
+/**
+ * Finds the Task as this person saw it. A draft that they may not see does not exist, whatever they ask,
+ * and every other reason to refuse comes after that one.
+ */
+async function findToChange(
+  db: D1Database,
+  id: number,
+  updatedAt: string,
+  staff: StaffIdentity,
+  action: 'edit' | 'changeStatus',
+): Promise<{ before: VersionedTaskRecord } | Refused> {
+  const before = await findTask(db, id, draftReader(staff));
+  if (!before) {
+    return { refusal: 'TASK_NOT_FOUND' };
+  }
+  if (!can(staff, action, { type: 'task', creatorId: before.creatorId })) {
+    return { refusal: 'FORBIDDEN' };
+  }
+  return before.updatedAt === updatedAt ? { before } : { refusal: 'CHANGED_MEANWHILE' };
+}
+
+/** Writes nothing when nothing is different. The caller has checked the change of status. */
+async function save(
+  db: D1Database,
+  before: VersionedTaskRecord,
+  after: TaskValues,
+  staff: StaffIdentity,
+): Promise<{ task: TaskDetails } | Refused> {
+  const current = valuesOf(before);
+  const keys = Object.keys(after) as (keyof TaskValues)[];
+  if (keys.some((key) => JSON.stringify(after[key]) !== JSON.stringify(current[key]))) {
+    const action =
+      after.status === before.status
+        ? 'task.update'
+        : (`task.${STATUS_CHANGES[before.status].action}` as const);
+    if (!(await saveTask(db, before, after, action, staff.id))) {
+      return { refusal: 'CHANGED_MEANWHILE' };
+    }
+  }
+  const task = await readTask(db, before.id, staff);
+  return task ? { task } : { refusal: 'TASK_NOT_FOUND' };
+}
+
+/** Gives everyone these Tasks name, by id. */
+async function peopleIn(db: D1Database, tasks: TaskRecord[]) {
+  const people = await listStaffNames(
     db,
-    records.flatMap(({ assigneeIds, creatorId }) =>
+    tasks.flatMap(({ assigneeIds, creatorId }) =>
       creatorId === null ? assigneeIds : [...assigneeIds, creatorId],
     ),
   );
   // The database lets a Task name only people it holds, and nobody is ever deleted.
-  const personOf = (id: number) => ({ id, name: names.get(id) ?? '' });
-
-  return records.map(({ assigneeIds, creatorId, ...task }) => ({
-    ...task,
-    assignees: assigneeIds.map(personOf),
-    creator: creatorId === null ? null : personOf(creatorId),
-  }));
+  return (id: number) => ({ id, ...(people.get(id) ?? { name: '', isActive: false }) });
 }
