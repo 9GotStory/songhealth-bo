@@ -75,3 +75,12 @@ it('adds nothing when it runs again', async () => {
   await runSeed();
   expect(await numberFrom(total)).toBe(before);
 });
+
+it('brings a deleted sample back as a task of its own when it runs again', async () => {
+  await runSeed();
+  const sample = "SELECT id AS value FROM tasks WHERE public_id = 'sample-8'";
+  const deleted = await numberFrom(sample);
+  await env.DB.prepare("DELETE FROM tasks WHERE public_id = 'sample-8'").run();
+  await runSeed();
+  expect(await numberFrom(sample)).toBeGreaterThan(deleted ?? 0);
+});

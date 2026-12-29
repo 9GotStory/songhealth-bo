@@ -365,6 +365,28 @@ describe('deleting a task', () => {
     expect(deleted).toEqual([TASK.updatedAt]);
   });
 
+  it('takes the task out of a month that was opened while it was under way', async () => {
+    const { api, user } = await openToDelete(draft);
+    const answer = api[DELETE]!;
+    let finish = () => {};
+    api[DELETE] = async (body) => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return answer(body);
+    };
+    await user.click(button('ลบงาน'));
+    await user.click(button('ลบงาน'));
+    await user.click(screen.getByRole('link', { name: 'ตารางงาน' }));
+    expect(await screen.findByRole('link', { name: 'ประชุมประจำเดือน' })).toBeInTheDocument();
+
+    finish();
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'ประชุมประจำเดือน' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('link', { name: 'งานอื่น' })).toBeInTheDocument();
+  });
+
   it('is under way once, and holds back every other change', async () => {
     const { api, user } = await openToDelete(draft);
     api[DELETE] = () => new Promise(() => {});

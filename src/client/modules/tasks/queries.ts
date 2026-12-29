@@ -158,9 +158,10 @@ export function useActOnTask(id: number) {
       if (task) {
         loadAgain(queryClient, task);
       } else {
-        // No month that is still known may show it, and its own page must not ask for it again.
-        queryClient.removeQueries({ queryKey: ['tasks'] });
-        void queryClient.invalidateQueries({ refetchType: 'none' });
+        // No month that is still known may show it. One that was opened in the meantime loads again
+        // with the rest, but the page of the Task must not ask for what is gone.
+        queryClient.removeQueries({ queryKey: ['tasks'], type: 'inactive' });
+        void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'task' });
       }
     },
     onError: (error) => {

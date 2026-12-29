@@ -177,7 +177,7 @@ function TaskWithId({ id }: { id: number }) {
           </TaskFacts>
           {(may('cancel') || may('delete')) && (
             <Section
-              title={!may('delete') ? 'ยกเลิกงานนี้' : !may('cancel') ? 'ลบงานนี้' : 'ยกเลิกหรือลบงาน'}
+              title={may('cancel') ? (may('delete') ? 'ยกเลิกหรือลบงาน' : 'ยกเลิกงานนี้') : 'ลบงานนี้'}
             >
               <p className="max-w-[65ch] text-text-secondary">
                 {may('cancel') ? 'งานที่ไม่จัดแล้วให้ยกเลิก ทุกคนจะยังเห็นว่าเคยมีงานนี้' : 'ลบเมื่อไม่ใช้งานนี้แล้ว'}

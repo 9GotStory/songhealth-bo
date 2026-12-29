@@ -5,3 +5,7 @@ CREATE TABLE deleted_tasks (
 ) STRICT;
 CREATE TRIGGER tasks_deleted AFTER DELETE ON tasks
 BEGIN INSERT INTO deleted_tasks (id) VALUES (OLD.id); END;
+-- Whoever adds a Task gives it an id above all of these. Without one this fails, rather than mix two histories.
+CREATE TRIGGER tasks_never_reuse_id AFTER INSERT ON tasks
+WHEN EXISTS (SELECT 1 FROM deleted_tasks WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'this id belonged to a deleted task'); END;

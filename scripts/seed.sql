@@ -53,10 +53,14 @@ FROM (VALUES
 
 -- One Task of every kind, counted in days from the day this runs, in Thai time. They stay where they are
 -- when it runs again. `pnpm db:reset:local` before it brings them back to today.
+-- Like the app, it gives ids above every one that a deleted Task had.
 INSERT OR IGNORE INTO tasks
-  (public_id, title, start_date, end_date, start_time, end_time, location, description, status,
+  (id, public_id, title, start_date, end_date, start_time, end_time, location, description, status,
    is_all_staff, created_by_staff_id)
-SELECT column1, column2, date('now', '+7 hours', column3), date('now', '+7 hours', column4),
+SELECT (SELECT coalesce(max(id), 0) FROM (SELECT max(id) AS id FROM tasks
+                                          UNION ALL SELECT max(id) FROM deleted_tasks))
+         + row_number() OVER (),
+       column1, column2, date('now', '+7 hours', column3), date('now', '+7 hours', column4),
        column5, column6, column7, column8, column9, column10,
        (SELECT id FROM staff WHERE staff_code = column11)
 FROM (VALUES
