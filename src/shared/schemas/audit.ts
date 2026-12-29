@@ -82,7 +82,12 @@ export const changeSchema = z.discriminatedUnion('entityType', [
     ['employment_type.create', 'employment_type.update'],
     categoryValuesSchema,
   ),
-  entrySchema('task', ['task.create'], taskValuesSchema.partial()),
+  entrySchema(
+    'task',
+    // An edit that also confirms a draft is one `task.confirm`.
+    ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore'],
+    taskValuesSchema.partial(),
+  ),
 ]);
 
 export type Change = z.infer<typeof changeSchema>;

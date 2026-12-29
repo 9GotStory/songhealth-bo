@@ -1,6 +1,6 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,11 +25,12 @@ const TASK: TaskDetails = {
   status: 'confirmed',
   isAllStaff: false,
   assignees: [
-    { id: 9, name: 'นางตัวแทน ช่วยเหลือ' },
-    { id: 3, name: 'นายทดลอง ใจเย็น' },
+    { id: 9, name: 'นางตัวแทน ช่วยเหลือ', isActive: true },
+    { id: 3, name: 'นายทดลอง ใจเย็น', isActive: true },
   ],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
   updatedAt: '2026-12-14T03:20:00.000Z',
+  actions: [],
 };
 
 const PATH = 'GET /api/tasks/7';
@@ -124,6 +125,151 @@ describe('the page of a task', () => {
       'href',
       '/tasks?month=2027-03',
     );
+  });
+});
+
+const button = (name: string) => screen.getByRole('button', { name });
+/** What someone can press on the page, apart from the way back. */
+const choices = () =>
+  [...screen.queryAllByRole('button'), ...screen.queryAllByRole('link')]
+    .map((each) => each.textContent)
+    .filter((name) => name !== 'ตารางงาน');
+
+describe('an assignee who has left', () => {
+  it('stays in the task with a mark', async () => {
+    const [here, left] = TASK.assignees;
+    open({ [PATH]: answerWith({ assignees: [here!, { ...left!, isActive: false }] }) });
+    await pageOf('ประชุมประจำเดือน');
+    expect(fact('ผู้รับผิดชอบ')).toEqual(['นางตัวแทน ช่วยเหลือ', 'นายทดลอง ใจเย็น ไม่ปฏิบัติงาน']);
+  });
+});
+
+describe('what can be done with a task', () => {
+  const STATUS = 'PUT /api/tasks/7/status';
+  const NEWER = '2026-12-16T02:00:00.000Z';
+  const DRAFT = { status: 'draft', actions: ['edit', 'confirm'] } as const;
+  const CONFIRMED = { status: 'confirmed', actions: ['edit', 'cancel'] } as const;
+  const CANCELLED = { status: 'cancelled', actions: ['restore'] } as const;
+  type State = typeof DRAFT | typeof CONFIRMED | typeof CANCELLED;
+  const taskAs = ({ status, actions }: State, updatedAt = TASK.updatedAt) =>
+    answerWith({ status, actions: [...actions], updatedAt });
+
+  /** Opens the page of a task that the next change turns into `after`. */
+  async function openToChange(before: State, after: State) {
+    const sent: unknown[] = [];
+    const api = open({
+      [PATH]: taskAs(before),
+      [STATUS]: (body) => {
+        sent.push(body);
+        api[PATH] = taskAs(after, NEWER);
+        return taskAs(after, NEWER)();
+      },
+    });
+    await pageOf('ประชุมประจำเดือน');
+    return { api, sent, user: userEvent.setup() };
+  }
+
+  it.each([
+    ['draft', DRAFT, ['ยืนยันงาน', 'แก้ไขงาน']],
+    ['confirmed', CONFIRMED, ['ยกเลิกงาน', 'แก้ไขงาน']],
+    ['cancelled', CANCELLED, ['กู้งานกลับ']],
+  ])('is what the API allows, for a %s one', async (_status, state, names) => {
+    open({ [PATH]: taskAs(state) });
+    await pageOf('ประชุมประจำเดือน');
+    expect(choices().toSorted()).toEqual(names.toSorted());
+  });
+
+  it.each(['draft', 'confirmed', 'cancelled'] as const)(
+    'is nothing for someone else, when it is %s',
+    async (status) => {
+      open({ [PATH]: answerWith({ status, actions: [] }) });
+      await pageOf('ประชุมประจำเดือน');
+      expect(choices()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['ยืนยันงาน', DRAFT, CONFIRMED, 'ยืนยันงาน ประชุมประจำเดือน แล้ว'],
+    ['กู้งานกลับ', CANCELLED, CONFIRMED, 'กู้งาน ประชุมประจำเดือน กลับแล้ว'],
+  ])('is done with one press: %s', async (name, before, after, message) => {
+    const { sent, user } = await openToChange(before, after);
+    await user.click(button(name));
+
+    const notice = (await screen.findByText(message)).closest('[role=status]');
+    expect(notice).toHaveFocus();
+    expect(sent).toEqual([{ status: 'confirmed', updatedAt: TASK.updatedAt }]);
+    expect(fact('สถานะ')).toEqual(['ยืนยันแล้ว']);
+    expect(button('ยกเลิกงาน')).toBeInTheDocument();
+  });
+
+  it('asks before cancelling, and says what follows', async () => {
+    const { sent, user } = await openToChange(CONFIRMED, CANCELLED);
+    await user.click(button('ยกเลิกงาน'));
+    expect(
+      screen.getByRole('group', {
+        name: 'ยกเลิกงาน ประชุมประจำเดือน ทุกคนจะเห็นงานนี้แบบขีดฆ่าในตารางงาน และกู้กลับได้ภายหลัง',
+      }),
+    ).toHaveFocus();
+    await user.click(button('ไม่ยกเลิก'));
+    expect(sent).toEqual([]);
+
+    await user.click(button('ยกเลิกงาน'));
+    await user.click(button('ยกเลิกงาน'));
+    expect(await screen.findByText('ยกเลิกงาน ประชุมประจำเดือน แล้ว')).toBeInTheDocument();
+    expect(sent).toEqual([{ status: 'cancelled', updatedAt: TASK.updatedAt }]);
+    expect(choices()).toEqual(['กู้งานกลับ']);
+  });
+
+  it('is under way once, however often it is pressed', async () => {
+    const { api, user } = await openToChange(DRAFT, CONFIRMED);
+    api[STATUS] = () => new Promise(() => {});
+    await user.click(button('ยืนยันงาน'));
+    expect(button('กำลังยืนยัน…')).toBeDisabled();
+  });
+
+  it('waits for the latest task when someone else changed it first', async () => {
+    const { api, user } = await openToChange(DRAFT, CONFIRMED);
+    api[STATUS] = errorAnswer(409, 'CHANGED_MEANWHILE');
+    await user.click(button('ยืนยันงาน'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('มีคนแก้งานนี้ไปก่อนแล้ว');
+    expect(alert).toHaveFocus();
+
+    api[PATH] = answerWith({
+      ...DRAFT,
+      actions: [...DRAFT.actions],
+      title: 'ชื่อใหม่',
+      updatedAt: NEWER,
+    });
+    await user.click(button('โหลดข้อมูลล่าสุด'));
+    await pageOf('ชื่อใหม่');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('โหลดข้อมูลล่าสุดแล้ว').closest('[role=status]')).toHaveFocus();
+
+    const sent: unknown[] = [];
+    api[STATUS] = (body) => {
+      sent.push(body);
+      return answerWith({ title: 'ชื่อใหม่' })();
+    };
+    await user.click(button('ยืนยันงาน'));
+    await screen.findByText('ยืนยันงาน ชื่อใหม่ แล้ว');
+    expect(sent).toEqual([{ status: 'confirmed', updatedAt: NEWER }]);
+  });
+
+  it('says why it was not done, and takes back what is no longer allowed', async () => {
+    const { api, user } = await openToChange(CONFIRMED, CANCELLED);
+    api[STATUS] = noConnection;
+    await user.click(button('ยกเลิกงาน'));
+    await user.click(button('ยกเลิกงาน'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('ยังยกเลิกงานไม่ได้');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+
+    api[STATUS] = errorAnswer(403, 'FORBIDDEN');
+    api[PATH] = answerWith({});
+    await user.click(button('ยกเลิกงาน'));
+    await waitFor(() => expect(choices()).toEqual([]));
+    expect(screen.getByRole('alert')).toHaveTextContent('ไม่มีสิทธิ์ทำรายการนี้');
   });
 });
 

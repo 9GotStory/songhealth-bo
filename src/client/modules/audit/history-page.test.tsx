@@ -230,6 +230,29 @@ describe('one change', () => {
     ]);
   });
 
+  it('says what happened to a task, and shows only what changed', async () => {
+    const before = addedTask.after!;
+    const confirmed = { ...before, title: 'ประชุมทีมใหญ่', status: 'confirmed' };
+    const changes = [
+      { action: 'task.update', before, after: { ...before, assigneeIds: [admin.id] } },
+      { action: 'task.confirm', before, after: confirmed },
+      { action: 'task.cancel', before: confirmed, after: { ...confirmed, status: 'cancelled' } },
+      { action: 'task.restore', before: { ...confirmed, status: 'cancelled' }, after: confirmed },
+    ].map((change, index) => ({ ...addedTask, id: 10 + index, ...change }) as Change);
+    fakeApi({ ...names, 'GET /api/audit': answerWith(changes) });
+    open();
+
+    expect(valuesIn(await rowOf('แก้ไขงาน ประชุมทีม'))).toEqual([
+      'ผู้รับผิดชอบ: เดิม นางสาวสมมติ ตั้งใจงาน, นางตัวแทน ช่วยเหลือ, ใหม่ นางตัวแทน ช่วยเหลือ',
+    ]);
+    expect(valuesIn(await rowOf('ยืนยันงาน ประชุมทีมใหญ่'))).toEqual([
+      'ชื่องาน: เดิม ประชุมทีม, ใหม่ ประชุมทีมใหญ่',
+      'สถานะ: เดิม ร่าง, ใหม่ ยืนยันแล้ว',
+    ]);
+    expect(valuesIn(await rowOf('ยกเลิกงาน ประชุมทีมใหญ่'))).toEqual(['สถานะ: เดิม ยืนยันแล้ว, ใหม่ ยกเลิก']);
+    expect(valuesIn(await rowOf('กู้งาน ประชุมทีมใหญ่'))).toEqual(['สถานะ: เดิม ยกเลิก, ใหม่ ยืนยันแล้ว']);
+  });
+
   it('says in the title which Role Grant was given or taken away', async () => {
     fakeApi({ ...names, 'GET /api/audit': answerWith([revoked, granted]) });
     open();

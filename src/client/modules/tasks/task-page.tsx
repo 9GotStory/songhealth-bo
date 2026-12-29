@@ -1,11 +1,13 @@
-import type { TaskDetails } from '@shared/schemas/tasks';
+import type { StatusAction, TaskDetails } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
-import { useId } from 'react';
-import { Link, useParams } from 'react-router';
+import { useId, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { ConfirmStep } from '@/components/confirm-step';
 import { Fact, FactList } from '@/components/fact-list';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
 import { ListSkeleton, LoadError } from '@/components/states';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice, hasErrorCode } from '@/lib/api';
@@ -13,29 +15,114 @@ import { focusOnMount } from '@/lib/focus';
 import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
-import { taskQueryOptions } from './queries';
+import { STATUS_LABELS } from '../staff';
+import { isStaleRefusal, taskQueryOptions, useChangeTaskStatus } from './queries';
 import { lengthInDays } from './schedule';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
+import { StaleTaskNotice } from './stale-task-notice';
+import { TaskNotFound } from './task-not-found';
 import { TaskStatusBadge } from './task-status-badge';
+import { useTaskId } from './use-task-id';
 
 /** One Task at an address of its own, for a route at `/tasks/:id`. */
 export function TaskPage() {
-  const { id = '' } = useParams();
-  return /^[1-9]\d*$/.test(id) ? <TaskWithId key={id} id={Number(id)} /> : <TaskNotFound />;
+  const id = useTaskId();
+  return id === null ? <TaskNotFound /> : <TaskWithId key={id} id={id} />;
 }
 
+const STATUS_ACTIONS: Record<
+  StatusAction,
+  { label: string; pending: string; failure: string; success: (title: string) => string }
+> = {
+  confirm: {
+    label: 'ยืนยันงาน',
+    pending: 'กำลังยืนยัน…',
+    failure: 'ยังยืนยันงานไม่ได้',
+    success: (title) => `ยืนยันงาน ${title} แล้ว`,
+  },
+  cancel: {
+    label: 'ยกเลิกงาน',
+    pending: 'กำลังยกเลิก…',
+    failure: 'ยังยกเลิกงานไม่ได้',
+    success: (title) => `ยกเลิกงาน ${title} แล้ว`,
+  },
+  restore: {
+    label: 'กู้งานกลับ',
+    pending: 'กำลังกู้งาน…',
+    failure: 'ยังกู้งานกลับไม่ได้',
+    success: (title) => `กู้งาน ${title} กลับแล้ว`,
+  },
+};
+
 function TaskWithId({ id }: { id: number }) {
-  const back = scheduleAddress(useOpenedFrom());
+  const openedFrom = useOpenedFrom();
   const saved = useJustSaved();
+  const [done, setDone] = useState(saved);
   const { data: task, error, refetch } = useQuery(taskQueryOptions(id));
+  const change = useChangeTaskStatus(id);
 
   if (hasErrorCode(error, 'TASK_NOT_FOUND')) {
     return <TaskNotFound />;
   }
+
+  const may = (action: TaskDetails['actions'][number]) => task?.actions.includes(action) ?? false;
+  const changeStatus = (action: StatusAction) => {
+    if (task) {
+      setDone(undefined);
+      change.mutate(
+        { action, updatedAt: task.updatedAt },
+        { onSuccess: ({ title }) => setDone(STATUS_ACTIONS[action].success(title)) },
+      );
+    }
+  };
+  const reload = async () => {
+    const { isSuccess } = await refetch();
+    if (isSuccess) {
+      change.reset();
+      setDone('โหลดข้อมูลล่าสุดแล้ว');
+    }
+  };
+
+  const statusButton = (action: 'confirm' | 'restore') => (
+    <Button disabled={change.isPending} onClick={() => changeStatus(action)}>
+      {change.isPending ? STATUS_ACTIONS[action].pending : STATUS_ACTIONS[action].label}
+    </Button>
+  );
+  const editLink = (variant: 'default' | 'outline') => (
+    <Button asChild variant={variant}>
+      <Link to={`/tasks/${id}/edit`} state={openedFrom}>
+        แก้ไขงาน
+      </Link>
+    </Button>
+  );
+  const mainAction = may('confirm')
+    ? statusButton('confirm')
+    : may('restore')
+      ? statusButton('restore')
+      : may('edit') && editLink('default');
+
   return (
     <div className="max-w-3xl">
-      <PageHeader title={task?.title ?? 'งาน'} back={{ to: back, label: 'ตารางงาน' }} />
-      {saved && <Notice ref={focusOnMount} tone="success" title={saved} />}
+      <PageHeader
+        title={task?.title ?? 'งาน'}
+        back={{ to: scheduleAddress(openedFrom), label: 'ตารางงาน' }}
+        action={mainAction}
+      />
+      {done && <Notice ref={focusOnMount} tone="success" title={done} />}
+      {change.isError &&
+        (isStaleRefusal(change.error) ? (
+          <StaleTaskNotice onReload={reload}>
+            ระบบยังไม่ได้เปลี่ยนอะไร โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้ง
+          </StaleTaskNotice>
+        ) : (
+          <Notice
+            ref={focusOnMount}
+            tone="error"
+            title={STATUS_ACTIONS[change.variables.action].failure}
+          >
+            {failureAdvice(change.error)}
+          </Notice>
+        ))}
       {error && (
         <div className={cn(task && 'mb-6')}>
           <LoadError
@@ -48,20 +135,44 @@ function TaskWithId({ id }: { id: number }) {
           </LoadError>
         </div>
       )}
-      {task ? <TaskFacts task={task} /> : !error && <ListSkeleton label="กำลังโหลดงาน" />}
+      {task ? (
+        <>
+          <TaskFacts task={task}>{may('confirm') && may('edit') && editLink('outline')}</TaskFacts>
+          {may('cancel') && (
+            <Section title="ยกเลิกงานนี้">
+              <p className="max-w-[65ch] text-text-secondary">
+                งานที่ไม่จัดแล้วให้ยกเลิก ทุกคนจะยังเห็นว่าเคยมีงานนี้
+              </p>
+              <ConfirmStep
+                action={STATUS_ACTIONS.cancel.label}
+                question={`ยกเลิกงาน ${task.title} ทุกคนจะเห็นงานนี้แบบขีดฆ่าในตารางงาน และกู้กลับได้ภายหลัง`}
+                cancelLabel="ไม่ยกเลิก"
+                pendingLabel={STATUS_ACTIONS.cancel.pending}
+                isPending={change.isPending}
+                disabled={change.isPending}
+                onConfirm={() => changeStatus('cancel')}
+              />
+            </Section>
+          )}
+        </>
+      ) : (
+        !error && <ListSkeleton label="กำลังโหลดงาน" />
+      )}
     </div>
   );
 }
 
-/** Someone else's draft gets the same page as a Task that does not exist. */
-function TaskNotFound() {
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const titleId = useId();
   return (
-    <>
-      <PageHeader title="ไม่พบงานนี้" lead="งานนี้อาจถูกลบแล้ว หรือที่อยู่ไม่ถูกต้อง ถ้าได้ลิงก์มา ให้ถามคนที่ส่ง" />
-      <Button asChild>
-        <Link to={scheduleAddress(useOpenedFrom())}>กลับไปตารางงาน</Link>
-      </Button>
-    </>
+    <section aria-labelledby={titleId} className="mt-6">
+      <Card className="space-y-4 p-5 sm:p-7">
+        <h2 id={titleId} className="text-card-title">
+          {title}
+        </h2>
+        {children}
+      </Card>
+    </section>
   );
 }
 
@@ -71,49 +182,64 @@ const STATUS_NOTES = {
   cancelled: 'แก้ไขและแนบไฟล์ไม่ได้จนกว่าจะกู้งานกลับ',
 };
 
-function TaskFacts({ task }: { task: TaskDetails }) {
-  const titleId = useId();
+interface TaskFactsProps {
+  task: TaskDetails;
+  /** The less important things to do with it, at the end of the card. */
+  children: ReactNode;
+}
+
+function TaskFacts({ task, children }: TaskFactsProps) {
   const note = STATUS_NOTES[task.status];
 
   return (
-    <section aria-labelledby={titleId}>
-      <Card className="space-y-4 p-5 sm:p-7">
-        <h2 id={titleId} className="text-card-title">
-          ข้อมูลงาน
-        </h2>
-        <FactList>
-          <Fact term="สถานะ">
-            <>
-              <TaskStatusBadge status={task.status} />
-              {note && <span className="mt-1 block text-15 font-normal">{note}</span>}
-            </>
-          </Fact>
-          <Fact term="วันที่">{datesInWords(task)}</Fact>
-          <Fact term="เวลา">{timeInWords(task)}</Fact>
-          <Fact term="สถานที่">{task.location || <NotGiven />}</Fact>
-          <Fact term="ผู้รับผิดชอบ">
-            {task.isAllStaff ? (
-              'ทุกคน'
-            ) : task.assignees.length > 0 ? (
-              task.assignees.map(({ name }) => name)
-            ) : (
-              <NotGiven />
-            )}
-          </Fact>
-          <Fact term="รายละเอียด">
-            {task.description ? (
-              <span className="block max-w-[65ch] font-normal whitespace-pre-line">
-                {task.description}
-              </span>
-            ) : (
-              <NotGiven />
-            )}
-          </Fact>
-          <Fact term="ผู้สร้าง">{task.creator?.name ?? 'นำเข้าจากระบบเดิม'}</Fact>
-          <Fact term="แก้ไขล่าสุด">{formatThaiMoment(task.updatedAt)}</Fact>
-        </FactList>
-      </Card>
-    </section>
+    <Section title="ข้อมูลงาน">
+      <FactList>
+        <Fact term="สถานะ">
+          <>
+            <TaskStatusBadge status={task.status} />
+            {note && <span className="mt-1 block text-15 font-normal">{note}</span>}
+          </>
+        </Fact>
+        <Fact term="วันที่">{datesInWords(task)}</Fact>
+        <Fact term="เวลา">{timeInWords(task)}</Fact>
+        <Fact term="สถานที่">{task.location || <NotGiven />}</Fact>
+        <Fact term="ผู้รับผิดชอบ">
+          {task.isAllStaff ? (
+            'ทุกคน'
+          ) : task.assignees.length > 0 ? (
+            task.assignees.map((person) => <Assignee key={person.id} {...person} />)
+          ) : (
+            <NotGiven />
+          )}
+        </Fact>
+        <Fact term="รายละเอียด">
+          {task.description ? (
+            <span className="block max-w-[65ch] font-normal whitespace-pre-line">
+              {task.description}
+            </span>
+          ) : (
+            <NotGiven />
+          )}
+        </Fact>
+        <Fact term="ผู้สร้าง">{task.creator?.name ?? 'นำเข้าจากระบบเดิม'}</Fact>
+        <Fact term="แก้ไขล่าสุด">{formatThaiMoment(task.updatedAt)}</Fact>
+      </FactList>
+      {children && <div className="flex flex-wrap gap-3 border-t pt-4">{children}</div>}
+    </Section>
+  );
+}
+
+function Assignee({ name, isActive }: TaskDetails['assignees'][number]) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      {name}
+      {!isActive && (
+        <>
+          {' '}
+          <Badge variant="closed">{STATUS_LABELS.inactive}</Badge>
+        </>
+      )}
+    </span>
   );
 }
 

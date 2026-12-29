@@ -34,7 +34,7 @@ describe.each([
 });
 
 describe('reading the drafts of every Staff', () => {
-  const isAllowed = (actor: Actor) => can(actor, 'readEveryDraft', { type: 'task' });
+  const isAllowed = (actor: Actor) => can(actor, 'readEveryDraft', { type: 'schedule' });
 
   it.each([
     ['a schedule manager', as('schedule_manager')],
@@ -48,5 +48,29 @@ describe('reading the drafts of every Staff', () => {
     ['an admin', as('admin')],
   ])('is refused for %s', (_name, actor) => {
     expect(isAllowed(actor)).toBe(false);
+  });
+});
+
+describe.each([
+  ['editing a task', 'edit'],
+  ['confirming, cancelling and restoring a task', 'changeStatus'],
+] as const)('%s', (_what, action) => {
+  const isAllowed = (actor: Actor, creatorId: number | null) =>
+    can(actor, action, { type: 'task', creatorId });
+  const [mine, ofSomeoneElse, imported] = [1, 2, null];
+
+  it('is allowed for its creator, with or without a Role Grant', () => {
+    expect(isAllowed(as(), mine)).toBe(true);
+    expect(isAllowed(as('admin'), mine)).toBe(true);
+  });
+
+  it.each([
+    ['of someone else', ofSomeoneElse],
+    ['that was imported', imported],
+  ])('is allowed for a schedule manager alone when it is one %s', (_whose, creatorId) => {
+    expect(isAllowed(as('schedule_manager'), creatorId)).toBe(true);
+    expect(isAllowed(as('admin', 'schedule_manager'), creatorId)).toBe(true);
+    expect(isAllowed(as(), creatorId)).toBe(false);
+    expect(isAllowed(as('admin'), creatorId)).toBe(false);
   });
 });

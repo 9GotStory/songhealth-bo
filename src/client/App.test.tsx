@@ -226,7 +226,7 @@ it('leads from a month to a task and back to that month', async () => {
     ...signedInAs(ordinaryStaff),
     'GET /api/tasks?month=2019-03': () => Response.json({ tasks: [task], isCut: false }),
     'GET /api/tasks/7': () =>
-      Response.json({ task: { ...task, updatedAt: '2019-03-01T03:00:00.000Z' } }),
+      Response.json({ task: { ...task, updatedAt: '2019-03-01T03:00:00.000Z', actions: [] } }),
   });
   renderWithProviders(<App />, ['/tasks?month=2019-03']);
 

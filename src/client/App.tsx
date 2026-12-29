@@ -28,6 +28,7 @@ import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
+import { EditTaskPage } from '@/modules/tasks/edit-task-page';
 import { useOpenedFrom } from '@/modules/tasks/schedule-address';
 import { SchedulePage } from '@/modules/tasks/schedule-page';
 import { TaskFormPage } from '@/modules/tasks/task-form-page';
@@ -195,6 +196,7 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
           <Route path="/" element={<Navigate to="/tasks" replace />} />
           <Route path="/tasks" element={<SchedulePage viewerId={staff.id} />} />
           <Route path="/tasks/:id" element={<TaskPage />} />
+          <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
           <Route path="/new-task" element={<TaskFormPage />} />
           <Route path="/me" element={<ProfilePage />} />
           <Route path="/directory" element={<DirectoryPage />} />

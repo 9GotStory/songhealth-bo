@@ -8,6 +8,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
   TASK_YEARS_AHEAD_MAX,
   type NewTask,
+  type TaskDetails,
 } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState, type FormEvent } from 'react';
@@ -27,33 +28,57 @@ import { focusOnMount } from '@/lib/focus';
 import { useThaiToday } from '@/lib/use-thai-today';
 import { staffDirectoryQueryOptions } from '../staff';
 import { AssigneesField, type Assigned } from './assignees-field';
-import { isAssigneeRefusal, locationsQueryOptions, useAddTask } from './queries';
+import { isAssigneeRefusal, isStaleRefusal, locationsQueryOptions, useSaveTask } from './queries';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
+import { StaleTaskNotice } from './stale-task-notice';
 
 /** Adds a Task. */
 export function TaskFormPage() {
-  const directory = useQuery(staffDirectoryQueryOptions);
-  // Suggestions only, so the form does not wait for them and goes on without them.
-  const locations = useQuery(locationsQueryOptions);
   const back = scheduleAddress(useOpenedFrom());
 
   return (
     <>
       <PageHeader title="เพิ่มงาน" back={{ to: back, label: 'ตารางงาน' }} />
-      {directory.data ? (
-        <TaskForm staff={directory.data} locations={locations.data ?? []} />
-      ) : directory.isError ? (
-        <LoadError
-          title="เปิดฟอร์มเพิ่มงานไม่สำเร็จ"
-          retryLabel="โหลดฟอร์มอีกครั้ง"
-          onRetry={() => void directory.refetch()}
-        >
-          {failureAdvice(directory.error)}
-        </LoadError>
-      ) : (
-        <ListSkeleton label="กำลังเปิดฟอร์มเพิ่มงาน" />
-      )}
+      <TaskFormWithLists name="ฟอร์มเพิ่มงาน" />
     </>
+  );
+}
+
+interface EditedTask {
+  /** Left out for a new Task. */
+  task?: TaskDetails;
+  /** Opens the form again with the Task as it is now. */
+  onReload?: () => Promise<void>;
+}
+
+export function TaskFormWithLists({ name, ...edited }: EditedTask & { name: string }) {
+  const directory = useQuery(staffDirectoryQueryOptions);
+  // Suggestions only, so the form does not wait for them and goes on without them.
+  const locations = useQuery(locationsQueryOptions);
+
+  if (directory.data) {
+    return <TaskForm staff={directory.data} locations={locations.data ?? []} {...edited} />;
+  }
+  return directory.isError ? (
+    <FormLoadError name={name} error={directory.error} onRetry={() => void directory.refetch()} />
+  ) : (
+    <ListSkeleton label={`กำลังเปิด${name}`} />
+  );
+}
+
+export function FormLoadError({
+  name,
+  error,
+  onRetry,
+}: {
+  name: string;
+  error: Error;
+  onRetry: () => void;
+}) {
+  return (
+    <LoadError title={`เปิด${name}ไม่สำเร็จ`} retryLabel="โหลดฟอร์มอีกครั้ง" onRetry={onRetry}>
+      {failureAdvice(error)}
+    </LoadError>
   );
 }
 
@@ -80,6 +105,18 @@ const EMPTY: FormValues = {
   assignees: [],
 };
 
+const valuesOf = (task: TaskDetails): FormValues => ({
+  title: task.title,
+  startDate: task.startDate,
+  endDate: task.endDate === task.startDate ? '' : task.endDate,
+  startTime: task.startTime ?? '',
+  endTime: task.endTime ?? '',
+  location: task.location,
+  description: task.description,
+  isAllStaff: task.isAllStaff,
+  assignees: task.assignees,
+});
+
 /** Those that something can be wrong with, in the order they stand. */
 const FIELDS = ['title', 'startDate', 'endDate', 'startTime', 'endTime', 'assignees'] as const;
 
@@ -100,7 +137,7 @@ const readTime = (typed: string) => (typed.trim() ? readClockTime(typed) : null)
 
 const lastDayOf = ({ startDate, endDate }: FormValues) => endDate || startDate;
 
-function problemsIn(values: FormValues, today: string): Problems {
+function problemsIn(values: FormValues, today: string, task?: TaskDetails): Problems {
   const { startDate } = values;
   const [startTime, endTime] = [readTime(values.startTime), readTime(values.endTime)];
   const problems: Problems = {};
@@ -109,7 +146,7 @@ function problemsIn(values: FormValues, today: string): Problems {
     problems.title = 'กรอกชื่องาน';
   }
   if (startDate) {
-    const days = problemsOfDays({ startDate, endDate: lastDayOf(values) }, today);
+    const days = problemsOfDays({ startDate, endDate: lastDayOf(values) }, today, task);
     problems.startDate = days.startDate && PROBLEM_WORDS[days.startDate];
     problems.endDate = days.endDate && PROBLEM_WORDS[days.endDate];
   } else {
@@ -145,25 +182,28 @@ const toTask = (values: FormValues, status: NewTask['status']): NewTask => ({
 const problemsFrom = (error: Error | null): Problems =>
   isAssigneeRefusal(error) ? { assignees: 'มีคนที่ไม่ปฏิบัติงานแล้ว เอาคนนั้นออกแล้วบันทึกอีกครั้ง' } : {};
 
-interface TaskFormProps {
+interface TaskFormProps extends EditedTask {
   /** Those who work here, in the order of the Staff Directory. */
   staff: StaffDirectoryEntry[];
   locations: string[];
 }
 
-function TaskForm({ staff, locations }: TaskFormProps) {
+function TaskForm({ staff, locations, task: latest, onReload }: TaskFormProps) {
   const today = useThaiToday();
   const navigate = useNavigate();
   const openedFrom = useOpenedFrom();
-  const save = useAddTask();
+  // What is saved names the version that the fields were filled from, whatever loads later.
+  const [task] = useState(latest);
+  const save = useSaveTask(task);
   const formRef = useRef<HTMLFormElement>(null);
   const suggestions = useId();
-  const [values, setValues] = useState(EMPTY);
+  const [values, setValues] = useState(() => (task ? valuesOf(task) : EMPTY));
   const [fieldProblems, setFieldProblems] = useState<Problems>({});
 
   const change = (changes: Partial<FormValues>) =>
     setValues((current) => ({ ...current, ...changes }));
   const problems = { ...fieldProblems, ...problemsFrom(save.error) };
+  const isConfirmed = task?.status === 'confirmed';
   const hasProblems = FIELDS.some((field) => problems[field]);
 
   /** Moves focus to the first field that something is wrong with, and tells whether there is one. */
@@ -178,7 +218,7 @@ function TaskForm({ staff, locations }: TaskFormProps) {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const found = problemsIn(values, today);
+    const found = problemsIn(values, today, task);
     setFieldProblems(found);
     if (focusFirst(found)) {
       save.reset();
@@ -187,10 +227,11 @@ function TaskForm({ staff, locations }: TaskFormProps) {
 
     const { submitter } = event.nativeEvent as SubmitEvent;
     const isDraft = submitter?.getAttribute('value') === 'draft';
-    const task = toTask(values, isDraft ? 'draft' : 'confirmed');
-    save.mutate(task, {
-      onSuccess: (id) => {
-        const saved = `${isDraft ? 'บันทึกร่างงาน' : 'บันทึกและยืนยันงาน'} ${task.title} แล้ว`;
+    const input = toTask(values, isDraft ? 'draft' : 'confirmed');
+    save.mutate(input, {
+      onSuccess: ({ id }) => {
+        const did = isDraft ? 'บันทึกร่างงาน' : isConfirmed ? 'บันทึกงาน' : 'บันทึกและยืนยันงาน';
+        const saved = `${did} ${input.title} แล้ว`;
         // In place of the form, or going back would open an empty one.
         void navigate(`/tasks/${id}`, { replace: true, state: { ...openedFrom, saved } });
       },
@@ -231,10 +272,16 @@ function TaskForm({ staff, locations }: TaskFormProps) {
 
   return (
     <form ref={formRef} noValidate onSubmit={handleSubmit} className="max-w-3xl">
-      {(hasProblems || save.isError) && (
-        <Notice tone="error" title="ยังบันทึกงานไม่ได้" ref={hasProblems ? undefined : focusOnMount}>
-          {hasProblems ? 'แก้ช่องที่มีข้อความสีแดง แล้วบันทึกอีกครั้ง' : failureAdvice(save.error)}
-        </Notice>
+      {onReload && isStaleRefusal(save.error) ? (
+        <StaleTaskNotice onReload={onReload}>
+          ระบบยังไม่ได้บันทึก โหลดข้อมูลล่าสุดแล้วแก้ไขอีกครั้ง ค่าที่กรอกไว้ในฟอร์มนี้จะหายไป
+        </StaleTaskNotice>
+      ) : (
+        (hasProblems || save.isError) && (
+          <Notice tone="error" title="ยังบันทึกงานไม่ได้" ref={hasProblems ? undefined : focusOnMount}>
+            {hasProblems ? 'แก้ช่องที่มีข้อความสีแดง แล้วบันทึกอีกครั้ง' : failureAdvice(save.error)}
+          </Notice>
+        )
       )}
       <Card className="space-y-8 p-5 sm:p-7">
         <FormField label="ชื่องาน" error={problems.title}>
@@ -328,14 +375,22 @@ function TaskForm({ staff, locations }: TaskFormProps) {
           </FormField>
         </div>
         <div className="space-y-4 border-t pt-6">
-          <p className="max-w-[65ch] text-15 text-text-secondary">
-            งานที่ยืนยันแล้วขึ้นตารางงานของทุกคนทันที ส่วนงานร่างเห็นเฉพาะผู้สร้างกับผู้ดูแลตารางงาน
-          </p>
+          {!isConfirmed && (
+            <p className="max-w-[65ch] text-15 text-text-secondary">
+              งานที่ยืนยันแล้วขึ้นตารางงานของทุกคนทันที ส่วนงานร่างเห็นเฉพาะผู้สร้างกับผู้ดูแลตารางงาน
+            </p>
+          )}
           <div className="flex flex-col gap-3 sm:flex-row">
-            {saveButton('confirmed', 'บันทึกและยืนยัน')}
-            {saveButton('draft', 'บันทึกเป็นร่าง')}
+            {saveButton('confirmed', isConfirmed ? 'บันทึกงาน' : 'บันทึกและยืนยัน')}
+            {!isConfirmed && saveButton('draft', 'บันทึกเป็นร่าง')}
             <Button asChild variant="ghost">
-              <Link to={scheduleAddress(openedFrom)}>ยกเลิกการเพิ่ม</Link>
+              {task ? (
+                <Link to={`/tasks/${task.id}`} state={openedFrom}>
+                  ยกเลิกการแก้ไข
+                </Link>
+              ) : (
+                <Link to={scheduleAddress(openedFrom)}>ยกเลิกการเพิ่ม</Link>
+              )}
             </Button>
           </div>
         </div>
