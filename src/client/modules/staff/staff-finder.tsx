@@ -1,11 +1,11 @@
 import type { Category, StaffListEntry } from '@shared/schemas/staff';
 import { Search } from 'lucide-react';
 import { Fragment, useRef, type ReactNode } from 'react';
+import { ListFilters, type ListFilter } from '@/components/list-filters';
 import { EmptyState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { useAddressFilters } from '@/lib/use-address-filters';
 
 /** Stands in the address for people who belong to none. */
@@ -18,7 +18,9 @@ interface StaffFinderProps<Person> {
   searchHint: string;
   searched: (person: Person) => string[];
   /** The page's own filters, which have already narrowed `staff`. */
-  moreFilters?: ReactNode;
+  moreFilters?: ListFilter[];
+  /** Whom the count is of, when `staff` holds only some of them. */
+  counted?: string;
   /** What to try when nobody is found. */
   advice: string;
   /** One person's row, as an `li`. */
@@ -31,7 +33,8 @@ export function StaffFinder<Person extends Pick<StaffListEntry, 'id' | 'departme
   departments,
   searchHint,
   searched,
-  moreFilters,
+  moreFilters = [],
+  counted = 'คน',
   advice,
   row,
 }: StaffFinderProps<Person>) {
@@ -47,10 +50,30 @@ export function StaffFinder<Person extends Pick<StaffListEntry, 'id' | 'departme
       searched(person).some((text) => text.toLowerCase().includes(words)),
   );
 
+  const departmentChoices = [
+    { value: '', label: 'ทุกกลุ่มงาน' },
+    ...departments.map(({ id, name }) => ({ value: String(id), label: name })),
+    { value: NO_DEPARTMENT, label: 'ไม่สังกัดกลุ่มงาน' },
+  ];
+  // An old link may name one that is gone. It finds nobody, so what it asks for must be in sight.
+  if (!departmentChoices.some(({ value }) => value === department)) {
+    departmentChoices.push({ value: department, label: 'กลุ่มงานที่ไม่มีในรายการ' });
+  }
+
   return (
     <>
-      <div className="mb-4 space-y-3">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
+      <ListFilters
+        count={`พบ ${found.length} ${counted}`}
+        filters={[
+          {
+            label: 'กลุ่มงาน',
+            value: department,
+            choices: departmentChoices,
+            onChange: (value) => filter('department', value),
+          },
+          ...moreFilters,
+        ]}
+        search={
           <div className="relative">
             <Search
               aria-hidden="true"
@@ -67,25 +90,8 @@ export function StaffFinder<Person extends Pick<StaffListEntry, 'id' | 'departme
               onChange={(event) => filter('q', event.target.value)}
             />
           </div>
-          <NativeSelect
-            aria-label="กลุ่มงาน"
-            value={department}
-            onChange={(event) => filter('department', event.target.value)}
-          >
-            <option value="">ทุกกลุ่มงาน</option>
-            {departments.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-            <option value={NO_DEPARTMENT}>ไม่สังกัดกลุ่มงาน</option>
-          </NativeSelect>
-        </div>
-        {moreFilters}
-      </div>
-      <p role="status" className="mb-2 text-15 text-text-secondary">
-        พบ {found.length} คน
-      </p>
+        }
+      />
       {found.length > 0 ? (
         <Card>
           <ul className="divide-y px-2 py-1 sm:px-3">

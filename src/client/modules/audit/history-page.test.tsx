@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { filterButton, openFilters } from '@/test/filters';
 import { renderWithProviders } from '@/test/render';
 import { HistoryPage } from './history-page';
 
@@ -287,7 +288,8 @@ describe('filters', () => {
     });
     open();
 
-    const type = await screen.findByRole('combobox', { name: 'ประเภทรายการ' });
+    await openFilters(user);
+    const type = screen.getByRole('combobox', { name: 'ประเภทรายการ' });
     expect([...type.children].map((option) => option.textContent)).toEqual([
       'ทุกประเภท',
       'บุคลากร',
@@ -316,7 +318,8 @@ describe('filters', () => {
     });
     open();
 
-    const actor = await screen.findByRole('combobox', { name: 'ผู้ทำ' });
+    await openFilters(user);
+    const actor = screen.getByRole('combobox', { name: 'ผู้ทำ' });
     await user.selectOptions(actor, 'เจ้าของระบบ');
 
     await vi.waitFor(() => expect(titles()).toHaveLength(1));
@@ -326,10 +329,14 @@ describe('filters', () => {
   });
 
   it('are taken from the address, and what makes no sense there is left out', async () => {
+    const user = userEvent.setup();
     fakeApi({ ...names, 'GET /api/audit?actor=4': answerWith([granted]) });
     open('?type=nonsense&actor=4');
 
-    expect(await screen.findByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(admin.name);
+    expect(await filterButton()).toHaveAccessibleName('กรอง (1)');
+    expect(screen.getByRole('button', { name: `เลิกกรอง ${admin.name}` })).toBeInTheDocument();
+    await openFilters(user);
+    expect(screen.getByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(admin.name);
     expect(screen.getByRole('combobox', { name: 'ประเภทรายการ' })).toHaveDisplayValue('ทุกประเภท');
     await vi.waitFor(() => expect(titles()).toHaveLength(1));
   });
@@ -338,7 +345,25 @@ describe('filters', () => {
     fakeApi({ ...names, 'GET /api/audit?actor=99': answerWith([]) });
     open('?actor=99');
 
-    expect(await screen.findByRole('combobox', { name: 'ผู้ทำ' })).toHaveDisplayValue(/เลขที่ 99/);
+    expect(await screen.findByRole('button', { name: /^เลิกกรอง .*เลขที่ 99/ })).toBeInTheDocument();
+  });
+
+  it('stay open and in reach while another list loads', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...names,
+      'GET /api/audit': answerWith([granted]),
+      'GET /api/audit?type=staff': () => new Promise(() => {}),
+    });
+    open();
+
+    await openFilters(user);
+    const type = screen.getByRole('combobox', { name: 'ประเภทรายการ' });
+    await user.selectOptions(type, 'บุคลากร');
+    expect(await screen.findByText('กำลังโหลดประวัติการแก้ไข')).toBeInTheDocument();
+    expect(screen.queryByText(/^พบ/)).not.toBeInTheDocument();
+    await user.selectOptions(type, 'ทุกประเภท');
+    expect(await screen.findByText('พบ 1 รายการ')).toBeInTheDocument();
   });
 
   it('offer a way back when nothing matches', async () => {
@@ -357,7 +382,7 @@ describe('filters', () => {
 
     await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
     expect(address()).toBe('/history');
-    expect(screen.getByRole('combobox', { name: 'ประเภทรายการ' })).toHaveFocus();
+    expect(await filterButton()).toHaveFocus();
   });
 });
 
@@ -426,6 +451,7 @@ it.each([
       Response.json({ staff: [admin, officer, personOf(45, 'นายมาใหม่ ทีหลัง')] });
     api['GET /api/staff/departments'] = () =>
       Response.json({ categories: [health, disease, { ...health, id: 45, name: 'กลุ่มงานตั้งใหม่' }] });
+    await openFilters(user);
     await user.selectOptions(screen.getByRole('combobox', { name: 'ประเภทรายการ' }), 'บุคลากร');
 
     await vi.waitFor(() => expect(screen.getByRole('list')).toHaveTextContent(words));
@@ -438,7 +464,7 @@ describe('without a list to show', () => {
     open();
 
     expect(await screen.findByRole('heading', { name: 'ยังไม่มีประวัติการแก้ไข' })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^กรอง/ })).not.toBeInTheDocument();
   });
 
   it('announces loading', () => {

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { filterButton, openFilters } from '@/test/filters';
 import { renderWithProviders } from '@/test/render';
 import { StaffPages } from './staff-pages';
 
@@ -92,7 +93,7 @@ describe('the list', () => {
     expect(row).not.toHaveTextContent('นักวิชาการสาธารณสุขชำนาญการพิเศษ');
     expect(row).toHaveTextContent('ไม่สังกัดกลุ่มงาน');
     expect(names()).toEqual(['นายตัวอย่าง นำทาง', 'นางสาวสมมติ ตั้งใจงาน']);
-    expect(screen.getByText('พบ 2 คน')).toBeInTheDocument();
+    expect(screen.getByText('พบ 2 คนที่ปฏิบัติงานอยู่')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'บุคลากร' })).toBeInTheDocument();
   });
 
@@ -106,7 +107,32 @@ describe('the list', () => {
 
     await user.type(await searchBox(), words);
     expect(names()).toEqual(['นางสาวสมมติ ตั้งใจงาน']);
-    expect(screen.getByText('พบ 1 คน')).toBeInTheDocument();
+    expect(screen.getByText('พบ 1 คนที่ปฏิบัติงานอยู่')).toBeInTheDocument();
+  });
+
+  it('keeps its filters folded until the button opens them, and until it or Escape folds them', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open();
+
+    const button = await filterButton();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'สถานะ' }), 'ไม่ปฏิบัติงาน');
+    expect(screen.getByRole('combobox', { name: 'กลุ่มงาน' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    await user.click(button);
+    await user.click(button);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 
   it('is narrowed by department and status', async () => {
@@ -114,19 +140,65 @@ describe('the list', () => {
     fakeApi(answers());
     open();
 
-    const department = await screen.findByRole('combobox', { name: 'กลุ่มงาน' });
+    await openFilters(user);
+    const department = screen.getByRole('combobox', { name: 'กลุ่มงาน' });
     await user.selectOptions(department, 'กลุ่มงานส่งเสริมสุขภาพ');
     expect(names()).toEqual(['นางสาวสมมติ ตั้งใจงาน']);
 
     await user.selectOptions(department, 'ทุกกลุ่มงาน');
-    await user.click(screen.getByRole('radio', { name: 'ไม่ปฏิบัติงาน' }));
+    const status = screen.getByRole('combobox', { name: 'สถานะ' });
+    await user.selectOptions(status, 'ไม่ปฏิบัติงาน');
     expect(names()).toEqual(['นายจำลอง ย้ายแล้ว']);
     expect(screen.getByRole('link', { name: 'นายจำลอง ย้ายแล้ว' }).closest('li')).toHaveTextContent(
       'ไม่ปฏิบัติงาน',
     );
 
-    await user.click(screen.getByRole('radio', { name: 'ทั้งหมด' }));
+    await user.selectOptions(status, 'ทุกสถานะ');
     expect(names()).toHaveLength(3);
+  });
+
+  it('says on the button how many filters are set, and clears one through its tag', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open('?q=นาย&department=12&status=inactive');
+
+    // Folded although filters came with the address. The search is in sight, so it is not counted.
+    const button = await filterButton();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveAccessibleName('กรอง (2)');
+    expect(names()).toEqual(['นายจำลอง ย้ายแล้ว']);
+
+    await user.click(screen.getByRole('button', { name: 'เลิกกรอง ไม่ปฏิบัติงาน' }));
+    expect(address()).toBe('/staff?q=นาย&department=12');
+    expect(button).toHaveAccessibleName('กรอง (1)');
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    expect(screen.queryByRole('button', { name: /^เลิกกรอง/ })).not.toBeInTheDocument();
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'เลิกกรอง กลุ่มงานควบคุมโรค' }));
+    expect(button).toHaveAccessibleName('กรอง');
+    expect(address()).toBe('/staff?q=นาย');
+  });
+
+  it('still says that it is filtered when the address names a department that is not there', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open('?department=99');
+
+    await user.click(await screen.findByRole('button', { name: 'เลิกกรอง กลุ่มงานที่ไม่มีในรายการ' }));
+    expect(names()).toHaveLength(2);
+  });
+
+  it('says that it counts only who works here, until another status is chosen', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open('?department=11');
+
+    expect(await screen.findByText('พบ 1 คนที่ปฏิบัติงานอยู่')).toBeInTheDocument();
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'สถานะ' }), 'ทุกสถานะ');
+    expect(screen.getByText('พบ 1 คน')).toBeInTheDocument();
   });
 
   it('finds who belongs to no department', async () => {
@@ -134,8 +206,8 @@ describe('the list', () => {
     fakeApi(answers());
     open();
 
-    const department = await screen.findByRole('combobox', { name: 'กลุ่มงาน' });
-    await user.selectOptions(department, 'ไม่สังกัดกลุ่มงาน');
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'กลุ่มงาน' }), 'ไม่สังกัดกลุ่มงาน');
     expect(names()).toEqual(['นายตัวอย่าง นำทาง']);
     expect(address()).toBe('/staff?department=none');
   });
@@ -149,8 +221,9 @@ describe('the list', () => {
     open('?q=จำลอง&department=12&status=inactive');
 
     expect(await searchBox()).toHaveValue('จำลอง');
+    await openFilters(user);
     expect(screen.getByRole('combobox', { name: 'กลุ่มงาน' })).toHaveDisplayValue('กลุ่มงานควบคุมโรค');
-    expect(screen.getByRole('radio', { name: 'ไม่ปฏิบัติงาน' })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'สถานะ' })).toHaveDisplayValue('ไม่ปฏิบัติงาน');
 
     await user.click(screen.getByRole('link', { name: 'นายจำลอง ย้ายแล้ว' }));
     expect(address()).toBe('/staff/6?q=จำลอง&department=12&status=inactive');
