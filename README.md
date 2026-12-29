@@ -129,7 +129,7 @@ Each feature is a `Module`; [docs/modules.md](./docs/modules.md) explains the la
 `pnpm preflight:staging` and `pnpm preflight:production` fail until the D1 database and LINE channel of that environment are set.
 
 - **Staging** comes first. The System Owner runs `./scripts/setup-staging.sh`, which walks through every step that needs their Cloudflare, GitHub and LINE accounts and skips the ones already done. Deploys are switched on as items 89-91 of the decisions describe. Every API route already requires sign-in.
-- **Google Drive**, where Attachments are kept, has a wizard of its own: the System Owner runs `./scripts/setup-google-drive.sh` with the organization's Google account.
+- **Google Drive**, where Attachments are kept, has a wizard of its own: the System Owner runs `./scripts/setup-google-drive.sh` with the Google account that will hold the files.
 - **Production** is set up while preparing the Cutover (item 97).
 
 An empty database has no admin: the System Owner sets the first one with `pnpm set-admin`, as [docs/admin-recovery.md](./docs/admin-recovery.md) describes.
