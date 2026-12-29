@@ -102,7 +102,12 @@ function EditTaskWithId({ id }: { id: number }) {
         </div>
       )}
       {reloads > 0 && (
-        <Notice key={reloads} ref={focusOnMount} tone="success" title="โหลดข้อมูลล่าสุดแล้ว" />
+        <Notice
+          key={`loaded-${reloads}`}
+          ref={focusOnMount}
+          tone="success"
+          title="โหลดข้อมูลล่าสุดแล้ว"
+        />
       )}
       {task ? (
         <TaskFormWithLists key={reloads} name={EDIT_FORM} task={task} onReload={reload} />

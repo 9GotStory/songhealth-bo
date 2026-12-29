@@ -536,11 +536,24 @@ describe('editing a task', () => {
 
     api[SAVE] = save;
     await user.click(button('โหลดข้อมูลล่าสุด'));
-    await waitFor(() => expect(field('ชื่องาน')).toHaveValue('ของคนอื่น'));
+    const loaded = await screen.findByText('โหลดข้อมูลล่าสุดแล้ว');
+    expect(field('ชื่องาน')).toHaveValue('ของคนอื่น');
+    expect(loaded.closest('[role=status]')).toHaveFocus();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('โหลดข้อมูลล่าสุดแล้ว').closest('[role=status]')).toHaveFocus();
+    await user.type(field('ชื่องาน'), ' และของฉัน');
     await user.click(button('บันทึกงาน'));
-    await waitFor(() => expect(saved).toMatchObject([{ title: 'ของคนอื่น', updatedAt: NEWER }]));
+    await waitFor(() =>
+      expect(saved).toMatchObject([{ title: 'ของคนอื่น และของฉัน', updatedAt: NEWER }]),
+    );
+  });
+
+  it('says why it was not saved, and keeps what was typed', async () => {
+    const { user, api } = await openEdit();
+    await user.type(await titleField(), ' ของฉัน');
+    api[SAVE] = errorAnswer(404, 'TASK_NOT_FOUND');
+    await user.click(button('บันทึกงาน'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ไม่พบงานนี้แล้ว');
+    expect(field('ชื่องาน')).toHaveValue('ลงพื้นที่ ของฉัน');
   });
 
   it('keeps what was typed when someone comes back to the tab', async () => {
