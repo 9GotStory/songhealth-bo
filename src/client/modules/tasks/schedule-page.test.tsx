@@ -293,6 +293,24 @@ describe('staying up to date', () => {
     expect(screen.queryByText('เดิม')).not.toBeInTheDocument();
   });
 
+  it('keeps the Schedule and says that it may be old when loading again fails', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({ [DECEMBER]: answerWith([task('เดิม', '2026-12-16')]) });
+    open();
+    await rowOf('เดิม');
+
+    api[DECEMBER] = noConnection;
+    comeBack();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('ตารางงานด้านล่างอาจไม่ใช่ข้อมูลล่าสุด');
+    expect(await rowOf('เดิม')).toBeInTheDocument();
+
+    api[DECEMBER] = answerWith([task('ใหม่', '2026-12-16')]);
+    await user.click(screen.getByRole('button', { name: 'โหลดตารางงานอีกครั้ง' }));
+    expect(await rowOf('ใหม่')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('moves on to the new day when the tab was left open overnight', async () => {
     fakeApi({ [DECEMBER]: answerWith([task('วันที่สิบเจ็ด', '2026-12-17')]) });
     open();
@@ -311,7 +329,10 @@ describe('when there is something to say about the whole month', () => {
     fakeApi({ [DECEMBER]: answerWith([task('งานแรก', '2026-12-16')], { isCut: true }) });
     open();
 
-    expect(await screen.findByRole('note')).toHaveTextContent('เดือนนี้มีงานมากจนแสดงไม่ครบ');
+    const note = await screen.findByRole('note');
+    expect(note).toHaveTextContent('เดือนนี้มีงานมากจนแสดงไม่ครบ');
+    // An admin sees no more than this either.
+    expect(note).not.toHaveTextContent('admin');
   });
 
   it('announces loading, and lets another month be chosen meanwhile', async () => {

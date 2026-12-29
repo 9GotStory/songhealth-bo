@@ -1,3 +1,4 @@
+import type { TaskStatus } from '@shared/schemas/tasks';
 import { env } from 'cloudflare:workers';
 
 interface NewTask {
@@ -9,7 +10,7 @@ interface NewTask {
   endTime?: string;
   location?: string;
   description?: string;
-  status?: 'draft' | 'confirmed' | 'cancelled';
+  status?: TaskStatus;
   isAllStaff?: boolean;
   /** Nobody for an Imported Task. */
   createdBy?: number;

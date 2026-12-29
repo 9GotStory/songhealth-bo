@@ -60,18 +60,21 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
           )}
         </div>
         <div className="mt-4 min-w-0 xl:col-start-1 xl:row-start-1 xl:mt-0">
-          {schedule.data ? (
+          {schedule.isError && (
+            <div className={cn(schedule.data && 'mb-6')}>
+              <LoadError
+                title="โหลดตารางงานไม่สำเร็จ"
+                retryLabel="โหลดตารางงานอีกครั้ง"
+                onRetry={() => void schedule.refetch()}
+              >
+                {schedule.data && 'ตารางงานด้านล่างอาจไม่ใช่ข้อมูลล่าสุด '}
+                {failureAdvice(schedule.error)}
+              </LoadError>
+            </div>
+          )}
+          {schedule.isPending && <ListSkeleton label="กำลังโหลดตารางงาน" />}
+          {schedule.data && (
             <Month month={month} today={today} schedule={schedule.data} viewerId={viewerId} />
-          ) : schedule.isError ? (
-            <LoadError
-              title="โหลดตารางงานไม่สำเร็จ"
-              retryLabel="โหลดตารางงานอีกครั้ง"
-              onRetry={() => void schedule.refetch()}
-            >
-              {failureAdvice(schedule.error)}
-            </LoadError>
-          ) : (
-            <ListSkeleton label="กำลังโหลดตารางงาน" />
           )}
         </div>
       </div>
@@ -94,7 +97,7 @@ function Month({ month, today, schedule, viewerId }: MonthProps) {
     (day) => !hasPassed(day) && (day.tasks.length > 0 || day.date === today),
   );
   const past = days.filter((day) => hasPassed(day) && day.tasks.length > 0);
-  const show = (day: ScheduleDay) => (
+  const renderDay = (day: ScheduleDay) => (
     <Day key={day.date} day={day} today={today} viewerId={viewerId} />
   );
 
@@ -102,11 +105,10 @@ function Month({ month, today, schedule, viewerId }: MonthProps) {
     <>
       {schedule.isCut && (
         <Notice tone="attention" title="เดือนนี้มีงานมากจนแสดงไม่ครบ">
-          แสดง {schedule.tasks.length} งานแรกของเดือน งานที่เหลือไม่อยู่ในรายการ แจ้ง admin
-          ถ้าต้องการดูงานที่เหลือ
+          แสดง {schedule.tasks.length} งานแรกของเดือน งานที่เหลือไม่อยู่ในรายการ
         </Notice>
       )}
-      {shown.map(show)}
+      {shown.map(renderDay)}
       {shown.length === 0 && (
         <EmptyState title={`ไม่มีรายการในเดือน${formatThaiMonth(month)}`}>
           เลือกเดือนอื่นเพื่อดูงานของเดือนนั้น
@@ -115,7 +117,7 @@ function Month({ month, today, schedule, viewerId }: MonthProps) {
       {past.length > 0 && (
         <div className="mt-6">
           <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${countTasks(past)} งาน)`}>
-            {past.map(show)}
+            {past.map(renderDay)}
           </Disclosure>
         </div>
       )}
