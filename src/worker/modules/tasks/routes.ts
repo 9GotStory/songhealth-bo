@@ -3,6 +3,7 @@ import { idParamSchema } from '@shared/schemas/staff';
 import {
   monthQuerySchema,
   newTaskSchema,
+  taskDeletionQuerySchema,
   taskEditSchema,
   taskStatusChangeSchema,
 } from '@shared/schemas/tasks';
@@ -10,7 +11,7 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
 import { listLocations } from './repository';
-import { changeTaskStatus, createTask, editTask, readMonth, readTask } from './service';
+import { changeTaskStatus, createTask, editTask, readMonth, readTask, removeTask } from './service';
 
 const REFUSALS = {
   TASK_NOT_FOUND: { status: 404, message: 'No such task' },
@@ -54,6 +55,17 @@ export const tasksRoutes = new Hono<AppEnv>()
         );
       }
       return 'task' in result ? c.json(result) : refuse(c, result.refusal);
+    },
+  )
+  .delete(
+    '/:id',
+    zValidator('param', idParamSchema, rejectInvalid),
+    zValidator('query', taskDeletionQuerySchema, rejectInvalid),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const { updatedAt } = c.req.valid('query');
+      const result = await removeTask(c.env.DB, id, updatedAt, c.get('staff'));
+      return 'refusal' in result ? refuse(c, result.refusal) : c.body(null, 204);
     },
   )
   .put(

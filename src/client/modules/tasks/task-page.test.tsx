@@ -1,11 +1,12 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
+import { SchedulePage } from './schedule-page';
 import { TaskPage } from './task-page';
 
 afterEach(() => {
@@ -41,6 +42,7 @@ function open(answers: Parameters<typeof fakeApi>[0], state?: object, pathname =
   const api = fakeApi(answers);
   renderWithProviders(
     <Routes>
+      <Route path="/tasks" element={<SchedulePage viewerId={2} />} />
       <Route path="/tasks/:id" element={<TaskPage />} />
     </Routes>,
     [{ pathname, state }],
@@ -129,6 +131,7 @@ describe('the page of a task', () => {
 });
 
 const button = (name: string) => screen.getByRole('button', { name });
+const COPY = 'ทำสำเนางาน';
 /** What someone can press on the page, apart from the way back. */
 const choices = () =>
   [...screen.queryAllByRole('button'), ...screen.queryAllByRole('link')]
@@ -170,9 +173,9 @@ describe('what can be done with a task', () => {
   }
 
   it.each([
-    ['draft', DRAFT, ['ยืนยันงาน', 'แก้ไขงาน']],
-    ['confirmed', CONFIRMED, ['ยกเลิกงาน', 'แก้ไขงาน']],
-    ['cancelled', CANCELLED, ['กู้งานกลับ']],
+    ['draft', DRAFT, ['ยืนยันงาน', 'แก้ไขงาน', COPY]],
+    ['confirmed', CONFIRMED, ['ยกเลิกงาน', 'แก้ไขงาน', COPY]],
+    ['cancelled', CANCELLED, ['กู้งานกลับ', COPY]],
   ])('is what the API allows, for a %s one', async (_status, state, names) => {
     open({ [PATH]: taskAs(state) });
     await pageOf('ประชุมประจำเดือน');
@@ -180,11 +183,12 @@ describe('what can be done with a task', () => {
   });
 
   it.each(['draft', 'confirmed', 'cancelled'] as const)(
-    'is nothing for someone else, when it is %s',
+    'is only to copy it for someone else, when it is %s',
     async (status) => {
-      open({ [PATH]: answerWith({ status, actions: [] }) });
+      open({ [PATH]: answerWith({ status, actions: [] }) }, { schedule: '?month=2026-12' });
       await pageOf('ประชุมประจำเดือน');
-      expect(choices()).toEqual([]);
+      expect(choices()).toEqual([COPY]);
+      expect(screen.getByRole('link', { name: COPY })).toHaveAttribute('href', '/new-task?copy=7');
     },
   );
 
@@ -217,7 +221,7 @@ describe('what can be done with a task', () => {
     await user.click(button('ยกเลิกงาน'));
     expect(await screen.findByText('ยกเลิกงาน ประชุมประจำเดือน แล้ว')).toBeInTheDocument();
     expect(sent).toEqual([{ status: 'cancelled', updatedAt: TASK.updatedAt }]);
-    expect(choices()).toEqual(['กู้งานกลับ']);
+    expect(choices()).toEqual(['กู้งานกลับ', COPY]);
   });
 
   it('is under way once, however often it is pressed', async () => {
@@ -268,8 +272,129 @@ describe('what can be done with a task', () => {
     api[STATUS] = errorAnswer(403, 'FORBIDDEN');
     api[PATH] = answerWith({});
     await user.click(button('ยกเลิกงาน'));
-    await waitFor(() => expect(choices()).toEqual([]));
+    await waitFor(() => expect(choices()).toEqual([COPY]));
     expect(screen.getByRole('alert')).toHaveTextContent('ไม่มีสิทธิ์ทำรายการนี้');
+  });
+});
+
+describe('deleting a task', () => {
+  const DELETE = `DELETE /api/tasks/7?updatedAt=${encodeURIComponent(TASK.updatedAt)}`;
+  const MONTH = 'GET /api/tasks?month=2026-12';
+  const DRAFT = { status: 'draft', actions: ['edit', 'confirm', 'delete'] } as const;
+  const OTHER = { ...TASK, id: 8, title: 'งานอื่น' };
+
+  /** Opens the page from December, where the task stands until it is deleted. */
+  async function openToDelete(values: Partial<TaskDetails>) {
+    let tasks = [TASK, OTHER];
+    const deleted: string[] = [];
+    const api = open(
+      {
+        [PATH]: answerWith(values),
+        [MONTH]: () => Response.json({ tasks, isCut: false }),
+        [DELETE]: () => {
+          deleted.push(TASK.updatedAt);
+          tasks = [OTHER];
+          api[PATH] = errorAnswer(404, 'TASK_NOT_FOUND');
+          return new Response(null, { status: 204 });
+        },
+      },
+      { schedule: '?month=2026-12' },
+    );
+    await pageOf('ประชุมประจำเดือน');
+    return { api, deleted, user: userEvent.setup() };
+  }
+  const draft = { status: DRAFT.status, actions: [...DRAFT.actions] };
+
+  it.each([
+    ['a draft', draft, 'ลบงานนี้', ['ลบงาน']],
+    [
+      'a confirmed one, to a schedule manager',
+      { actions: ['edit', 'cancel', 'delete'] },
+      'ยกเลิกหรือลบงาน',
+      ['ยกเลิกงาน', 'ลบงาน'],
+    ],
+    [
+      'a cancelled one, to a schedule manager',
+      { status: 'cancelled', actions: ['restore', 'delete'] },
+      'ลบงานนี้',
+      ['ลบงาน'],
+    ],
+    ['a confirmed one, to its creator', { actions: ['edit', 'cancel'] }, 'ยกเลิกงานนี้', ['ยกเลิกงาน']],
+  ] as [string, Partial<TaskDetails>, string, string[]][])(
+    'stands in a card that names only what can be done: %s',
+    async (_what, values, title, names) => {
+      open({ [PATH]: answerWith(values) });
+      const card = await screen.findByRole('region', { name: title });
+      expect(
+        within(card)
+          .getAllByRole('button')
+          .map((each) => each.textContent),
+      ).toEqual(names);
+    },
+  );
+
+  it('asks first, naming the task and that it cannot come back, and for no reason', async () => {
+    const { deleted, user } = await openToDelete(draft);
+    await user.click(button('ลบงาน'));
+    expect(
+      screen.getByRole('group', {
+        name: 'ลบงาน ประชุมประจำเดือน งานจะหายจากตารางงานและกู้คืนไม่ได้',
+      }),
+    ).toHaveFocus();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(button('เก็บงานไว้'));
+    expect(button('ลบงาน')).toHaveFocus();
+    expect(deleted).toEqual([]);
+  });
+
+  it('leads back to the month it was opened from, which no longer has it', async () => {
+    const { deleted, user } = await openToDelete(draft);
+    // The month is known from before.
+    await user.click(screen.getByRole('link', { name: 'ตารางงาน' }));
+    await user.click(await screen.findByRole('link', { name: 'ประชุมประจำเดือน' }));
+    await pageOf('ประชุมประจำเดือน');
+    await user.click(button('ลบงาน'));
+    await user.click(button('ลบงาน'));
+
+    await pageOf('ตารางงาน');
+    const notice = screen.getByText('ลบงาน ประชุมประจำเดือน แล้ว').closest('[role=status]');
+    expect(notice).toHaveFocus();
+    expect(screen.queryByRole('link', { name: 'ประชุมประจำเดือน' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'งานอื่น' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'เดือน' })).toHaveDisplayValue('ธันวาคม 2569');
+    expect(deleted).toEqual([TASK.updatedAt]);
+  });
+
+  it('is under way once, and holds back every other change', async () => {
+    const { api, user } = await openToDelete(draft);
+    api[DELETE] = () => new Promise(() => {});
+    await user.click(button('ลบงาน'));
+    await user.click(button('ลบงาน'));
+    expect(button('กำลังลบ…')).toBeDisabled();
+    expect(button('ยืนยันงาน')).toBeDisabled();
+  });
+
+  it('waits for the latest task when someone else changed it first', async () => {
+    const { api, user } = await openToDelete(draft);
+    api[DELETE] = errorAnswer(409, 'CHANGED_MEANWHILE');
+    await user.click(button('ลบงาน'));
+    await user.click(button('ลบงาน'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('มีคนแก้งานนี้ไปก่อนแล้ว');
+    expect(button('โหลดข้อมูลล่าสุด')).toBeInTheDocument();
+  });
+
+  it('says why it was not deleted, and takes back what is no longer allowed', async () => {
+    const { api, user } = await openToDelete(draft);
+    api[DELETE] = errorAnswer(403, 'FORBIDDEN');
+    api[PATH] = answerWith({ actions: ['edit', 'cancel'] });
+    await user.click(button('ลบงาน'));
+    await user.click(button('ลบงาน'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('ยังลบงานไม่ได้');
+    expect(alert).toHaveTextContent('ไม่มีสิทธิ์ทำรายการนี้');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'ลบงาน' })).not.toBeInTheDocument(),
+    );
   });
 });
 

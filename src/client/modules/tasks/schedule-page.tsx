@@ -13,8 +13,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice } from '@/lib/api';
 import { addDays, daysBetween, monthOf } from '@/lib/calendar-date';
+import { focusInPlace } from '@/lib/focus';
 import { formatThaiDay, formatThaiMonth, formatThaiShortRange } from '@/lib/thai-date';
 import { useAddressFilters } from '@/lib/use-address-filters';
+import { useJustSaved } from '@/lib/use-just-saved';
 import { useThaiToday } from '@/lib/use-thai-today';
 import { cn } from '@/lib/utils';
 import { monthScheduleQueryOptions } from './queries';
@@ -31,6 +33,7 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
   const today = useThaiToday();
   const { params, filter } = useAddressFilters();
   const openedFrom = useOpenedFrom();
+  const saved = useJustSaved();
   const monthRef = useRef<HTMLSelectElement>(null);
 
   const thisMonth = monthOf(today);
@@ -54,6 +57,7 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
           </Button>
         }
       />
+      {saved && <Notice ref={focusInPlace} tone="success" title={saved} />}
       <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-x-8">
         <div className="flex flex-col gap-2 xl:col-start-2 xl:row-start-1">
           <MonthPicker ref={monthRef} month={month} onChange={showMonth} />

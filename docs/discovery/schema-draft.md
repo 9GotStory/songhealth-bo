@@ -175,6 +175,12 @@ CREATE TABLE task_assignees (         -- ผู้รับผิดชอบ
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX task_assignees_by_staff ON task_assignees(staff_id, task_id);
 
+CREATE TABLE deleted_tasks (          -- เลขของงานที่ลบแล้ว
+  id INTEGER PRIMARY KEY
+) STRICT;
+CREATE TRIGGER tasks_deleted AFTER DELETE ON tasks
+BEGIN INSERT INTO deleted_tasks (id) VALUES (OLD.id); END;
+
 CREATE TABLE task_attachments (       -- รายการไฟล์แนบ ตัวไฟล์อยู่ใน Google Drive
   id                   INTEGER PRIMARY KEY,
   task_id              INTEGER REFERENCES tasks(id) ON DELETE SET NULL,   -- NULL = งานถูกลบแล้ว
@@ -221,6 +227,8 @@ LIMIT 2001;   -- เพดาน 2,000 งานต่อคำขอ (ข้อ
   เก็บค่าก่อนและหลัง (ข้อ 13 และ 32)
 - **การลบงาน:** ลบแถวจริง โดย `audit_log` เก็บสำเนาของงานไว้ ไม่ใช้ช่องซ่อนงาน
   เพราะช่องซ่อนต้องกรองในทุกคำสั่ง ถ้าลืมหนึ่งจุด งานที่ลบแล้วจะโผล่ใน API สาธารณะ (ข้อ 60)
+- **เลขของงานที่ลบแล้ว:** SQLite ให้เลขสูงสุดซ้ำเมื่อแถวนั้นถูกลบ งานใหม่จึงได้ประวัติของงานเก่าติดไปด้วย
+  `deleted_tasks` จดเลขไว้ และการเพิ่มงานให้เลขที่สูงกว่าทุกเลขที่เคยใช้ (เพิ่มตอนทำ #64)
 - **ไฟล์แนบที่เอาออก:** ตั้ง `removed_at` ก่อน แล้วจึงย้ายไฟล์ลงถังขยะของ Drive เมื่อ Drive ตอบสำเร็จจึงลบแถว
   ถ้า Drive ล้มเหลว แถวยังค้างอยู่และงานประจำวันลองใหม่ ไฟล์จึงไม่ค้างใน Drive โดยไม่มีใครรู้
 - **ลบงานที่มีไฟล์แนบ:** ฐานข้อมูลไม่ยอมให้ลบงานที่ยังมีไฟล์ซึ่งไม่ได้ตั้ง `removed_at`

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { lineBindingRecordSchema } from './auth';
 import { categorySchema, roleSchema, staffRecordSchema } from './staff';
-import { taskValuesSchema } from './tasks';
+import { deletedTaskSchema } from './tasks';
 
 /** The kinds of item that have a history. */
 export const changedTypeSchema = z.enum([
@@ -85,8 +85,9 @@ export const changeSchema = z.discriminatedUnion('entityType', [
   entrySchema(
     'task',
     // An edit that also confirms a draft is one `task.confirm`.
-    ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore'],
-    taskValuesSchema.partial(),
+    ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore', 'task.delete'],
+    // Only a deletion tells the creator.
+    deletedTaskSchema.partial(),
   ),
 ]);
 

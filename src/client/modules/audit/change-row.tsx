@@ -14,7 +14,9 @@ interface ChangeRowProps {
 /** One change: what was done, by whom, when, and the values before and after. */
 export function ChangeRow({ change, names, ref }: ChangeRowProps) {
   const { title, values } = describeChange(change, names);
-  const isNew = change.before === null;
+  // Something new or gone has every value to show, which would fill the list.
+  const summary =
+    change.before === null ? 'ดูค่าที่บันทึก' : change.after === null ? 'ดูค่าก่อนลบ' : undefined;
 
   return (
     <PlainRow
@@ -22,8 +24,8 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
       title={title}
       isTall
       details={
-        values.length === 0 ? undefined : isNew ? (
-          <Disclosure summary="ดูค่าที่บันทึก" className="md:-mt-2.5">
+        values.length === 0 ? undefined : summary ? (
+          <Disclosure summary={summary} className="md:-mt-2.5">
             <ChangedValues values={values} />
           </Disclosure>
         ) : (
@@ -40,15 +42,15 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
   );
 }
 
-/** What each field held before and after, or only what a new item was given. */
+/** What each field held before and after, or only its one value when the item is new or gone. */
 export function ChangedValues({ values }: { values: ChangedValue[] }) {
   return (
     <dl className="mt-2 space-y-3 md:mt-0">
       {values.map(({ label, before, after }) => (
         <div key={label}>
           <dt className="text-text-secondary">{label}</dt>
-          {before === undefined ? (
-            <dd>{after}</dd>
+          {before === undefined || after === undefined ? (
+            <dd>{before ?? after}</dd>
           ) : (
             <>
               <dd>

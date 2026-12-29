@@ -9,7 +9,13 @@ import {
   type StatusAction,
   type TaskDetails,
 } from '@shared/schemas/tasks';
-import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
 import { staffDirectoryQueryOptions } from '../staff';
 
@@ -43,6 +49,26 @@ export const taskQueryOptions = (id: number) =>
       return readTask(await response.json());
     },
   });
+
+/**
+ * A Task to fill a form from. The form keeps the one that it opened with, and only the person asks for
+ * a newer one.
+ */
+export function useTaskForForm(id: number) {
+  const { data, error, refetch, isFetchedAfterMount } = useQuery({
+    ...taskQueryOptions(id),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  return {
+    // What an earlier page left behind may be old by now.
+    task: isFetchedAfterMount ? data : undefined,
+    /** Good enough to name the Task until it has loaded. */
+    title: data?.title,
+    error,
+    refetch,
+  };
+}
 
 /** Locations to suggest, the most used first. */
 export const locationsQueryOptions = queryOptions({
@@ -97,21 +123,46 @@ export function useSaveTask(current?: TaskDetails) {
   });
 }
 
-export function useChangeTaskStatus(id: number) {
+/** Everything done with a Task from its own page. */
+export type PageAction = StatusAction | 'delete';
+
+async function changeTaskStatus(id: number, action: StatusAction, updatedAt: string) {
+  const response = await apiClient.api.tasks[':id'].status.$put({
+    param: { id: String(id) },
+    json: { status: STATUS_AFTER[action], updatedAt },
+  });
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return readTask(await response.json());
+}
+
+async function deleteTask(id: number, updatedAt: string) {
+  const response = await apiClient.api.tasks[':id'].$delete({
+    param: { id: String(id) },
+    query: { updatedAt },
+  });
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+}
+
+/** Changes the status of a Task or deletes it, as this person saw it. */
+export function useActOnTask(id: number) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ action, updatedAt }: { action: StatusAction; updatedAt: string }) => {
-      const response = await apiClient.api.tasks[':id'].status.$put({
-        param: { id: String(id) },
-        json: { status: STATUS_AFTER[action], updatedAt },
-      });
-      if (!response.ok) {
-        throw await apiErrorFrom(response);
+    mutationFn: async ({ action, updatedAt }: { action: PageAction; updatedAt: string }) =>
+      action === 'delete' ? deleteTask(id, updatedAt) : changeTaskStatus(id, action, updatedAt),
+    onSuccess: (task) => {
+      if (task) {
+        loadAgain(queryClient, task);
+      } else {
+        // No month that is still known may show it, and its own page must not ask for it again.
+        queryClient.removeQueries({ queryKey: ['tasks'] });
+        void queryClient.invalidateQueries({ refetchType: 'none' });
       }
-      return readTask(await response.json());
     },
-    onSuccess: (task) => loadAgain(queryClient, task),
     onError: (error) => {
       // A Role Grant that went, or a Task that did, takes the buttons with it. A newer Task waits
       // for the person to ask for it.

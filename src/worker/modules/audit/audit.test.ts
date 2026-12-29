@@ -161,7 +161,7 @@ describe('filters', () => {
 });
 
 it('gives every kind of change that the system records, with its values', async () => {
-  const actor = await addStaff({ roles: ['admin'] });
+  const actor = await addStaff({ roles: ['admin', 'schedule_manager'] });
   const cookie = await signInAs(actor);
   const send = async (
     method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
@@ -205,11 +205,13 @@ it('gives every kind of change that the system records, with its values', async 
   };
   const added = await sendJson('POST', '/api/tasks', task, { cookie });
   const { id: taskId } = (await added.json()) as { id: number };
+  const versionNow = async () => {
+    const response = await get(`/api/tasks/${taskId}`, cookie);
+    return ((await response.json()) as { task: { updatedAt: string } }).task.updatedAt;
+  };
   /** Changes the Task as it is now. */
   const changeTask = async (path: string, change: object) => {
-    const response = await get(`/api/tasks/${taskId}`, cookie);
-    const { task: seen } = (await response.json()) as { task: { updatedAt: string } };
-    const body = { ...change, updatedAt: seen.updatedAt };
+    const body = { ...change, updatedAt: await versionNow() };
     const changed = await sendJson('PUT', `/api/tasks/${taskId}${path}`, body, { cookie });
     expect(changed.status).toBe(200);
   };
@@ -219,11 +221,17 @@ it('gives every kind of change that the system records, with its values', async 
   await changeTask('/status', { status: 'confirmed' });
   await changeTask('/status', { status: 'cancelled' });
   await changeTask('/status', { status: 'confirmed' });
+  const version = new URLSearchParams({ updatedAt: await versionNow() });
+  const deleted = await sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, {
+    cookie,
+  });
+  expect(deleted.status).toBe(204);
 
   const { changes } = await read(`?actor=${actor}`);
   expect(changes.map(({ action, entityId, before, after }) => [action, entityId, before, after]))
     // Newest first.
     .toEqual([
+      ['task.delete', taskId, { ...edited, status: 'confirmed', creatorId: actor }, null],
       [
         'task.restore',
         taskId,

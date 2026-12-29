@@ -33,9 +33,11 @@ export async function addTask({
   assignees = [],
 }: NewTask): Promise<number> {
   const row = await env.DB.prepare(
-    `INSERT INTO tasks (title, start_date, end_date, start_time, end_time, location, description,
+    // An id of a deleted Task has a history already.
+    `INSERT INTO tasks (id, title, start_date, end_date, start_time, end_time, location, description,
                         status, is_all_staff, created_by_staff_id)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+     VALUES ((SELECT max(id) + 1 FROM (SELECT max(id) AS id FROM tasks
+                                       UNION ALL SELECT max(id) FROM deleted_tasks)), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
      RETURNING id`,
   )
     .bind(

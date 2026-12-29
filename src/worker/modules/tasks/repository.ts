@@ -1,4 +1,5 @@
 import {
+  deletedTaskSchema,
   TASKS_PER_MONTH,
   taskValuesSchema,
   type NewTask,
@@ -113,9 +114,12 @@ export async function addTask(db: D1Database, task: NewTask, creatorId: number):
   const [added] = await db.batch<{ id: number }>([
     db
       .prepare(
-        `INSERT INTO tasks (title, start_date, end_date, start_time, end_time, location,
+        // Above every id ever given, because the history of a deleted Task keeps its id.
+        `INSERT INTO tasks (id, title, start_date, end_date, start_time, end_time, location,
                             description, status, is_all_staff, created_by_staff_id)
-         VALUES (?1 ->> 'title', ?1 ->> 'startDate', ?1 ->> 'endDate', ?1 ->> 'startTime',
+         VALUES ((SELECT max(id) + 1 FROM (SELECT max(id) AS id FROM tasks
+                                           UNION ALL SELECT max(id) FROM deleted_tasks)),
+                 ?1 ->> 'title', ?1 ->> 'startDate', ?1 ->> 'endDate', ?1 ->> 'startTime',
                  ?1 ->> 'endTime', ?1 ->> 'location', ?1 ->> 'description', ?1 ->> 'status',
                  ?1 ->> 'isAllStaff', ?2)
          RETURNING id`,
@@ -199,4 +203,25 @@ export async function saveTask(
       .bind(id, assigneeIds),
   ]);
   return (saved?.results.length ?? 0) > 0;
+}
+
+/** Returns whether it was deleted. It is not when someone changed the Task after `before` was read. */
+export async function deleteTask(
+  db: D1Database,
+  before: VersionedTaskRecord,
+  actorStaffId: number,
+): Promise<boolean> {
+  const [deleted] = await db.batch([
+    // Its rows in `task_assignees` go with it.
+    db
+      .prepare('DELETE FROM tasks WHERE id = ?1 AND updated_at = ?2 RETURNING id')
+      .bind(before.id, before.updatedAt),
+    recordChange(db, {
+      actorStaffId,
+      action: 'task.delete',
+      entityId: before.id,
+      before: deletedTaskSchema.parse(before),
+    }),
+  ]);
+  return (deleted?.results.length ?? 0) > 0;
 }

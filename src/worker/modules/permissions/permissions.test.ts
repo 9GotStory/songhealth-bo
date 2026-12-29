@@ -1,4 +1,5 @@
 import type { Role } from '@shared/schemas/staff';
+import type { TaskStatus } from '@shared/schemas/tasks';
 import { describe, expect, it } from 'vitest';
 import { can } from '.';
 
@@ -56,7 +57,7 @@ describe.each([
   ['confirming, cancelling and restoring a task', 'changeStatus'],
 ] as const)('%s', (_what, action) => {
   const isAllowed = (actor: Actor, creatorId: number | null) =>
-    can(actor, action, { type: 'task', creatorId });
+    can(actor, action, { type: 'task', creatorId, status: 'confirmed' });
   const [mine, ofSomeoneElse, imported] = [1, 2, null];
 
   it('is allowed for its creator, with or without a Role Grant', () => {
@@ -73,4 +74,40 @@ describe.each([
     expect(isAllowed(as(), creatorId)).toBe(false);
     expect(isAllowed(as('admin'), creatorId)).toBe(false);
   });
+});
+
+describe('deleting a task', () => {
+  const isAllowed = (actor: Actor, creatorId: number | null, status: TaskStatus) =>
+    can(actor, 'delete', { type: 'task', creatorId, status });
+  const [mine, ofSomeoneElse, imported] = [1, 2, null];
+  const everConfirmed = ['confirmed', 'cancelled'] as const;
+
+  it('is allowed for its creator while it is a draft, and never again once confirmed', () => {
+    for (const actor of [as(), as('admin')]) {
+      expect(isAllowed(actor, mine, 'draft')).toBe(true);
+      for (const status of everConfirmed) {
+        expect(isAllowed(actor, mine, status)).toBe(false);
+      }
+    }
+  });
+
+  it.each(['draft', ...everConfirmed] as const)(
+    'is allowed for a schedule manager whoever created it, when it is %s',
+    (status) => {
+      for (const creatorId of [mine, ofSomeoneElse, imported]) {
+        expect(isAllowed(as('schedule_manager'), creatorId, status)).toBe(true);
+        expect(isAllowed(as('admin', 'schedule_manager'), creatorId, status)).toBe(true);
+      }
+    },
+  );
+
+  it.each(['draft', ...everConfirmed] as const)(
+    'is refused for everyone else, when it is %s',
+    (status) => {
+      for (const creatorId of [ofSomeoneElse, imported]) {
+        expect(isAllowed(as(), creatorId, status)).toBe(false);
+        expect(isAllowed(as('admin'), creatorId, status)).toBe(false);
+      }
+    },
+  );
 });
