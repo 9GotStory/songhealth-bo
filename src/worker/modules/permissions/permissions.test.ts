@@ -32,3 +32,21 @@ describe.each([
     expect(isAllowed(actor)).toBe(false);
   });
 });
+
+describe('reading the drafts of every Staff', () => {
+  const isAllowed = (actor: Actor) => can(actor, 'readEveryDraft', { type: 'task' });
+
+  it.each([
+    ['a schedule manager', as('schedule_manager')],
+    ['a schedule manager who is also an admin', as('admin', 'schedule_manager')],
+  ])('is allowed for %s', (_name, actor) => {
+    expect(isAllowed(actor)).toBe(true);
+  });
+
+  it.each([
+    ['someone without a Role Grant', as()],
+    ['an admin', as('admin')],
+  ])('is refused for %s', (_name, actor) => {
+    expect(isAllowed(actor)).toBe(false);
+  });
+});

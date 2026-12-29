@@ -6,6 +6,7 @@ export type Actor = Pick<StaffIdentity, 'id' | 'roles'>;
 type Rule = (actor: Actor) => boolean;
 
 const isAdmin: Rule = ({ roles }) => roles.includes('admin');
+const isScheduleManager: Rule = ({ roles }) => roles.includes('schedule_manager');
 
 // The permission table: for each kind of item, who may do what. Whatever it does not name is refused.
 const RULES = {
@@ -15,6 +16,8 @@ const RULES = {
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
   audit_log: { read: isAdmin },
+  /** The creator of a draft reads it too, which the query for a month checks row by row. */
+  task: { readEveryDraft: isScheduleManager },
 } satisfies Record<string, Record<string, Rule>>;
 
 type ResourceType = keyof typeof RULES;

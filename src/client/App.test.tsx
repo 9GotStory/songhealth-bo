@@ -10,7 +10,7 @@ import {
   signedInAs,
   signInRequired,
 } from '@/test/api';
-import { renderWithProviders } from '@/test/render';
+import { firstPage, renderWithProviders } from '@/test/render';
 import { App } from './App';
 
 afterEach(() => {
@@ -101,7 +101,7 @@ describe('menu', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
-      expect(await screen.findByText('EX002')).toBeInTheDocument();
+      expect(await firstPage()).toBeInTheDocument();
     },
   );
 });
@@ -144,6 +144,25 @@ describe('an admin who has just lost the Role Grant', () => {
       expect(screen.queryByRole('heading', { name: 'สำหรับ admin' })).not.toBeInTheDocument(),
     );
   });
+});
+
+it('opens on the Schedule, which stands first in the menu and in the bottom bar', async () => {
+  fakeApi(signedInAs(ordinaryStaff));
+  renderWithProviders(<App />);
+
+  expect(await firstPage()).toBeInTheDocument();
+  expect(await screen.findByText('วันนี้ไม่มีงาน')).toBeInTheDocument();
+
+  const bar = screen.getByRole('navigation', { name: 'เมนูลัด' });
+  expect(
+    within(bar)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['ตารางงาน', 'ข้อมูลของฉัน', 'ทำเนียบ', 'เมนู']);
+  const current = within(bar).getByRole('link', { current: 'page' });
+  expect(current).toHaveTextContent('ตารางงาน');
+  const menu = screen.getByRole('navigation', { name: 'เมนูหลัก' });
+  expect(within(menu).getAllByRole('link')[0]).toHaveTextContent('ตารางงาน');
 });
 
 it('opens the Staff Directory from the menu and the bottom bar to someone with no Role Grant', async () => {
@@ -235,7 +254,7 @@ it('keeps the menu on an address that does not exist, and leads back to the firs
   expect(screen.getByRole('navigation', { name: 'เมนูหลัก' })).toBeInTheDocument();
 
   await user.click(screen.getByRole('link', { name: 'กลับหน้าแรก' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'ข้อมูลของฉัน' })).toBeInTheDocument();
+  expect(await firstPage()).toBeInTheDocument();
 });
 
 /** The frame of every page behind sign-in. Someone who is signed out never sees it. */
@@ -288,16 +307,21 @@ describe('signing out', () => {
     const { api } = await openAs({ ...ordinaryStaff, roles: ['admin'] });
     const next = { ...ordinaryStaff, id: 3, name: 'นายทดลอง ใจเย็น' };
     api['POST /api/auth/sign-out'] = () => new Response(null, { status: 204 });
-    api['POST /api/auth/local/sign-in'] = () => Response.json({ staff: next });
+    api['POST /api/auth/local/sign-in'] = () => {
+      api['GET /api/auth/session'] = () => Response.json({ staff: next });
+      return Response.json({ staff: next });
+    };
     api['GET /api/staff/me'] = () => new Promise(() => {});
 
     await user.click(screen.getByRole('link', { name: 'บุคลากร' }));
     await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
     await user.click(await signInPage());
+    await firstPage();
+    expect(screen.getByRole('main')).toHaveFocus();
 
+    await user.click(screen.getAllByRole('link', { name: 'ข้อมูลของฉัน' })[0]!);
     expect(await screen.findByText('กำลังโหลดข้อมูลของฉัน')).toBeInTheDocument();
     expect(screen.queryByText('EX002')).not.toBeInTheDocument();
-    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('says so when it did not work, and stays signed in', async () => {
@@ -452,6 +476,6 @@ describe('opening the app', () => {
 
     Object.assign(api, signedInAs(ordinaryStaff));
     await user.click(screen.getByRole('button', { name: 'เปิดระบบอีกครั้ง' }));
-    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(await firstPage()).toBeInTheDocument();
   });
 });

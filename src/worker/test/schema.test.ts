@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { addStaff } from './staff';
+import { addTask } from './tasks';
 
 // Rules that the database keeps no matter which code writes to it, and that no API route can reach yet.
 const db = env.DB;
@@ -188,6 +189,96 @@ describe('sessions', () => {
     await run("UPDATE line_bindings SET status = 'rejected' WHERE line_user_id = 'line-rejected'");
 
     expect(await sessionsOf(staffId)).toBe(1);
+  });
+});
+
+describe('tasks', () => {
+  const day = '2027-03-10';
+
+  it.each([
+    ['a whole day', {}],
+    [
+      'several days with the same hours',
+      { endDate: '2027-03-12', startTime: '08:30', endTime: '16:30' },
+    ],
+    ['a start without an end', { startTime: '23:59' }],
+    [
+      'the longest texts',
+      { title: 'ก'.repeat(300), location: 'ก'.repeat(200), description: 'ก'.repeat(5000) },
+    ],
+    ['29 February of a leap year', { startDate: '2028-02-29' }],
+  ])('accepts %s', async (_name, values) => {
+    await expect(addTask({ startDate: day, ...values })).resolves.toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['a blank title', { title: '  ' }],
+    ['a title of 301 characters', { title: 'ก'.repeat(301) }],
+    ['a place of 201 characters', { location: 'ก'.repeat(201) }],
+    ['details of 5,001 characters', { description: 'ก'.repeat(5001) }],
+    ['a start date that does not exist', { startDate: '2027-02-29', endDate: day }],
+    ['an end date that does not exist', { endDate: '2027-03-32' }],
+    ['an end before the start', { endDate: '2027-03-09' }],
+    ['a start time that is no time', { startTime: '24:00' }],
+    ['a start time without its zero', { startTime: '9:00' }],
+    ['an end time that is no time', { startTime: '09:00', endTime: '12:60' }],
+    ['an end time without a start time', { endTime: '12:00' }],
+    ['an end time that is the start time', { startTime: '09:00', endTime: '09:00' }],
+    ['an end time after midnight', { startTime: '22:00', endTime: '01:00' }],
+    ['an unknown status', { status: 'done' as 'draft' }],
+    ['a creator who does not exist', { createdBy: 999_999 }],
+  ])('rejects %s', async (_name, values) => {
+    await expect(addTask({ startDate: day, ...values })).rejects.toThrow(/constraint/i);
+  });
+
+  const publicIdOf = (id: number) =>
+    db.prepare('SELECT public_id FROM tasks WHERE id = ?1').bind(id).first<string>('public_id');
+
+  it('get a public id each, which nobody can guess and no two share', async () => {
+    const [first, second] = [
+      await publicIdOf(await addTask({ startDate: day })),
+      await publicIdOf(await addTask({ startDate: day })),
+    ];
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).not.toBe(first);
+
+    const copy = await addTask({ startDate: day });
+    await expect(run('UPDATE tasks SET public_id = ?1 WHERE id = ?2', first, copy)).rejects.toThrow(
+      /UNIQUE/,
+    );
+  });
+
+  it('come from one page of the Legacy System only once', async () => {
+    const [first, second] = [await addTask({ startDate: day }), await addTask({ startDate: day })];
+    const importAs = (id: number) =>
+      run("UPDATE tasks SET legacy_notion_page_id = 'page-1' WHERE id = ?1", id);
+    await importAs(first);
+    await expect(importAs(second)).rejects.toThrow(/UNIQUE/);
+  });
+});
+
+describe('task_assignees', () => {
+  const assign = (taskId: number, staffId: number) =>
+    run('INSERT INTO task_assignees (task_id, staff_id) VALUES (?1, ?2)', taskId, staffId);
+
+  it('names a person once in a task, and only people and tasks that exist', async () => {
+    const staffId = await addStaff();
+    const taskId = await addTask({ startDate: '2027-03-10', assignees: [staffId] });
+    await expect(assign(taskId, staffId)).rejects.toThrow(/UNIQUE/);
+    await expect(assign(taskId, 999_999)).rejects.toThrow(/FOREIGN KEY/);
+    await expect(assign(999_999, staffId)).rejects.toThrow(/FOREIGN KEY/);
+  });
+
+  it('goes with its task, and keeps its person from being deleted', async () => {
+    const staffId = await addStaff();
+    const taskId = await addTask({ startDate: '2027-03-10', assignees: [staffId] });
+    await expect(run('DELETE FROM staff WHERE id = ?1', staffId)).rejects.toThrow(/FOREIGN KEY/);
+
+    await run('DELETE FROM tasks WHERE id = ?1', taskId);
+    await expect(run('DELETE FROM staff WHERE id = ?1', staffId)).resolves.toMatchObject({
+      success: true,
+    });
   });
 });
 

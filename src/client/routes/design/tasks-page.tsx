@@ -33,6 +33,7 @@ import {
 import { useAddressFilters } from '@/lib/use-address-filters';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
+import { TaskStatusBadge } from '@/modules/tasks/task-status-badge';
 import type { SampleStaff } from './sample-data';
 import {
   isOn,
@@ -44,7 +45,6 @@ import {
   type SampleTask,
   type ScheduleDay,
 } from './sample-tasks';
-import { TaskStatusBadge } from './task-status-badge';
 
 const VIEWS = [
   { value: '', label: 'ทุกรายการ' },

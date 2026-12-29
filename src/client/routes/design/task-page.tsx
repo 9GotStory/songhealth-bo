@@ -12,6 +12,7 @@ import { focusOnMount } from '@/lib/focus';
 import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { ChangedValues } from '@/modules/audit/change-row';
+import { TaskStatusBadge } from '@/modules/tasks/task-status-badge';
 import { SampleAttachments } from './sample-attachments';
 import {
   EVERY_FILE_STATE,
@@ -22,7 +23,6 @@ import {
   TASKS,
   type SampleTask,
 } from './sample-tasks';
-import { TaskStatusBadge } from './task-status-badge';
 
 /** What the form sends along, since the samples keep nothing. */
 interface TaskPageState {

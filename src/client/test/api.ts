@@ -1,5 +1,7 @@
 import type { StaffIdentity, StaffProfile } from '@shared/schemas/staff';
 import { vi } from 'vitest';
+import { monthOf } from '@/lib/calendar-date';
+import { thaiToday } from '@/lib/thai-date';
 
 /** Gets the request's JSON body, if it has one. */
 type Answer = (body: unknown) => Response | Promise<Response>;
@@ -50,4 +52,7 @@ export const signedInAs = (staff: StaffIdentity): Record<string, Answer> => ({
   'GET /api/auth/session': () => Response.json({ staff }),
   'GET /api/staff/me': () => Response.json({ profile: profileOf(staff) }),
   'GET /api/auth/line/binding': () => Response.json({ binding: { displayName: 'ชื่อใน LINE' } }),
+  // The first page. Nothing is on this month.
+  [`GET /api/tasks?month=${monthOf(thaiToday())}`]: () =>
+    Response.json({ tasks: [], isCut: false }),
 });

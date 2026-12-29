@@ -50,3 +50,39 @@ FROM (VALUES
   ('EX003', 'EX003', 'U-sample-6', 'ใจเย็น', 'pending', 'sample-6', '2026-12-21T04:30:00.000Z', NULL, NULL, ''),
   ('EX006', 'EX006', 'U-sample-7', 'ย้ายแล้ว', 'pending', 'sample-7', '2026-12-22T06:00:00.000Z', NULL, NULL, '')
 );
+
+-- One Task of every kind, counted in days from the day this runs, in Thai time. They stay where they are
+-- when it runs again. `pnpm db:reset:local` before it brings them back to today.
+INSERT OR IGNORE INTO tasks
+  (public_id, title, start_date, end_date, start_time, end_time, location, description, status,
+   is_all_staff, created_by_staff_id)
+SELECT column1, column2, date('now', '+7 hours', column3), date('now', '+7 hours', column4),
+       column5, column6, column7, column8, column9, column10,
+       (SELECT id FROM staff WHERE staff_code = column11)
+FROM (VALUES
+  ('sample-1', 'ประชุมประจำเดือน', '+0 days', '+0 days', '09:00', '12:00', 'ห้องประชุมชั้น 2', 'ทุกกลุ่มงานเตรียมผลงานของเดือนนี้ กลุ่มงานละไม่เกิน 10 นาที', 'confirmed', 1, 'EX002'),
+  ('sample-2', 'ลงพื้นที่ควบคุมโรคไข้เลือดออก', '+0 days', '+0 days', '13:30', NULL, 'หมู่บ้านตัวอย่าง หมู่ 4', '', 'confirmed', 0, 'EX003'),
+  ('sample-3', 'เตรียมเอกสารรับการตรวจราชการ', '+0 days', '+0 days', NULL, NULL, '', '', 'draft', 0, 'EX002'),
+  ('sample-4', 'รณรงค์ตรวจสุขภาพประจำปี', '-1 days', '+1 days', '08:30', '16:30', 'โรงพยาบาลส่งเสริมสุขภาพตำบลสมมติ', '', 'confirmed', 0, 'EX002'),
+  ('sample-5', 'อบรมการใช้เครื่องวัดความดัน', '+1 days', '+1 days', '10:00', '11:30', 'ห้องประชุมชั้น 2', '', 'cancelled', 0, 'EX002'),
+  -- Nobody created it, as in an Imported Task.
+  ('sample-6', 'คลินิกส่งเสริมสุขภาพผู้สูงอายุ', '+5 days', '+5 days', NULL, NULL, 'โรงพยาบาลส่งเสริมสุขภาพตำบลสมมติ', '', 'confirmed', 0, NULL),
+  ('sample-7', 'ประชุมคณะกรรมการกองทุน', '-9 days', '-9 days', '13:00', '15:00', 'ห้องประชุมชั้น 1', '', 'confirmed', 0, 'EX004'),
+  ('sample-8', 'ประชุมเตรียมแผนปีหน้า', '+5 days', '+5 days', '09:30', NULL, 'ศาลาตัวอย่าง', '', 'draft', 0, 'EX003')
+);
+
+-- EX006 no longer works here, and the Tasks they had still name them.
+INSERT OR IGNORE INTO task_assignees (task_id, staff_id, sort_order)
+SELECT (SELECT id FROM tasks WHERE public_id = column1),
+       (SELECT id FROM staff WHERE staff_code = column2), column3
+FROM (VALUES
+  ('sample-2', 'EX003', 0),
+  ('sample-2', 'EX002', 1),
+  ('sample-4', 'EX004', 0),
+  ('sample-4', 'EX006', 1),
+  ('sample-5', 'EX002', 0),
+  ('sample-6', 'EX002', 0),
+  ('sample-7', 'EX001', 0),
+  ('sample-7', 'EX004', 1),
+  ('sample-8', 'EX003', 0)
+);
