@@ -33,7 +33,7 @@ import { useOpenedFrom } from '@/modules/tasks/schedule-address';
 import { SchedulePage } from '@/modules/tasks/schedule-page';
 import { TaskFormPage } from '@/modules/tasks/task-form-page';
 import { TaskPage } from '@/modules/tasks/task-page';
-import { AdminOnlyPage } from '@/routes/admin-only-page';
+import { RoleOnlyPage } from '@/routes/role-only-page';
 import { NotFoundPage } from '@/components/not-found-page';
 
 // The build replaces `import.meta.env.DEV` with `false`, so no deployed bundle holds the samples.
@@ -137,13 +137,10 @@ const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
     icon: Link2,
     page: <ReviewPages />,
   },
-  {
-    to: '/history',
-    label: 'ประวัติการแก้ไข',
-    icon: History,
-    page: <HistoryPage />,
-  },
 ];
+
+/** For an admin, and for a schedule manager as far as it is about Tasks. */
+const HISTORY: MenuItem = { to: '/history', label: 'ประวัติการแก้ไข', icon: History };
 
 function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   const { pathname } = useLocation();
@@ -158,18 +155,22 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   useEffect(() => dropSignOutFailure(), [pathname]);
 
   const isAdmin = staff.roles.includes('admin');
-  const shownAdmin = useRef(isAdmin);
+  const readsHistory = isAdmin || staff.roles.includes('schedule_manager');
+  const grants = staff.roles.join();
+  const shownGrants = useRef(grants);
   // A Role Grant that goes takes the open page with it, and whatever had focus there.
   useEffect(() => {
-    if (shownAdmin.current !== isAdmin && document.activeElement === document.body) {
+    if (shownGrants.current !== grants && document.activeElement === document.body) {
       document.querySelector('main')?.focus({ preventScroll: true });
     }
-    shownAdmin.current = isAdmin;
-  }, [isAdmin]);
+    shownGrants.current = grants;
+  }, [grants]);
 
   const menu: MenuSection[] = [{ items: EVERYONE }];
   if (isAdmin) {
-    menu.push({ label: 'สำหรับ admin', items: ADMIN_ONLY });
+    menu.push({ label: 'สำหรับ admin', items: [...ADMIN_ONLY, HISTORY] });
+  } else if (readsHistory) {
+    menu.push({ label: 'สำหรับผู้ดูแลตารางงาน', items: [HISTORY] });
   }
 
   return (
@@ -195,14 +196,28 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         <Routes>
           <Route path="/" element={<Navigate to="/tasks" replace />} />
           <Route path="/tasks" element={<SchedulePage viewerId={staff.id} />} />
-          <Route path="/tasks/:id" element={<TaskPage />} />
+          <Route path="/tasks/:id" element={<TaskPage showsHistory={readsHistory} />} />
           <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
           <Route path="/new-task" element={<TaskFormPage />} />
           <Route path="/me" element={<ProfilePage />} />
           <Route path="/directory" element={<DirectoryPage />} />
           {ADMIN_ONLY.map(({ to, page }) => (
-            <Route key={to} path={`${to}/*`} element={isAdmin ? page : <AdminOnlyPage />} />
+            <Route
+              key={to}
+              path={`${to}/*`}
+              element={isAdmin ? page : <RoleOnlyPage title="หน้านี้สำหรับ admin" />}
+            />
           ))}
+          <Route
+            path={`${HISTORY.to}/*`}
+            element={
+              readsHistory ? (
+                <HistoryPage readsEverything={isAdmin} />
+              ) : (
+                <RoleOnlyPage title="หน้านี้สำหรับผู้ดูแลตารางงานและ admin" />
+              )
+            }
+          />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </ErrorBoundary>

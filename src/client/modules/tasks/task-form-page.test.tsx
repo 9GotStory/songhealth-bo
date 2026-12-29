@@ -91,7 +91,7 @@ async function openForm(
     <>
       <Routes>
         <Route path="/new-task" element={<TaskFormPage />} />
-        <Route path="/tasks/:id" element={<TaskPage />} />
+        <Route path="/tasks/:id" element={<TaskPage showsHistory={false} />} />
         <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
       </Routes>
       <Address />

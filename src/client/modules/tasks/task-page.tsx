@@ -1,7 +1,8 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
-import { useQuery } from '@tanstack/react-query';
-import { useId, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { CardSection } from '@/components/card-section';
 import { ConfirmStep } from '@/components/confirm-step';
 import { Fact, FactList } from '@/components/fact-list';
 import { Notice } from '@/components/notice';
@@ -9,13 +10,13 @@ import { PageHeader } from '@/components/page-header';
 import { ListSkeleton, LoadError } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import { IMPORTED_LABEL } from '@/lib/task-status';
 import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
+import { HISTORY_KEY, TaskHistory } from '../audit';
 import { STATUS_LABELS } from '../staff';
 import { isStaleRefusal, taskQueryOptions, useActOnTask, type PageAction } from './queries';
 import { lengthInDays } from './schedule';
@@ -25,10 +26,19 @@ import { TaskNotFound } from './task-not-found';
 import { TaskStatusBadge } from './task-status-badge';
 import { useTaskId } from './use-task-id';
 
+interface TaskPageProps {
+  /** Whether this person may read the history of Tasks. The API refuses it to everyone else. */
+  showsHistory: boolean;
+}
+
 /** One Task at an address of its own, for a route at `/tasks/:id`. */
-export function TaskPage() {
+export function TaskPage({ showsHistory }: TaskPageProps) {
   const id = useTaskId();
-  return id === null ? <TaskNotFound /> : <TaskWithId key={id} id={id} />;
+  return id === null ? (
+    <TaskNotFound />
+  ) : (
+    <TaskWithId key={id} id={id} showsHistory={showsHistory} />
+  );
 }
 
 const ACTIONS: Record<
@@ -61,8 +71,9 @@ const ACTIONS: Record<
   },
 };
 
-function TaskWithId({ id }: { id: number }) {
+function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const openedFrom = useOpenedFrom();
   const saved = useJustSaved();
   const [done, setDone] = useState(saved);
@@ -98,6 +109,8 @@ function TaskWithId({ id }: { id: number }) {
   };
   const isUnderWay = (action: PageAction) => change.isPending && change.variables.action === action;
   const reload = async () => {
+    // Whoever changed the Task first is in its history too.
+    void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
     const { isSuccess } = await refetch();
     if (isSuccess) {
       change.reset();
@@ -176,7 +189,7 @@ function TaskWithId({ id }: { id: number }) {
             </Button>
           </TaskFacts>
           {(may('cancel') || may('delete')) && (
-            <Section
+            <CardSection
               title={may('cancel') ? (may('delete') ? 'ยกเลิกหรือลบงาน' : 'ยกเลิกงานนี้') : 'ลบงานนี้'}
             >
               <p className="max-w-[65ch] text-text-secondary">
@@ -197,27 +210,14 @@ function TaskWithId({ id }: { id: number }) {
                     'เก็บงานไว้',
                   )}
               </div>
-            </Section>
+            </CardSection>
           )}
+          {showsHistory && <TaskHistory taskId={id} />}
         </>
       ) : (
         !error && <ListSkeleton label="กำลังโหลดงาน" />
       )}
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const titleId = useId();
-  return (
-    <section aria-labelledby={titleId} className="mt-6">
-      <Card className="space-y-4 p-5 sm:p-7">
-        <h2 id={titleId} className="text-card-title">
-          {title}
-        </h2>
-        {children}
-      </Card>
-    </section>
   );
 }
 
@@ -237,7 +237,7 @@ function TaskFacts({ task, children }: TaskFactsProps) {
   const note = STATUS_NOTES[task.status];
 
   return (
-    <Section title="ข้อมูลงาน">
+    <CardSection title="ข้อมูลงาน">
       <FactList>
         <Fact term="สถานะ">
           <>
@@ -270,7 +270,7 @@ function TaskFacts({ task, children }: TaskFactsProps) {
         <Fact term="แก้ไขล่าสุด">{formatThaiMoment(task.updatedAt)}</Fact>
       </FactList>
       <div className="flex flex-wrap gap-3 border-t pt-4">{children}</div>
-    </Section>
+    </CardSection>
   );
 }
 

@@ -117,6 +117,13 @@ export type StaffListEntry = z.infer<typeof staffListEntrySchema>;
 /** Those who work here first, then by Staff Code. */
 export const staffListResponseSchema = z.object({ staff: z.array(staffListEntrySchema) });
 
+/** Everyone who ever worked here, by name alone. Those who still do come first, then by Staff Code. */
+export const staffNameListResponseSchema = z.object({
+  staff: z.array(staffListEntrySchema.pick({ id: true, name: true })),
+});
+
+export type StaffName = z.infer<typeof staffNameListResponseSchema>['staff'][number];
+
 /** One Staff as every other Staff sees them. Each field here is shown to everyone who signs in. */
 export const staffDirectoryEntrySchema = staffListEntrySchema
   .pick({

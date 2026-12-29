@@ -1,3 +1,4 @@
+import type { Change, ChangeList } from '@shared/schemas/audit';
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -38,12 +39,17 @@ const PATH = 'GET /api/tasks/7';
 const answerWith = (values: Partial<TaskDetails>) => () =>
   Response.json({ task: { ...TASK, ...values } });
 
-function open(answers: Parameters<typeof fakeApi>[0], state?: object, pathname = '/tasks/7') {
+function open(
+  answers: Parameters<typeof fakeApi>[0],
+  state?: object,
+  pathname = '/tasks/7',
+  showsHistory = false,
+) {
   const api = fakeApi(answers);
   renderWithProviders(
     <Routes>
       <Route path="/tasks" element={<SchedulePage viewerId={2} />} />
-      <Route path="/tasks/:id" element={<TaskPage />} />
+      <Route path="/tasks/:id" element={<TaskPage showsHistory={showsHistory} />} />
     </Routes>,
     [{ pathname, state }],
   );
@@ -453,5 +459,149 @@ describe('a task that cannot be shown', () => {
     await user.click(screen.getByRole('button', { name: 'โหลดงานอีกครั้ง' }));
     await pageOf('ประชุมประจำเดือน');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('the history of a task', () => {
+  const HISTORY = 'GET /api/audit/tasks/7';
+  const values = {
+    title: 'ประชุมทีม',
+    startDate: '2026-12-16',
+    endDate: '2026-12-16',
+    startTime: '09:00',
+    endTime: null,
+    location: '',
+    description: '',
+    status: 'draft',
+    isAllStaff: false,
+    assigneeIds: [9, 3],
+  } as const;
+  const added: Change = {
+    id: 40,
+    occurredAt: '2026-12-13T18:05:00.000Z',
+    actor: { kind: 'staff', staffId: 2 },
+    note: '',
+    entityType: 'task',
+    entityId: 7,
+    action: 'task.create',
+    before: null,
+    after: { ...values, assigneeIds: [...values.assigneeIds] },
+  };
+  const confirmed: Change = {
+    ...added,
+    id: 41,
+    actor: { kind: 'staff', staffId: 9 },
+    action: 'task.confirm',
+    before: added.after,
+    after: { ...added.after, status: 'confirmed', assigneeIds: [3, 9] },
+  };
+  const historyWith =
+    (changes: Change[], nextBefore: number | null = null) =>
+    () =>
+      Response.json({ changes, nextBefore } satisfies ChangeList);
+  const answers = {
+    [PATH]: answerWith({}),
+    'GET /api/staff/names': () =>
+      Response.json({
+        staff: [
+          { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
+          { id: 9, name: 'นางตัวแทน ช่วยเหลือ' },
+          { id: 3, name: 'นายทดลอง ใจเย็น' },
+        ],
+      }),
+  };
+  const openWithHistory = (
+    history: () => Response | Promise<Response>,
+    task: Partial<TaskDetails> = {},
+  ) =>
+    open({ ...answers, [PATH]: answerWith(task), [HISTORY]: history }, undefined, undefined, true);
+  const section = () => screen.findByRole('region', { name: 'ประวัติการแก้ไข' });
+  const titlesIn = (history: HTMLElement) =>
+    within(history)
+      .getAllByRole('heading', { level: 3 })
+      .map((row) => row.textContent);
+
+  it('stands on its page, newest first, with only what changed, in words', async () => {
+    openWithHistory(historyWith([confirmed, added]));
+
+    const history = await section();
+    // The page says which task it is.
+    expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']);
+    const [first] = within(history).getAllByRole('listitem');
+    expect(first).toHaveTextContent('โดย นางตัวแทน ช่วยเหลือ');
+    expect(first).toHaveTextContent('14 ธันวาคม 2569 เวลา 01:05 น.');
+    expect(
+      within(first!)
+        .getAllByRole('definition')
+        .map((value) => value.textContent),
+    ).toEqual([
+      'เดิม นางตัวแทน ช่วยเหลือ, นายทดลอง ใจเย็น',
+      'ใหม่ นายทดลอง ใจเย็น, นางตัวแทน ช่วยเหลือ',
+      'เดิม ร่าง',
+      'ใหม่ ยืนยันแล้ว',
+    ]);
+  });
+
+  it('is neither shown to anyone else nor asked for', async () => {
+    open(answers);
+    await pageOf('ประชุมประจำเดือน');
+    expect(screen.queryByText('ประวัติการแก้ไข')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('goes on from the last row on request, and moves there', async () => {
+    const user = userEvent.setup();
+    const api = openWithHistory(historyWith([confirmed], 41));
+    api[`${HISTORY}?before=41`] = historyWith([added]);
+
+    const history = await section();
+    await user.click(within(history).getByRole('button', { name: 'ดูเพิ่ม' }));
+    await waitFor(() => expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']));
+    expect(within(history).getAllByRole('listitem')[1]).toHaveFocus();
+    expect(within(history).queryByRole('button', { name: 'ดูเพิ่ม' })).not.toBeInTheDocument();
+  });
+
+  it('holds what was just done on the page', async () => {
+    const user = userEvent.setup();
+    const api = openWithHistory(historyWith([added]), { status: 'draft', actions: ['confirm'] });
+    const history = await section();
+
+    api['PUT /api/tasks/7/status'] = answerWith({ status: 'confirmed' });
+    api[PATH] = answerWith({ status: 'confirmed' });
+    api[HISTORY] = historyWith([confirmed, added]);
+    await user.click(button('ยืนยันงาน'));
+    await waitFor(() => expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']));
+  });
+
+  it('holds what someone else did first, once the latest task is asked for', async () => {
+    const user = userEvent.setup();
+    const api = openWithHistory(historyWith([added]), { status: 'draft', actions: ['confirm'] });
+    const history = await section();
+
+    api['PUT /api/tasks/7/status'] = errorAnswer(409, 'CHANGED_MEANWHILE');
+    await user.click(button('ยืนยันงาน'));
+    api[PATH] = answerWith({ status: 'confirmed' });
+    api[HISTORY] = historyWith([confirmed, added]);
+    await user.click(await screen.findByRole('button', { name: 'โหลดข้อมูลล่าสุด' }));
+    await waitFor(() => expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']));
+  });
+
+  it('says so when nothing is recorded, as for a task that was imported', async () => {
+    openWithHistory(historyWith([]));
+    expect(await section()).toHaveTextContent('ยังไม่มีประวัติการแก้ไขของงานนี้');
+  });
+
+  it('says why it did not load, beside a task that did, and loads again', async () => {
+    const user = userEvent.setup();
+    const api = openWithHistory(noConnection);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('โหลดประวัติการแก้ไขไม่สำเร็จ');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+    expect(fact('สถานที่')).toEqual(['ห้องประชุมชั้น 2']);
+
+    api[HISTORY] = historyWith([added]);
+    await user.click(button('โหลดประวัติอีกครั้ง'));
+    expect(titlesIn(await section())).toEqual(['เพิ่มงาน']);
   });
 });

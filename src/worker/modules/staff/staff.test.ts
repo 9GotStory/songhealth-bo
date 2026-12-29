@@ -1,7 +1,11 @@
-import { staffDirectoryResponseSchema, staffProfileResponseSchema } from '@shared/schemas/staff';
+import {
+  staffDirectoryResponseSchema,
+  staffNameListResponseSchema,
+  staffProfileResponseSchema,
+} from '@shared/schemas/staff';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { get, signInAs } from '../../test/client';
+import { errorCodeOf, get, signInAs } from '../../test/client';
 import { addStaff } from '../../test/staff';
 
 describe('my profile', () => {
@@ -56,6 +60,31 @@ describe('my profile', () => {
     const response = await get('/api/staff/me', cookie);
     const { profile } = staffProfileResponseSchema.parse(await response.json());
     expect(profile.birthDate).toBe('1990-02-28');
+  });
+});
+
+describe('the names for the history', () => {
+  it('hold everyone who ever worked here and nothing else about them', async () => {
+    const working = await addStaff({ firstName: 'ยังอยู่' });
+    const left = await addStaff({ firstName: 'ย้ายแล้ว', status: 'inactive' });
+
+    for (const role of ['schedule_manager', 'admin']) {
+      const cookie = await signInAs(await addStaff({ roles: [role] }));
+      const response = await get('/api/staff/names', cookie);
+      expect(response.status).toBe(200);
+      const body: unknown = await response.json();
+      const { staff } = staffNameListResponseSchema.parse(body);
+      expect(body).toEqual({ staff });
+      const ids = staff.map(({ id }) => id);
+      expect(staff).toContainEqual({ id: left, name: 'นายย้ายแล้ว ทดสอบ' });
+      expect(ids.indexOf(working)).toBeLessThan(ids.indexOf(left));
+    }
+  });
+
+  it('are closed to someone without a Role Grant', async () => {
+    const response = await get('/api/staff/names', await signInAs(await addStaff()));
+    expect(response.status).toBe(403);
+    expect(await errorCodeOf(response)).toBe('FORBIDDEN');
   });
 });
 

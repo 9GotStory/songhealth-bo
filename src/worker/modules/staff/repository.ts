@@ -5,6 +5,7 @@ import type {
   StaffDirectoryEntry,
   StaffIdentity,
   StaffListEntry,
+  StaffName,
   StaffOption,
   StaffProfile,
   StaffRecord,
@@ -171,6 +172,17 @@ export async function listStaff(db: D1Database): Promise<StaffListEntry[]> {
     .all<RowWithRoles<StaffListEntry>>();
 
   return results.map(readPositionsAndRoles);
+}
+
+/** In the order of `listStaff`, and as many. */
+export async function listEveryName(db: D1Database): Promise<StaffName[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, prefix || first_name || ' ' || last_name AS name
+         FROM staff ORDER BY status, staff_code LIMIT 500`,
+    )
+    .all<StaffName>();
+  return results;
 }
 
 /** Whatever this selects reaches every Staff, so it never selects a year of birth or a Staff Code. */

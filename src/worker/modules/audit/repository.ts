@@ -2,6 +2,7 @@ import {
   changeSchema,
   type Change,
   type ChangeList,
+  type ChangePageQuery,
   type ChangeQuery,
 } from '@shared/schemas/audit';
 
@@ -120,12 +121,32 @@ function selectChanges(
     .bind(before, limit);
 }
 
-export async function listChanges(db: D1Database, query: ChangeQuery): Promise<ChangeList> {
-  // One row more than a page tells whether there is another page.
-  const { results } = await selectChanges(db, query, PAGE_SIZE + 1).all<ChangeRow>();
+/** Reads one page. The statement asks for `PAGE_SIZE + 1` rows, which tells whether there is another. */
+async function readPage(statement: D1PreparedStatement): Promise<ChangeList> {
+  const { results } = await statement.all<ChangeRow>();
   const changes = results.slice(0, PAGE_SIZE).map(toChange);
   return {
     changes,
     nextBefore: results.length > PAGE_SIZE ? (changes.at(-1)?.id ?? null) : null,
   };
 }
+
+export const listChanges = (db: D1Database, query: ChangeQuery): Promise<ChangeList> =>
+  readPage(selectChanges(db, query, PAGE_SIZE + 1));
+
+/** What happened to one Task, which may be gone. */
+export const listChangesOfTask = (
+  db: D1Database,
+  taskId: number,
+  { before = Number.MAX_SAFE_INTEGER }: ChangePageQuery,
+): Promise<ChangeList> =>
+  readPage(
+    db
+      .prepare(
+        `SELECT * FROM audit_log
+          WHERE id < ?1 AND entity_type = 'task' AND entity_id = ?3
+          ORDER BY id DESC LIMIT ?2`,
+      )
+      // As text, for the reason that `recordChange` gives.
+      .bind(before, PAGE_SIZE + 1, String(taskId)),
+  );

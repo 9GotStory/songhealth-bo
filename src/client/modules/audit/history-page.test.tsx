@@ -1,5 +1,5 @@
 import type { Change, ChangeList } from '@shared/schemas/audit';
-import type { Category, StaffListEntry } from '@shared/schemas/staff';
+import type { Category, StaffName } from '@shared/schemas/staff';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
@@ -18,22 +18,11 @@ const disease: Category = { id: 12, name: 'กลุ่มงานควบค�
 const official: Category = { id: 21, name: 'ข้าราชการ', isActive: true };
 const temporary: Category = { id: 22, name: 'ลูกจ้างชั่วคราว', isActive: true };
 
-const personOf = (id: number, name: string): StaffListEntry => ({
-  id,
-  code: `EX00${id}`,
-  name,
-  departmentId: null,
-  department: null,
-  position: 'นักวิชาการสาธารณสุข',
-  assignedPositions: [],
-  roles: [],
-  status: 'active',
-});
-const admin = personOf(4, 'นางตัวแทน ช่วยเหลือ');
-const officer = personOf(2, 'นางสาวสมมติ ตั้งใจงาน');
+const admin: StaffName = { id: 4, name: 'นางตัวแทน ช่วยเหลือ' };
+const officer: StaffName = { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' };
 
 const names = {
-  'GET /api/staff': () => Response.json({ staff: [admin, officer] }),
+  'GET /api/staff/names': () => Response.json({ staff: [admin, officer] }),
   'GET /api/staff/departments': () => Response.json({ categories: [health, disease] }),
   'GET /api/staff/employment-types': () => Response.json({ categories: [official, temporary] }),
 };
@@ -139,10 +128,10 @@ function Address() {
   return <output aria-label="ที่อยู่">{decodeURIComponent(pathname + search)}</output>;
 }
 
-const open = (filters = '') =>
+const open = (filters = '', readsEverything = true) =>
   renderWithProviders(
     <>
-      <HistoryPage />
+      <HistoryPage readsEverything={readsEverything} />
       <Address />
     </>,
     [`/history${filters}`],
@@ -489,6 +478,36 @@ describe('filters', () => {
   });
 });
 
+describe('for a schedule manager who is not an admin', () => {
+  // Nothing else answers: the lists that name departments and employment types are for an admin.
+  const forManager = { 'GET /api/staff/names': names['GET /api/staff/names'] };
+
+  it('offers only the kinds of item that they may see, and names people all the same', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...forManager,
+      'GET /api/audit': answerWith([addedTask]),
+      'GET /api/audit?type=task': answerWith([addedTask]),
+    });
+    open('', false);
+
+    expect(await rowOf('เพิ่มงาน ประชุมทีม')).toHaveTextContent('โดย นางตัวแทน ช่วยเหลือ');
+    await openFilters(user);
+    const type = screen.getByRole('combobox', { name: 'ประเภทรายการ' });
+    expect([...type.children].map((option) => option.textContent)).toEqual(['ทุกประเภท', 'งาน']);
+    await user.selectOptions(type, 'งาน');
+    expect(address()).toBe('/history?type=task');
+  });
+
+  it('leaves out a kind in the address that they may not see', async () => {
+    fakeApi({ ...forManager, 'GET /api/audit': answerWith([addedTask]) });
+    open('?type=staff', false);
+
+    await rowOf('เพิ่มงาน ประชุมทีม');
+    expect(await filterButton()).toHaveAccessibleName('กรอง');
+  });
+});
+
 describe('a long history', () => {
   it('goes on from the last row on request, and moves there', async () => {
     const user = userEvent.setup();
@@ -550,8 +569,8 @@ it.each([
     open();
     await rowOf('ให้สิทธิ์ผู้ดูแลตารางงาน กับ นางสาวสมมติ ตั้งใจงาน');
 
-    api['GET /api/staff'] = () =>
-      Response.json({ staff: [admin, officer, personOf(45, 'นายมาใหม่ ทีหลัง')] });
+    api['GET /api/staff/names'] = () =>
+      Response.json({ staff: [admin, officer, { id: 45, name: 'นายมาใหม่ ทีหลัง' }] });
     api['GET /api/staff/departments'] = () =>
       Response.json({ categories: [health, disease, { ...health, id: 45, name: 'กลุ่มงานตั้งใหม่' }] });
     await openFilters(user);
@@ -581,7 +600,7 @@ describe('without a list to show', () => {
     ['the history', 'GET /api/audit', noConnection, 'ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง'],
     [
       'the names',
-      'GET /api/staff',
+      'GET /api/staff/names',
       errorAnswer(500, 'INTERNAL_SERVER_ERROR'),
       'ถ้ายังไม่ได้ ให้แจ้ง admin',
     ],

@@ -30,6 +30,8 @@ export interface ChangedValue {
 
 interface ChangeInWords {
   title: string;
+  /** The same without the name of the item, for a page that is about that item alone. */
+  titleOnItemPage?: string;
   /** Only the values that differ. */
   values: ChangedValue[];
 }
@@ -209,8 +211,10 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
     case 'task': {
       // The history keeps the title, because the Task itself may be gone.
       const title = (change.after ?? change.before)?.title ?? `(เลขที่ ${change.entityId})`;
+      const action = `${TASK_VERBS[change.action]}${TYPE_LABELS.task}`;
       return {
-        title: `${TASK_VERBS[change.action]}${TYPE_LABELS.task} ${title}`,
+        title: `${action} ${title}`,
+        titleOnItemPage: action,
         values: changedValues(taskFields(names), change.before, change.after),
       };
     }

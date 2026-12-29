@@ -1,2 +1,2 @@
 export { requirePermission } from './require-permission';
-export { can } from './rules';
+export { can, type Actor } from './rules';

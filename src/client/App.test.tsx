@@ -1,5 +1,6 @@
+import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -87,7 +88,6 @@ describe('menu', () => {
     '/employment-types/new',
     '/binding-requests',
     '/binding-requests/1',
-    '/history',
   ])(
     'says whom %s is for, asks the API for nothing, and leads back to the first page',
     async (path) => {
@@ -104,6 +104,140 @@ describe('menu', () => {
       expect(await firstPage()).toBeInTheDocument();
     },
   );
+});
+
+describe('the history', () => {
+  const answers = {
+    'GET /api/audit': () => Response.json({ changes: [], nextBefore: null }),
+    'GET /api/staff/names': () => Response.json({ staff: [] }),
+    'GET /api/staff/departments': () => Response.json({ categories: [] }),
+    'GET /api/staff/employment-types': () => Response.json({ categories: [] }),
+  };
+  const menuGroups = async () => {
+    const menu = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
+    expect(within(menu).getAllByRole('link', { name: 'ประวัติการแก้ไข' })).toHaveLength(1);
+    return within(menu)
+      .getAllByRole('heading')
+      .map((heading) => heading.textContent);
+  };
+
+  it.each([
+    [['schedule_manager'], ['สำหรับผู้ดูแลตารางงาน']],
+    [['admin'], ['สำหรับ admin']],
+    [['admin', 'schedule_manager'], ['สำหรับ admin']],
+  ] as const)('opens from the menu once to someone who is %s', async (roles, groups) => {
+    const user = userEvent.setup();
+    fakeApi({ ...signedInAs({ ...ordinaryStaff, roles: [...roles] }), ...answers });
+    renderWithProviders(<App />);
+
+    expect(await menuGroups()).toEqual(groups);
+    await user.click(screen.getByRole('link', { name: 'ประวัติการแก้ไข' }));
+    expect(await screen.findByRole('heading', { name: 'ยังไม่มีประวัติการแก้ไข' })).toBeInTheDocument();
+  });
+
+  it('says whom it is for to someone without a Role Grant, and asks the API for nothing', async () => {
+    fakeApi(signedInAs(ordinaryStaff));
+    renderWithProviders(<App />, ['/history']);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'หน้านี้สำหรับผู้ดูแลตารางงานและ admin',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'ประวัติการแก้ไข' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing that an admin loaded once they become a schedule manager alone', async () => {
+    const added = {
+      occurredAt: '2026-12-14T03:20:00.000Z',
+      actor: { kind: 'staff', staffId: 2 },
+      before: null,
+      note: '',
+      id: 81,
+      entityType: 'department',
+      entityId: 1,
+      action: 'department.create',
+      after: { name: 'กลุ่มงานทดสอบ' },
+    };
+    const api = fakeApi({
+      ...signedInAs({ ...ordinaryStaff, roles: ['admin', 'schedule_manager'] }),
+      ...answers,
+      'GET /api/staff/departments': () =>
+        Response.json({ categories: [{ id: 1, name: 'กลุ่มงานทดสอบ', isActive: true }] }),
+      'GET /api/staff/names': () => Response.json({ staff: [{ id: 2, name: ordinaryStaff.name }] }),
+      'GET /api/audit': () => Response.json({ changes: [added], nextBefore: null }),
+    });
+    renderWithProviders(<App />, ['/history']);
+    const ofAdmin = { level: 2, name: 'เพิ่มกลุ่มงาน กลุ่มงานทดสอบ' };
+    expect(await screen.findByRole('heading', ofAdmin)).toBeInTheDocument();
+
+    Object.assign(api, signedInAs({ ...ordinaryStaff, roles: ['schedule_manager'] }), {
+      // The rest of the history is gone before the new answer is here.
+      'GET /api/audit': () => new Promise(() => {}),
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await vi.waitFor(() => expect(screen.queryByRole('heading', ofAdmin)).not.toBeInTheDocument());
+    expect(screen.getByText('กำลังโหลดประวัติการแก้ไข')).toBeInTheDocument();
+  });
+
+  it('goes with the Role Grant of a schedule manager, from the menu, its page and a task', async () => {
+    const user = userEvent.setup();
+    const task: TaskDetails = {
+      id: 7,
+      title: 'ประชุมประจำเดือน',
+      startDate: '2026-12-16',
+      endDate: '2026-12-16',
+      startTime: null,
+      endTime: null,
+      location: '',
+      description: '',
+      status: 'confirmed',
+      isAllStaff: false,
+      assignees: [],
+      creator: null,
+      updatedAt: '2026-12-14T03:20:00.000Z',
+      actions: [],
+    };
+    const api = fakeApi({
+      ...signedInAs({ ...ordinaryStaff, roles: ['schedule_manager'] }),
+      'GET /api/tasks/7': () => Response.json({ task }),
+      'GET /api/audit/tasks/7': () =>
+        Response.json({
+          changes: [
+            {
+              id: 80,
+              occurredAt: '2026-12-14T03:20:00.000Z',
+              actor: { kind: 'staff', staffId: 2 },
+              entityType: 'task',
+              entityId: 7,
+              action: 'task.create',
+              before: null,
+              after: {},
+              note: '',
+            },
+          ],
+          nextBefore: 80,
+        }),
+      'GET /api/audit/tasks/7?before=80': errorAnswer(403, 'FORBIDDEN'),
+      'GET /api/staff/names': () => Response.json({ staff: [{ id: 2, name: ordinaryStaff.name }] }),
+    });
+    renderWithProviders(<App />, ['/tasks/7']);
+    const history = await screen.findByRole('region', { name: 'ประวัติการแก้ไข' });
+
+    Object.assign(api, signedInAs(ordinaryStaff));
+    await user.click(within(history).getByRole('button', { name: 'ดูเพิ่ม' }));
+
+    await vi.waitFor(() => expect(history).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: task.title })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'ประวัติการแก้ไข' })).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
 });
 
 describe('an admin who has just lost the Role Grant', () => {
