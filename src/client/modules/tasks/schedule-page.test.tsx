@@ -223,6 +223,24 @@ describe('a task', () => {
   });
 });
 
+describe('opening a task', () => {
+  it('is by a link that covers its row and is named by its title', async () => {
+    const [timed, cancelled] = [
+      task('มีเวลา', '2026-12-16', { startTime: '09:00' }),
+      task('ไม่จัดแล้ว', '2026-12-16', { status: 'cancelled' }),
+    ];
+    fakeApi({ [DECEMBER]: answerWith([timed, cancelled]) });
+    open();
+
+    for (const { id, title } of [timed, cancelled]) {
+      expect(await screen.findByRole('link', { name: title })).toHaveAttribute(
+        'href',
+        `/tasks/${id}`,
+      );
+    }
+  });
+});
+
 describe('moving between months', () => {
   it('keeps the month in the address, shows every day of it, and leads back to today', async () => {
     const user = userEvent.setup();
@@ -244,6 +262,7 @@ describe('moving between months', () => {
     expect(
       await screen.findByRole('heading', { name: 'ไม่มีรายการในเดือนตุลาคม 2569' }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/กดเพิ่มงานเพื่อลงงานในเดือนนี้/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'กลับไปวันนี้' }));
     expect(await day(TODAY)).toBeInTheDocument();

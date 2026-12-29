@@ -1,5 +1,6 @@
 import type { Change, ChangedType } from '@shared/schemas/audit';
 import { accountName } from '@/lib/line-account';
+import { TASK_STATUS_LABELS } from '@/lib/task-status';
 import { formatThaiDate } from '@/lib/thai-date';
 import { CATEGORY_NOUNS, GRANT_NAMES, STATUS_LABELS } from '../staff';
 
@@ -17,6 +18,7 @@ export const TYPE_LABELS: Record<ChangedType, string> = {
   role_grant: 'สิทธิ์เสริม',
   department: CATEGORY_NOUNS.departments,
   employment_type: CATEGORY_NOUNS['employment-types'],
+  task: 'งาน',
 };
 
 /** A value in words. `before` is missing for something new, and `after` for something gone. */
@@ -74,6 +76,26 @@ const CATEGORY_FIELDS: Fields<Required<ValuesOf<'department'>>> = {
   position: { label: 'ลำดับในรายการ', say: asItIs },
 };
 
+const NOT_GIVEN = 'ไม่ได้ระบุ';
+
+const timeOrNot = (time: string | null) => (time === null ? NOT_GIVEN : `${time} น.`);
+
+const taskFields = (names: Names): Fields<Required<ValuesOf<'task'>>> => ({
+  title: { label: 'ชื่องาน', say: asItIs },
+  startDate: { label: 'วันเริ่ม', say: formatThaiDate },
+  endDate: { label: 'วันสิ้นสุด', say: formatThaiDate },
+  startTime: { label: 'เวลาเริ่ม', say: timeOrNot },
+  endTime: { label: 'เวลาสิ้นสุด', say: timeOrNot },
+  location: { label: 'สถานที่', say: (location) => location || NOT_GIVEN },
+  isAllStaff: { label: 'มอบหมายให้ทุกคน', say: (isAllStaff) => (isAllStaff ? 'ใช่' : 'ไม่ใช่') },
+  assigneeIds: {
+    label: 'ผู้รับผิดชอบ',
+    say: (ids) => ids.map((id) => nameOf(names.staff, id)).join(', ') || NOT_GIVEN,
+  },
+  description: { label: 'รายละเอียด', say: (description) => description || NOT_GIVEN },
+  status: { label: 'สถานะ', say: (status) => TASK_STATUS_LABELS[status] },
+});
+
 function changedValues<Values extends object>(
   fields: Fields<Required<Values>>,
   before: Values | null,
@@ -117,6 +139,10 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
             isMissing(names.departments, values?.departmentId) ||
             isMissing(names.employmentTypes, values?.employmentTypeId),
         )
+      );
+    case 'task':
+      return [change.before, change.after].some((values) =>
+        values?.assigneeIds?.some((id) => isMissing(names.staff, id)),
       );
   }
 }
@@ -163,6 +189,14 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
       return {
         title: `${verbOf(change)}${TYPE_LABELS[change.entityType]} ${nameOf(list, change.entityId)}`,
         values: changedValues(CATEGORY_FIELDS, change.before, change.after),
+      };
+    }
+    case 'task': {
+      // The history keeps the title, because the Task itself may be gone.
+      const title = (change.after ?? change.before)?.title ?? `(เลขที่ ${change.entityId})`;
+      return {
+        title: `${verbOf(change)}${TYPE_LABELS.task} ${title}`,
+        values: changedValues(taskFields(names), change.before, change.after),
       };
     }
   }

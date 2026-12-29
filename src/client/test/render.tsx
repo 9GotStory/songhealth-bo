@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 
-export function renderWithProviders(ui: ReactNode, initialEntries: string[] = ['/']) {
+export function renderWithProviders(
+  ui: ReactNode,
+  initialEntries: ComponentProps<typeof MemoryRouter>['initialEntries'] = ['/'],
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },

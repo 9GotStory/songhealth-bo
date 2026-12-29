@@ -158,11 +158,63 @@ it('opens on the Schedule, which stands first in the menu and in the bottom bar'
     within(bar)
       .getAllByRole('listitem')
       .map((item) => item.textContent),
-  ).toEqual(['ตารางงาน', 'ข้อมูลของฉัน', 'ทำเนียบ', 'เมนู']);
+  ).toEqual(['ตารางงาน', 'ข้อมูลของฉัน', 'เพิ่มงาน', 'ทำเนียบ', 'เมนู']);
   const current = within(bar).getByRole('link', { current: 'page' });
   expect(current).toHaveTextContent('ตารางงาน');
   const menu = screen.getByRole('navigation', { name: 'เมนูหลัก' });
   expect(within(menu).getAllByRole('link')[0]).toHaveTextContent('ตารางงาน');
+});
+
+it('opens the form of a new task from the bar on a phone and from the head of the Schedule', async () => {
+  const user = userEvent.setup();
+  fakeApi({
+    ...signedInAs(ordinaryStaff),
+    'GET /api/staff/directory': () => Response.json({ staff: [] }),
+    'GET /api/tasks/locations': () => Response.json({ locations: [] }),
+  });
+  renderWithProviders(<App />);
+  await firstPage();
+
+  const bar = screen.getByRole('navigation', { name: 'เมนูลัด' });
+  for (const place of [bar, screen.getByRole('main')]) {
+    await user.click(within(place).getByRole('link', { name: 'เพิ่มงาน' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'เพิ่มงาน' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'ชื่องาน' })).toBeInTheDocument();
+    await user.click(within(bar).getByRole('link', { name: 'ตารางงาน' }));
+    await firstPage();
+  }
+});
+
+it('leads from a month to a task and back to that month', async () => {
+  const user = userEvent.setup();
+  const task = {
+    id: 7,
+    title: 'ประชุมเดือนมีนาคม',
+    startDate: '2019-03-05',
+    endDate: '2019-03-05',
+    startTime: null,
+    endTime: null,
+    location: '',
+    description: '',
+    status: 'confirmed',
+    isAllStaff: true,
+    assignees: [],
+    creator: null,
+  };
+  fakeApi({
+    ...signedInAs(ordinaryStaff),
+    'GET /api/tasks?month=2019-03': () => Response.json({ tasks: [task], isCut: false }),
+    'GET /api/tasks/7': () =>
+      Response.json({ task: { ...task, updatedAt: '2019-03-01T03:00:00.000Z' } }),
+  });
+  renderWithProviders(<App />, ['/tasks?month=2019-03']);
+
+  await user.click(await screen.findByRole('link', { name: 'ประชุมเดือนมีนาคม' }));
+  expect(await screen.findByRole('heading', { level: 1, name: task.title })).toBeInTheDocument();
+  await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'ตารางงาน' }));
+
+  await firstPage();
+  expect(screen.getByRole('combobox', { name: 'เดือน' })).toHaveDisplayValue('มีนาคม 2562');
 });
 
 it('opens the Staff Directory from the menu and the bottom bar to someone with no Role Grant', async () => {
