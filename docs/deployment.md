@@ -5,6 +5,7 @@ This repository starts as a **Base Template**: `pnpm verify` and `pnpm dev` run 
 > For `songhealth-bo`, `docs/discovery/decisions.md` decides the order and the options:
 >
 > - Set up Staging with `./scripts/setup-staging.sh`. The System Owner runs it; it walks through steps 1-3 and the LINE channel, checks each result, and can run again. The steps below explain what it does.
+> - Set up Google Drive for Attachments (ADR-0007) with `./scripts/setup-google-drive.sh`, which the System Owner also runs.
 > - Set up Staging first, and set `ENABLE_CLOUDFLARE_DEPLOY` only as items 89-91 describe. Every API route already requires sign-in, and the template's sample Module is gone. Production waits for the Cutover (item 97).
 > - Sign-in is LINE Login (ADR-0006), not the options in step 4.
 > - When a secret may have leaked, follow [secret-rotation.md](./secret-rotation.md).

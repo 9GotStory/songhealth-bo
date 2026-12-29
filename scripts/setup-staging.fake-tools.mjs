@@ -1,4 +1,5 @@
-// Stands in for pnpm, gh, git, curl and the browser while setup-staging.test.ts runs the wizard.
+// Stands in for pnpm, gh, git, curl and the browser while setup-staging.test.ts runs the wizard,
+// and for pnpm in setup-google-drive.test.ts.
 // The state file plays the part of Cloudflare, GitHub and the deployed Worker.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,6 +53,14 @@ if (tool === 'pnpm' && args[0] === 'exec' && args[1] === 'cf') {
   if (cf.startsWith('workers secrets update')) {
     state.worker.secrets[args[5]] = stdin();
     json({ name: args[5], type: 'secret_text' });
+  }
+  if (cf.startsWith('workers secrets bulk-edit') && option('--file') === '/dev/stdin') {
+    const { secrets } = JSON.parse(stdin());
+    for (const [name, secret] of Object.entries(secrets)) {
+      if (secret.name !== name || secret.type !== 'secret_text') finish(1);
+      state.worker.secrets[name] = secret.text;
+    }
+    json(Object.keys(secrets).map((name) => ({ name, type: 'secret_text' })));
   }
 }
 
