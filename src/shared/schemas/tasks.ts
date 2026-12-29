@@ -60,6 +60,15 @@ export const taskActionSchema = z.enum(['edit', 'confirm', 'cancel', 'restore'])
 
 export type TaskAction = z.infer<typeof taskActionSchema>;
 
+export type StatusAction = Exclude<TaskAction, 'edit'>;
+
+/** The status that each action leads to. */
+export const STATUS_AFTER = {
+  confirm: 'confirmed',
+  cancel: 'cancelled',
+  restore: 'confirmed',
+} as const satisfies Record<StatusAction, TaskStatus>;
+
 /** One Task on its own page. */
 export const taskDetailsSchema = taskSchema.extend({
   assignees: z.array(

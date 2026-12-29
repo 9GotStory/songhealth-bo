@@ -1,4 +1,4 @@
-import type { TaskDetails } from '@shared/schemas/tasks';
+import type { StatusAction, TaskDetails } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -16,12 +16,7 @@ import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
 import { STATUS_LABELS } from '../staff';
-import {
-  isStaleRefusal,
-  taskQueryOptions,
-  useChangeTaskStatus,
-  type StatusAction,
-} from './queries';
+import { isStaleRefusal, taskQueryOptions, useChangeTaskStatus } from './queries';
 import { lengthInDays } from './schedule';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
 import { StaleTaskNotice } from './stale-task-notice';

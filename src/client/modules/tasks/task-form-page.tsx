@@ -22,24 +22,15 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { failureAdvice, hasErrorCode } from '@/lib/api';
+import { failureAdvice } from '@/lib/api';
 import { readClockTime } from '@/lib/clock-time';
 import { focusOnMount } from '@/lib/focus';
 import { useThaiToday } from '@/lib/use-thai-today';
-import { cn } from '@/lib/utils';
 import { staffDirectoryQueryOptions } from '../staff';
 import { AssigneesField, type Assigned } from './assignees-field';
-import {
-  isAssigneeRefusal,
-  isStaleRefusal,
-  locationsQueryOptions,
-  taskQueryOptions,
-  useSaveTask,
-} from './queries';
+import { isAssigneeRefusal, isStaleRefusal, locationsQueryOptions, useSaveTask } from './queries';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
 import { StaleTaskNotice } from './stale-task-notice';
-import { TaskNotFound } from './task-not-found';
-import { useTaskId } from './use-task-id';
 
 /** Adds a Task. */
 export function TaskFormPage() {
@@ -53,92 +44,6 @@ export function TaskFormPage() {
   );
 }
 
-/** Edits a Task, for a route at `/tasks/:id/edit`. */
-export function EditTaskPage() {
-  const id = useTaskId();
-  return id === null ? <TaskNotFound /> : <EditTaskWithId key={id} id={id} />;
-}
-
-const EDIT_FORM = 'ฟอร์มแก้ไขงาน';
-
-function EditTaskWithId({ id }: { id: number }) {
-  const openedFrom = useOpenedFrom();
-  const [reloads, setReloads] = useState(0);
-  const { data, error, refetch, isFetchedAfterMount } = useQuery({
-    ...taskQueryOptions(id),
-    // The form keeps the version that it opened with, and only the person asks for a newer one.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  // What an earlier page left behind may be old by now, and saving from it would only be refused.
-  const task = isFetchedAfterMount ? data : undefined;
-
-  if (hasErrorCode(error, 'TASK_NOT_FOUND')) {
-    return <TaskNotFound />;
-  }
-  if (task && !task.actions.includes('edit')) {
-    return <CannotEdit task={task} />;
-  }
-
-  const reload = async () => {
-    const { isSuccess } = await refetch();
-    if (isSuccess) {
-      setReloads((count) => count + 1);
-    }
-  };
-  return (
-    <>
-      <PageHeader
-        title="แก้ไขงาน"
-        back={{ to: `/tasks/${id}`, label: data?.title ?? 'งาน', state: openedFrom }}
-      />
-      {error && (
-        <div className={cn(task && 'mb-6')}>
-          <FormLoadError
-            name={EDIT_FORM}
-            error={error}
-            onRetry={() => void (task ? reload() : refetch())}
-          />
-        </div>
-      )}
-      {reloads > 0 && (
-        <Notice
-          key={`loaded-${reloads}`}
-          ref={focusOnMount}
-          tone="success"
-          title="โหลดข้อมูลล่าสุดแล้ว"
-        />
-      )}
-      {task ? (
-        <TaskFormWithLists key={reloads} name={EDIT_FORM} task={task} onReload={reload} />
-      ) : (
-        !error && <ListSkeleton label={`กำลังเปิด${EDIT_FORM}`} />
-      )}
-    </>
-  );
-}
-
-/** Someone may come here by an address, or from a page that was open for a while. */
-function CannotEdit({ task: { id, title, status } }: { task: TaskDetails }) {
-  return (
-    <>
-      <PageHeader
-        title="แก้ไขงานนี้ไม่ได้"
-        lead={
-          status === 'cancelled'
-            ? `งาน ${title} ถูกยกเลิกแล้ว ต้องกู้งานกลับก่อนจึงแก้ไขได้`
-            : `เฉพาะผู้สร้างกับผู้ดูแลตารางงานแก้ไขงาน ${title} ได้`
-        }
-      />
-      <Button asChild>
-        <Link to={`/tasks/${id}`} state={useOpenedFrom()}>
-          กลับไปหน้าของงาน
-        </Link>
-      </Button>
-    </>
-  );
-}
-
 interface EditedTask {
   /** Left out for a new Task. */
   task?: TaskDetails;
@@ -146,7 +51,7 @@ interface EditedTask {
   onReload?: () => Promise<void>;
 }
 
-function TaskFormWithLists({ name, ...edited }: EditedTask & { name: string }) {
+export function TaskFormWithLists({ name, ...edited }: EditedTask & { name: string }) {
   const directory = useQuery(staffDirectoryQueryOptions);
   // Suggestions only, so the form does not wait for them and goes on without them.
   const locations = useQuery(locationsQueryOptions);
@@ -161,7 +66,7 @@ function TaskFormWithLists({ name, ...edited }: EditedTask & { name: string }) {
   );
 }
 
-function FormLoadError({
+export function FormLoadError({
   name,
   error,
   onRetry,
@@ -324,7 +229,7 @@ function TaskForm({ staff, locations, task: latest, onReload }: TaskFormProps) {
     const isDraft = submitter?.getAttribute('value') === 'draft';
     const input = toTask(values, isDraft ? 'draft' : 'confirmed');
     save.mutate(input, {
-      onSuccess: (id) => {
+      onSuccess: ({ id }) => {
         const did = isDraft ? 'บันทึกร่างงาน' : isConfirmed ? 'บันทึกงาน' : 'บันทึกและยืนยันงาน';
         const saved = `${did} ${input.title} แล้ว`;
         // In place of the form, or going back would open an empty one.

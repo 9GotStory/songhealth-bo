@@ -1,13 +1,13 @@
 import {
+  STATUS_AFTER,
   locationListResponseSchema,
   monthScheduleResponseSchema,
   newTaskResponseSchema,
   taskResponseSchema,
   type MonthSchedule,
   type NewTask,
-  type TaskAction,
+  type StatusAction,
   type TaskDetails,
-  type TaskStatus,
 } from '@shared/schemas/tasks';
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
@@ -62,34 +62,33 @@ export const isAssigneeRefusal = (error: unknown) => hasErrorCode(error, 'ASSIGN
 /** The API refused because the Task is no longer the one that the person had before them. */
 export const isStaleRefusal = (error: unknown) => hasErrorCode(error, 'CHANGED_MEANWHILE');
 
-/** Adds a Task, or edits `current` as this person saw it. Gives the id. */
+async function addTask(task: NewTask): Promise<{ id: number }> {
+  const response = await apiClient.api.tasks.$post({ json: task });
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return parseApiResponse(newTaskResponseSchema, await response.json());
+}
+
+async function editTask({ id, updatedAt }: TaskDetails, task: NewTask): Promise<TaskDetails> {
+  const response = await apiClient.api.tasks[':id'].$put({
+    param: { id: String(id) },
+    json: { ...task, updatedAt },
+  });
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+  return readTask(await response.json());
+}
+
+/** Adds a Task, or edits `current` as this person saw it. */
 export function useSaveTask(current?: TaskDetails) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (task: NewTask): Promise<number> => {
-      if (!current) {
-        const response = await apiClient.api.tasks.$post({ json: task });
-        if (!response.ok) {
-          throw await apiErrorFrom(response);
-        }
-        return parseApiResponse(newTaskResponseSchema, await response.json()).id;
-      }
-      const { id, updatedAt } = current;
-      const response = await apiClient.api.tasks[':id'].$put({
-        param: { id: String(id) },
-        json: { ...task, updatedAt },
-      });
-      if (!response.ok) {
-        throw await apiErrorFrom(response);
-      }
-      showTask(queryClient, readTask(await response.json()));
-      return id;
-    },
-    // The months, the locations and the history all change. Each loads again when it is next shown.
-    onSuccess: () => {
-      void queryClient.invalidateQueries();
-    },
+    mutationFn: (task: NewTask): Promise<{ id: number } | TaskDetails> =>
+      current ? editTask(current, task) : addTask(task),
+    onSuccess: (saved) => loadAgain(queryClient, 'title' in saved ? saved : undefined),
     onError: (error) => {
       if (isAssigneeRefusal(error)) {
         void queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey });
@@ -97,14 +96,6 @@ export function useSaveTask(current?: TaskDetails) {
     },
   });
 }
-
-const STATUS_AFTER = {
-  confirm: 'confirmed',
-  cancel: 'cancelled',
-  restore: 'confirmed',
-} satisfies Partial<Record<TaskAction, TaskStatus>>;
-
-export type StatusAction = keyof typeof STATUS_AFTER;
 
 export function useChangeTaskStatus(id: number) {
   const queryClient = useQueryClient();
@@ -120,11 +111,7 @@ export function useChangeTaskStatus(id: number) {
       }
       return readTask(await response.json());
     },
-    // As for saving.
-    onSuccess: (task) => {
-      showTask(queryClient, task);
-      void queryClient.invalidateQueries();
-    },
+    onSuccess: (task) => loadAgain(queryClient, task),
     onError: (error) => {
       // A Role Grant that went, or a Task that did, takes the buttons with it. A newer Task waits
       // for the person to ask for it.
@@ -135,6 +122,13 @@ export function useChangeTaskStatus(id: number) {
   });
 }
 
-/** Keeps what a change answered, so its page shows it at once. */
-const showTask = (queryClient: QueryClient, task: TaskDetails) =>
-  queryClient.setQueryData(taskQueryOptions(task.id).queryKey, task);
+/**
+ * The months, the locations and the history all change with a Task. Each loads again when it is next
+ * shown. The page of the Task has what the API answered at once.
+ */
+function loadAgain(queryClient: QueryClient, task?: TaskDetails) {
+  if (task) {
+    queryClient.setQueryData(taskQueryOptions(task.id).queryKey, task);
+  }
+  void queryClient.invalidateQueries();
+}

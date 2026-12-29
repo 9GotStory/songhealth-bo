@@ -1,10 +1,12 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
 import {
   problemsOfDays,
+  STATUS_AFTER,
   TASKS_PER_MONTH,
   type DayProblems,
   type MonthSchedule,
   type NewTask,
+  type StatusAction,
   type TaskAction,
   type TaskDetails,
   type TaskEdit,
@@ -31,19 +33,20 @@ const draftReader = (staff: StaffIdentity): DraftReader => ({
   readsEveryDraft: can(staff, 'readEveryDraft', { type: 'schedule' }),
 });
 
-/** The only ways from one status to another. Nothing leads back to a draft. */
-const STATUS_CHANGES: Record<TaskStatus, { action: Exclude<TaskAction, 'edit'>; to: TaskStatus }> =
-  {
-    draft: { action: 'confirm', to: 'confirmed' },
-    confirmed: { action: 'cancel', to: 'cancelled' },
-    cancelled: { action: 'restore', to: 'confirmed' },
-  };
+/** The only way on from each status. Nothing leads back to a draft. */
+const ACTION_FROM = {
+  draft: 'confirm',
+  confirmed: 'cancel',
+  cancelled: 'restore',
+} as const satisfies Record<TaskStatus, StatusAction>;
+
+const statusAfter = (status: TaskStatus) => STATUS_AFTER[ACTION_FROM[status]];
 
 function actionsFor(staff: StaffIdentity, { status, creatorId }: TaskRecord): TaskAction[] {
   const task = { type: 'task', creatorId } as const;
   return [
     ...(can(staff, 'edit', task) && status !== 'cancelled' ? (['edit'] as const) : []),
-    ...(can(staff, 'changeStatus', task) ? [STATUS_CHANGES[status].action] : []),
+    ...(can(staff, 'changeStatus', task) ? [ACTION_FROM[status]] : []),
   ];
 }
 
@@ -123,14 +126,14 @@ export async function editTask(
   if (before.status === 'cancelled') {
     return { refusal: 'TASK_CANCELLED' };
   }
-  if (values.status !== before.status && values.status !== STATUS_CHANGES[before.status].to) {
+  if (values.status !== before.status && values.status !== statusAfter(before.status)) {
     return { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
   }
   const problems = problemsOfDays(values, thaiToday(), before);
   if (Object.keys(problems).length > 0) {
     return { problems };
   }
-  // Whoever is in the Task already may have left since. Someone new must work here.
+  // Whoever is in the Task already may have left since. Someone new must work here, as for a new Task.
   const added = values.assigneeIds.filter((staffId) => !before.assigneeIds.includes(staffId));
   if (!(await areActiveStaff(db, added))) {
     return { refusal: 'ASSIGNEE_UNAVAILABLE' };
@@ -150,7 +153,7 @@ export async function changeTaskStatus(
     return found;
   }
   const { before } = found;
-  return status === STATUS_CHANGES[before.status].to
+  return status === statusAfter(before.status)
     ? save(db, before, { ...valuesOf(before), status }, staff)
     : { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
 }
@@ -189,7 +192,7 @@ async function save(
     const action =
       after.status === before.status
         ? 'task.update'
-        : (`task.${STATUS_CHANGES[before.status].action}` as const);
+        : (`task.${ACTION_FROM[before.status]}` as const);
     if (!(await saveTask(db, before, after, action, staff.id))) {
       return { refusal: 'CHANGED_MEANWHILE' };
     }

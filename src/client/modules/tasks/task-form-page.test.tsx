@@ -7,7 +7,8 @@ import { Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
-import { EditTaskPage, TaskFormPage } from './task-form-page';
+import { EditTaskPage } from './edit-task-page';
+import { TaskFormPage } from './task-form-page';
 import { TaskPage } from './task-page';
 
 // Still Tuesday 15 December in UTC, and already Wednesday the 16th in Thailand.

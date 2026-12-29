@@ -592,8 +592,8 @@ describe('editing a task', () => {
     }
   });
 
-  it('answers for a draft of someone else as if it did not exist', async () => {
-    const { creator, assignee, other, admin } = await everyKindOfStaff();
+  it('answers for a draft as if it did not exist, but to its creator and a schedule manager', async () => {
+    const { creator, assignee, other, admin, manager } = await everyKindOfStaff();
     const id = await addTask({
       startDate: '2028-01-06',
       status: 'draft',
@@ -606,6 +606,11 @@ describe('editing a task', () => {
       expect([hidden.status, missing.status]).toEqual([404, 404]);
       expect(await hidden.text()).toBe(await missing.text());
     }
+    expect(await changedTask(await edit(manager, id, { ...form, title: 'แก้ร่าง' }))).toMatchObject({
+      title: 'แก้ร่าง',
+      status: 'draft',
+      creator: { id: creator },
+    });
   });
 
   it('can confirm a draft with the same save, and never turns a confirmed one back', async () => {
@@ -827,13 +832,27 @@ describe('changing the status of a task', () => {
     expect((await changeStatus(manager, draft, change)).status).toBe(200);
   });
 
-  it('is for a schedule manager alone when the task was imported', async () => {
-    const { other, admin, manager } = await everyKindOfStaff();
-    const id = await addTask({ startDate: '2028-05-04' });
-    for (const person of [other, admin]) {
-      await expectRefusal(await moveTo(person, id, 'cancelled'), 403, 'FORBIDDEN');
+  it('is for a schedule manager alone when nobody who works here created it', async () => {
+    const { creator, other, admin, manager } = await everyKindOfStaff();
+    const session = await signInAs(creator);
+    const imported = await addTask({ startDate: '2028-05-04' });
+    const left = await addTask({ startDate: '2028-05-04', createdBy: creator });
+    const { updatedAt } = await taskFor(creator, left);
+    await env.DB.prepare("UPDATE staff SET status = 'inactive' WHERE id = ?1").bind(creator).run();
+
+    const change = { status: 'cancelled', updatedAt };
+    const byCreator = await sendJson('PUT', `/api/tasks/${left}/status`, change, {
+      cookie: session,
+    });
+    await expectRefusal(byCreator, 401, 'UNAUTHENTICATED');
+    for (const id of [imported, left]) {
+      for (const status of ['cancelled', 'confirmed']) {
+        for (const person of [other, admin]) {
+          await expectRefusal(await moveTo(person, id, status), 403, 'FORBIDDEN');
+        }
+        expect(await changedTask(await moveTo(manager, id, status))).toMatchObject({ status });
+      }
     }
-    expect((await moveTo(manager, id, 'cancelled')).status).toBe(200);
   });
 
   it('is refused when someone else changed the task first, and writes nothing', async () => {

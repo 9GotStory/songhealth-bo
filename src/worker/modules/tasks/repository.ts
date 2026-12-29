@@ -2,6 +2,7 @@ import {
   TASKS_PER_MONTH,
   taskValuesSchema,
   type NewTask,
+  type StatusAction,
   type Task,
   type TaskValues,
 } from '@shared/schemas/tasks';
@@ -144,7 +145,7 @@ export async function saveTask(
   db: D1Database,
   before: VersionedTaskRecord,
   after: TaskValues,
-  action: 'task.update' | 'task.confirm' | 'task.cancel' | 'task.restore',
+  action: 'task.update' | `task.${StatusAction}`,
   actorStaffId: number,
 ): Promise<boolean> {
   const { id } = before;
