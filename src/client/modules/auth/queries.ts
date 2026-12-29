@@ -25,7 +25,7 @@ import type { ClientResponse } from 'hono/client';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
-import { getLineToken, withoutLineParameters } from '@/lib/line';
+import { getLineToken, withoutLine } from '@/lib/line';
 import { rememberSignOut, rememberSignIn } from './session-memory';
 
 const isSignInRequired = (error: unknown) => hasErrorCode(error, 'UNAUTHENTICATED');
@@ -174,7 +174,7 @@ function useOpenSession() {
   return async (answer: LineSignInResponse) => {
     if (answer.outcome === 'signed-in') {
       // The router still holds the address as LINE left it, with the code in it.
-      await navigate({ pathname, search: withoutLineParameters(search) }, { replace: true });
+      await navigate(withoutLine({ pathname, search }), { replace: true });
       await changePerson(queryClient, answer.staff);
     }
   };

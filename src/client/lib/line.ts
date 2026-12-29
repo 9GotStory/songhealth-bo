@@ -1,4 +1,5 @@
 // The only code that calls LIFF, the LINE SDK for web pages.
+import { attempt } from './storage';
 
 type Liff = (typeof import('./liff-sdk'))['liff'];
 
@@ -20,6 +21,14 @@ export class LineCancelledError extends Error {
   }
 }
 
+/** The person came back from LINE without what signing in needs. LIFF does not say why. */
+export class LineReturnError extends Error {
+  constructor() {
+    super('The return from LINE gave no token');
+    this.name = 'LineReturnError';
+  }
+}
+
 /** LIFF's own mark that its detour for some Android browsers is done. */
 const DETOUR_DONE = 'liffIsEscapedFromApp';
 
@@ -38,45 +47,85 @@ const RETURN_PARAMETERS = [
 const isBackFromLine = (query: URLSearchParams) =>
   query.has('liffClientId') || query.has('liffOAuth2Error');
 
-/** The query of an address without what LINE added to it. */
-export function withoutLineParameters(search: string): string {
-  const query = new URLSearchParams(search);
-  const isBack = isBackFromLine(query);
-  const added = [...query.keys()].filter(
-    (name) => name.startsWith('liff.') || (isBack && RETURN_PARAMETERS.includes(name)),
-  );
-  if (added.length === 0) {
-    return search;
-  }
-  added.forEach((name) => query.delete(name));
-  return query.size > 0 ? `?${query}` : '';
-}
-
 /** The page is open inside the LINE app, where signing in needs no button. */
 export const isInLineApp = () => /\bLine\/\S+ LIFF\b/.test(navigator.userAgent);
+
+/** LIFF takes these as orders. `liff.state` makes it load another page. */
+const isLiffOrder = (name: string) => name.startsWith('liff.');
+
+type Page = { pathname: string; search: string };
+
+/** The page that was open before the person left for LINE. LINE may send them back to another one. */
+function pageBeforeLine(query: URLSearchParams): Page | null {
+  const address = query.get('liffRedirectUri');
+  if (address === null || isInLineApp() || !URL.canParse(address)) {
+    return null;
+  }
+  const { origin, pathname, search } = new URL(address);
+  return origin === window.location.origin ? { pathname, search } : null;
+}
+
+/** The page that an address stands for, without what LINE did to the address. */
+export function withoutLine({ pathname, search }: Page): Page {
+  const query = new URLSearchParams(search);
+  const isBack = isBackFromLine(query);
+  const before = isBack ? pageBeforeLine(query) : null;
+  if (before) {
+    return before;
+  }
+  const added = [...query.keys()].filter(
+    (name) => isLiffOrder(name) || (isBack && RETURN_PARAMETERS.includes(name)),
+  );
+  if (added.length === 0) {
+    return { pathname, search };
+  }
+  added.forEach((name) => query.delete(name));
+  return { pathname, search: query.size > 0 ? `?${query}` : '' };
+}
 
 /** The person has just been to LINE and back, and waits for the answer. */
 export const hasReturnedFromLine = () =>
   isBackFromLine(new URLSearchParams(window.location.search));
 
+// Remembers in this tab that the page left for LINE, so a page that opens without an answer can say so.
+// It holds no token and no personal data.
+const LEFT_FOR_LINE_KEY = 'left-for-line';
+
+const rememberTripToLine = () => attempt(() => sessionStorage.setItem(LEFT_FOR_LINE_KEY, '1'));
+export const forgetTripToLine = () => attempt(() => sessionStorage.removeItem(LEFT_FOR_LINE_KEY));
+
+/** This tab left an ordinary browser's page for LINE, and the page has opened anew since. */
+export const hasLeftForLine = () =>
+  !isInLineApp() && attempt(() => sessionStorage.getItem(LEFT_FOR_LINE_KEY)) === '1';
+
+function replaceAddress({ pathname, search }: Page) {
+  window.history.replaceState(window.history.state, '', pathname + search);
+}
+
 /** Must wait until LIFF has started, which reads these parameters. */
 function cleanAddress() {
   const { pathname, search } = window.location;
-  const clean = withoutLineParameters(search);
-  if (clean !== search) {
-    window.history.replaceState(window.history.state, '', pathname + clean);
+  const clean = withoutLine({ pathname, search });
+  if (clean.pathname !== pathname || clean.search !== search) {
+    replaceAddress(clean);
   }
 }
 
 /**
- * On Android, LIFF may answer a return from LINE by loading the page once more, or by loading a script
- * that the Content-Security-Policy refuses and waiting for it for ever. Neither is needed to sign in.
+ * Keeps LIFF on this page while it trades the answer in the address for tokens. Nothing that it leaves
+ * the page for is needed to sign in.
  */
-function skipAndroidDetour() {
+function stayOnReturn() {
   const { pathname, search } = window.location;
   const query = new URLSearchParams(search);
+  // On Android, LIFF may load the page once more, or load a script that the Content-Security-Policy
+  // refuses and wait for it for ever.
   query.set(DETOUR_DONE, 'true');
-  window.history.replaceState(window.history.state, '', `${pathname}?${query}`);
+  if (!isInLineApp()) {
+    // LIFF would store the tokens and load a page that cannot tell that the person is back.
+    [...query.keys()].filter(isLiffOrder).forEach((name) => query.delete(name));
+  }
+  replaceAddress({ pathname, search: `?${query}` });
 }
 
 /** For a page on its way to LINE. Settles only if the Back button brings the page back as it was. */
@@ -84,6 +133,7 @@ const leaving = () =>
   new Promise<never>((_, reject) => {
     window.addEventListener('pageshow', ({ persisted }) => {
       if (persisted) {
+        forgetTripToLine();
         reject(new LineCancelledError());
       }
     });
@@ -115,7 +165,7 @@ async function start(liff: Liff, liffId: string) {
 
 /**
  * Gets an ID token that tells the Worker whose LINE account this is. In an ordinary browser this first
- * leaves for LINE, and the page that opens on the way back calls it again.
+ * leaves for LINE, and the page that opens on the way back calls it again. That call never leaves.
  */
 export async function getLineToken(
   liffId: string,
@@ -128,7 +178,7 @@ export async function getLineToken(
 
   const isBack = hasReturnedFromLine();
   if (isBack) {
-    skipAndroidDetour();
+    stayOnReturn();
   }
   const { liff } = await import('./liff-sdk');
   if (renew) {
@@ -143,6 +193,12 @@ export async function getLineToken(
     liff.logout();
   }
   if (!liff.isLoggedIn()) {
+    if (isBack && !liff.isInClient()) {
+      // Leaving again by itself could go round for ever.
+      liff.logout();
+      throw new LineReturnError();
+    }
+    rememberTripToLine();
     liff.login({ redirectUri: window.location.href });
     return leaving();
   }
