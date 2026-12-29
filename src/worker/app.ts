@@ -9,7 +9,6 @@ import { auditRoutes } from './modules/audit/routes';
 import { authRoutes } from './modules/auth/routes';
 import { requireSession } from './modules/auth/session';
 import { healthRoutes } from './modules/health/routes';
-import { requirePermission } from './modules/permissions';
 import { staffRoutes } from './modules/staff/routes';
 import { tasksRoutes } from './modules/tasks/routes';
 
@@ -80,8 +79,6 @@ const apiRoutes = new Hono<AppEnv>()
   .route('/auth', authRoutes)
   .route('/staff', staffRoutes)
   .route('/tasks', tasksRoutes)
-  // Asked here, because `audit` sits below every Module that keeps a history and imports none.
-  .use('/audit/*', requirePermission('read', { type: 'audit_log' }))
   .route('/audit', auditRoutes);
 
 const app = baseApp.route('/api', apiRoutes);

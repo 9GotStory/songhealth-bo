@@ -17,6 +17,8 @@ type Rule<Item = unknown> = (actor: Actor, item: Item) => boolean;
 
 const isAdmin: Rule = ({ roles }) => roles.includes('admin');
 const isScheduleManager: Rule = ({ roles }) => roles.includes('schedule_manager');
+const isAdminOrScheduleManager: Rule = (actor, item) =>
+  isAdmin(actor, item) || isScheduleManager(actor, item);
 const isCreatorOrScheduleManager: Rule<Items['task']> = (actor, item) =>
   item.creatorId === actor.id || isScheduleManager(actor, item);
 /** Nothing turns a Task back into a draft, so a draft is one that was never confirmed. */
@@ -27,12 +29,13 @@ const isCreatorOfDraftOrScheduleManager: Rule<Items['task']> = (actor, item) =>
 
 // The permission table: for each kind of item, who may do what. Whatever it does not name is refused.
 const RULES = {
-  staff: { manage: isAdmin },
+  /** The history names people by id, and those who have left are in no other list a manager can read. */
+  staff: { manage: isAdmin, readEveryName: isAdminOrScheduleManager },
   role_grant: { manage: isAdmin },
   line_binding: { manage: isAdmin },
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
-  audit_log: { read: isAdmin },
+  audit_log: { read: isAdmin, readOfTasks: isAdminOrScheduleManager },
   /** The creator of a draft reads it too, which the queries of `tasks` check row by row. */
   schedule: { readEveryDraft: isScheduleManager },
   /** Being an Assignee gives no right, and neither does being an admin. */

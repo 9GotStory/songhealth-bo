@@ -4,6 +4,7 @@ import {
   categoryResponseSchema,
   staffDirectoryResponseSchema,
   staffListResponseSchema,
+  staffNameListResponseSchema,
   staffProfileResponseSchema,
   staffRecordResponseSchema,
   type Category,
@@ -13,6 +14,7 @@ import {
   type StaffChange,
   type StaffDirectoryEntry,
   type StaffListEntry,
+  type StaffName,
   type StaffProfile,
   type StaffRecord,
 } from '@shared/schemas/staff';
@@ -83,6 +85,18 @@ export const useChangeCategory = (type: CategoryType) =>
       apiClient.api.staff[type][':id'].$patch({ param: { id: String(id) }, json: change }),
     readCategory,
   );
+
+/** The name of everyone who ever worked here, for whoever reads the history. */
+export const staffNamesQueryOptions = queryOptions({
+  queryKey: ['staff-names'] as const,
+  queryFn: async (): Promise<StaffName[]> => {
+    const response = await apiClient.api.staff.names.$get();
+    if (!response.ok) {
+      throw await apiErrorFrom(response);
+    }
+    return parseApiResponse(staffNameListResponseSchema, await response.json()).staff;
+  },
+});
 
 /** Everyone, for an admin. */
 export const staffListQueryOptions = queryOptions({

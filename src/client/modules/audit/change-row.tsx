@@ -8,12 +8,14 @@ import { describeActor, describeChange, type ChangedValue, type Names } from './
 interface ChangeRowProps {
   change: Change;
   names: Names;
+  /** On the page of the item itself, where the title need not say which one. */
+  isOnItemPage?: boolean;
   ref?: Ref<HTMLLIElement>;
 }
 
 /** One change: what was done, by whom, when, and the values before and after. */
-export function ChangeRow({ change, names, ref }: ChangeRowProps) {
-  const { title, values } = describeChange(change, names);
+export function ChangeRow({ change, names, isOnItemPage, ref }: ChangeRowProps) {
+  const { title, titleOnItemPage = title, values } = describeChange(change, names);
   // Something new or gone has every value to show, which would fill the list.
   const summary =
     change.before === null ? 'ดูค่าที่บันทึก' : change.after === null ? 'ดูค่าก่อนลบ' : undefined;
@@ -21,7 +23,8 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
   return (
     <PlainRow
       ref={ref}
-      title={title}
+      title={isOnItemPage ? titleOnItemPage : title}
+      heading={isOnItemPage ? 'h3' : 'h2'}
       isTall
       details={
         values.length === 0 ? undefined : summary ? (

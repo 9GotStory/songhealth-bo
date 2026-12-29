@@ -1,4 +1,4 @@
-import { changeListResponseSchema } from '@shared/schemas/audit';
+import { changedTypeSchema, changeListResponseSchema } from '@shared/schemas/audit';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../app';
@@ -57,15 +57,12 @@ describe('reading the history', () => {
   });
 });
 
-it.each([
-  ['someone without a Role Grant', []],
-  ['a schedule manager', ['schedule_manager']],
-])('is closed to %s', async (_who, roles) => {
-  const cookie = await signInAs(await addStaff({ roles }));
+it('is closed to someone without a Role Grant, the history of one task included', async () => {
+  const cookie = await signInAs(await addStaff());
   // What makes no sense is refused for the same reason, so nobody learns more.
-  for (const query of ['', '?type=nonsense']) {
-    const response = await get(`/api/audit${query}`, cookie);
-    expect(response.status).toBe(403);
+  for (const path of ['', '?type=nonsense', '?type=task', '/tasks/1', '/tasks/x']) {
+    const response = await get(`/api/audit${path}`, cookie);
+    expect(response.status, path).toBe(403);
     expect(await errorCodeOf(response)).toBe('FORBIDDEN');
   }
 });
@@ -270,6 +267,138 @@ it('gives every kind of change that the system records, with its values', async 
       ],
       ['employment_type.create', type, null, { name: 'ประเภททดสอบ', isActive: true }],
     ]);
+});
+
+/** Adds a Task as this person, and returns its id. */
+async function newTask(title: string, cookie: string) {
+  const task = { title, startDate: '2027-02-01', status: 'draft' };
+  const response = await sendJson('POST', '/api/tasks', task, { cookie });
+  expect(response.status).toBe(201);
+  return ((await response.json()) as { id: number }).id;
+}
+
+/** Changes the Task as it is now. */
+async function onTask(id: number, cookie: string, action: 'confirm' | 'delete') {
+  const seen = (await (await get(`/api/tasks/${id}`, cookie)).json()) as {
+    task: { updatedAt: string };
+  };
+  const { updatedAt } = seen.task;
+  const response =
+    action === 'confirm'
+      ? await sendJson(
+          'PUT',
+          `/api/tasks/${id}/status`,
+          { status: 'confirmed', updatedAt },
+          { cookie },
+        )
+      : await sendJson(
+          'DELETE',
+          `/api/tasks/${id}?${new URLSearchParams({ updatedAt })}`,
+          undefined,
+          { cookie },
+        );
+  expect(response.ok).toBe(true);
+}
+
+describe('for a schedule manager who is not an admin', () => {
+  it('holds what happened to tasks alone, deleted ones with their copy, whatever is asked', async () => {
+    const creator = await addStaff();
+    const byCreator = await signInAs(creator);
+    const manager = await signInAs(await addStaff({ roles: ['schedule_manager'] }));
+    const id = await newTask('งานที่จะถูกลบ', byCreator);
+    await onTask(id, byCreator, 'confirm');
+    await onTask(id, manager, 'delete');
+    await addDepartment('เรื่องของ admin');
+
+    const { changes } = await read('', manager);
+    expect(new Set(changes.map(({ entityType }) => entityType))).toEqual(new Set(['task']));
+    expect(changes.slice(0, 3)).toMatchObject([
+      {
+        action: 'task.delete',
+        entityId: id,
+        before: { title: 'งานที่จะถูกลบ', status: 'confirmed', creatorId: creator },
+      },
+      { action: 'task.confirm', entityId: id },
+      { action: 'task.create', entityId: id },
+    ]);
+    expect(await read('?type=task', manager)).toEqual(await read('', manager));
+    expect((await read(`?actor=${creator}`, manager)).changes).toHaveLength(2);
+
+    for (const type of changedTypeSchema.exclude(['task']).options) {
+      for (const query of [`?type=${type}`, `?type=${type}&actor=${adminId}`]) {
+        expect(await read(query, manager), query).toEqual({ changes: [], nextBefore: null });
+      }
+    }
+    expect((await read(`?actor=${adminId}`, manager)).changes).toEqual([]);
+  });
+
+  it('is closed again from the first request after the Role Grant is taken away', async () => {
+    const person = await addStaff({ roles: ['schedule_manager'] });
+    const cookie = await signInAs(person);
+    const paths = ['/api/audit', '/api/audit/tasks/1', '/api/staff/names'];
+    for (const path of paths) {
+      expect((await get(path, cookie)).status, path).toBe(200);
+    }
+
+    const grant = `/api/staff/${person}/roles/schedule_manager`;
+    expect((await sendJson('DELETE', grant, undefined, { cookie: admin })).status).toBe(200);
+    for (const path of paths) {
+      expect((await get(path, cookie)).status, path).toBe(403);
+    }
+  });
+});
+
+describe('the history of one task', () => {
+  it('holds that task alone, newest first, for a schedule manager and an admin', async () => {
+    const creator = await signInAs(await addStaff());
+    const manager = await signInAs(await addStaff({ roles: ['schedule_manager'] }));
+    const [id, other] = [await newTask('งานนี้', creator), await newTask('งานอื่น', creator)];
+    await onTask(id, creator, 'confirm');
+    await onTask(other, creator, 'confirm');
+    // Another kind of item with the same number.
+    await env.DB.prepare(
+      `INSERT INTO audit_log (actor_kind, actor_staff_id, action, entity_type, entity_id, after_json)
+       VALUES ('staff', ?1, 'department.create', 'department', ?2, '{}')`,
+    )
+      .bind(adminId, String(id))
+      .run();
+
+    for (const cookie of [manager, admin]) {
+      expect((await read(`/tasks/${id}`, cookie)).changes).toMatchObject([
+        { action: 'task.confirm', entityId: id },
+        { action: 'task.create', entityId: id },
+      ]);
+    }
+    await onTask(id, manager, 'delete');
+    expect((await read(`/tasks/${id}`, manager)).changes[0]).toMatchObject({
+      action: 'task.delete',
+    });
+  });
+
+  it('comes 50 at a time, and is empty for a task that nothing has happened to', async () => {
+    const actor = await addStaff();
+    await env.DB.batch(
+      Array.from({ length: 51 }, () =>
+        env.DB.prepare(
+          `INSERT INTO audit_log (actor_kind, actor_staff_id, action, entity_type, entity_id, after_json)
+           VALUES ('staff', ?1, 'task.create', 'task', '900001', '{}')`,
+        ).bind(actor),
+      ),
+    );
+
+    const first = await read('/tasks/900001');
+    expect(first.changes).toHaveLength(50);
+    const last = await read(`/tasks/900001?before=${first.nextBefore}`);
+    expect(last.changes).toHaveLength(1);
+    expect(last.nextBefore).toBeNull();
+    expect(await read('/tasks/900002')).toEqual({ changes: [], nextBefore: null });
+  });
+
+  it.each(['/tasks/x', '/tasks/0', '/tasks/1?before=x'])('refuses %s', async (path) => {
+    const response = await get(`/api/audit${path}`, admin);
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe('VALIDATION_ERROR');
+  });
 });
 
 describe('secrets', () => {

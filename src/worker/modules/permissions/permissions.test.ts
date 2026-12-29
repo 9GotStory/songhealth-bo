@@ -17,7 +17,7 @@ describe.each([
     'managing an employment_type',
     (actor: Actor) => can(actor, 'manage', { type: 'employment_type' }),
   ],
-  ['reading the audit_log', (actor: Actor) => can(actor, 'read', { type: 'audit_log' })],
+  ['reading the whole audit_log', (actor: Actor) => can(actor, 'read', { type: 'audit_log' })],
 ])('%s', (_what, isAllowed) => {
   it.each([
     ['an admin', as('admin')],
@@ -31,6 +31,29 @@ describe.each([
     ['a schedule manager', as('schedule_manager')],
   ])('is refused for %s', (_name, actor) => {
     expect(isAllowed(actor)).toBe(false);
+  });
+});
+
+describe.each([
+  [
+    'reading the history of tasks',
+    (actor: Actor) => can(actor, 'readOfTasks', { type: 'audit_log' }),
+  ],
+  [
+    'reading the name of everyone who ever worked here',
+    (actor: Actor) => can(actor, 'readEveryName', { type: 'staff' }),
+  ],
+])('%s', (_what, isAllowed) => {
+  it.each([
+    ['a schedule manager', as('schedule_manager')],
+    ['an admin', as('admin')],
+    ['a schedule manager who is also an admin', as('admin', 'schedule_manager')],
+  ])('is allowed for %s', (_name, actor) => {
+    expect(isAllowed(actor)).toBe(true);
+  });
+
+  it('is refused for someone without a Role Grant', () => {
+    expect(isAllowed(as())).toBe(false);
   });
 });
 

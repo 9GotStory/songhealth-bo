@@ -103,6 +103,11 @@ export const changeQuerySchema = z.object({
 
 export type ChangeQuery = z.infer<typeof changeQuerySchema>;
 
+/** For the history of one item, which needs nothing narrowed. */
+export const changePageQuerySchema = changeQuerySchema.pick({ before: true });
+
+export type ChangePageQuery = z.infer<typeof changePageQuerySchema>;
+
 /** One page, newest first. */
 export const changeListResponseSchema = z.object({
   changes: z.array(changeSchema),
