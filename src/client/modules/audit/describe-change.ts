@@ -1,6 +1,6 @@
 import type { Change, ChangedType } from '@shared/schemas/audit';
 import { accountName } from '@/lib/line-account';
-import { TASK_STATUS_LABELS } from '@/lib/task-status';
+import { IMPORTED_LABEL, TASK_STATUS_LABELS } from '@/lib/task-status';
 import { formatThaiDate } from '@/lib/thai-date';
 import { CATEGORY_NOUNS, GRANT_NAMES, STATUS_LABELS } from '../staff';
 
@@ -94,6 +94,10 @@ const taskFields = (names: Names): Fields<Required<ValuesOf<'task'>>> => ({
   },
   description: { label: 'รายละเอียด', say: (description) => description || NOT_GIVEN },
   status: { label: 'สถานะ', say: (status) => TASK_STATUS_LABELS[status] },
+  creatorId: {
+    label: 'ผู้สร้าง',
+    say: (id) => (id === null ? IMPORTED_LABEL : nameOf(names.staff, id)),
+  },
 });
 
 function changedValues<Values extends object>(
@@ -141,8 +145,10 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
         )
       );
     case 'task':
-      return [change.before, change.after].some((values) =>
-        values?.assigneeIds?.some((id) => isMissing(names.staff, id)),
+      return [change.before, change.after].some(
+        (values) =>
+          isMissing(names.staff, values?.creatorId) ||
+          values?.assigneeIds?.some((id) => isMissing(names.staff, id)),
       );
   }
 }
@@ -159,6 +165,7 @@ const TASK_VERBS: Record<Extract<Change, { entityType: 'task' }>['action'], stri
   'task.confirm': 'ยืนยัน',
   'task.cancel': 'ยกเลิก',
   'task.restore': 'กู้',
+  'task.delete': 'ลบ',
 };
 
 export function describeChange(change: Change, names: Names): ChangeInWords {

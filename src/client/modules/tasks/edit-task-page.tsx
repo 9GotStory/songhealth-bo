@@ -1,5 +1,4 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Notice } from '@/components/notice';
@@ -9,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { hasErrorCode } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import { cn } from '@/lib/utils';
-import { taskQueryOptions } from './queries';
+import { useTaskForForm } from './queries';
 import { useOpenedFrom } from './schedule-address';
 import { FormLoadError, TaskFormWithLists } from './task-form-page';
 import { TaskNotFound } from './task-not-found';
@@ -26,14 +25,7 @@ const EDIT_FORM = 'ฟอร์มแก้ไขงาน';
 function EditTaskWithId({ id }: { id: number }) {
   const openedFrom = useOpenedFrom();
   const [reloads, setReloads] = useState(0);
-  const { data, error, refetch, isFetchedAfterMount } = useQuery({
-    ...taskQueryOptions(id),
-    // The form keeps the version that it opened with, and only the person asks for a newer one.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  // What an earlier page left behind may be old by now, and saving from it would only be refused.
-  const task = isFetchedAfterMount ? data : undefined;
+  const { task, title, error, refetch } = useTaskForForm(id);
 
   if (hasErrorCode(error, 'TASK_NOT_FOUND')) {
     return <TaskNotFound />;
@@ -52,7 +44,7 @@ function EditTaskWithId({ id }: { id: number }) {
     <>
       <PageHeader
         title="แก้ไขงาน"
-        back={{ to: `/tasks/${id}`, label: data?.title ?? 'งาน', state: openedFrom }}
+        back={{ to: `/tasks/${id}`, label: title ?? 'งาน', state: openedFrom }}
       />
       {error && (
         <div className={cn(task && 'mb-6')}>

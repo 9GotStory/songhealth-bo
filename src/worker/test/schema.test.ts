@@ -258,6 +258,20 @@ describe('tasks', () => {
   });
 });
 
+describe('deleted_tasks', () => {
+  it('keeps an id from being given again, however a task is added', async () => {
+    const id = await addTask({ startDate: '2027-03-10' });
+    await run('DELETE FROM tasks WHERE id = ?1', id);
+    // SQLite would choose the same id again.
+    await expect(
+      run(
+        "INSERT INTO tasks (title, start_date, end_date) VALUES ('งาน', '2027-03-10', '2027-03-10')",
+      ),
+    ).rejects.toThrow(/deleted task/);
+    expect(await addTask({ startDate: '2027-03-10' })).toBeGreaterThan(id);
+  });
+});
+
 describe('task_assignees', () => {
   const assign = (taskId: number, staffId: number) =>
     run('INSERT INTO task_assignees (task_id, staff_id) VALUES (?1, ?2)', taskId, staffId);

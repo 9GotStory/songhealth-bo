@@ -1,7 +1,7 @@
-import type { StatusAction, TaskDetails } from '@shared/schemas/tasks';
+import type { TaskDetails } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { ConfirmStep } from '@/components/confirm-step';
 import { Fact, FactList } from '@/components/fact-list';
 import { Notice } from '@/components/notice';
@@ -12,11 +12,12 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
+import { IMPORTED_LABEL } from '@/lib/task-status';
 import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
 import { STATUS_LABELS } from '../staff';
-import { isStaleRefusal, taskQueryOptions, useChangeTaskStatus } from './queries';
+import { isStaleRefusal, taskQueryOptions, useActOnTask, type PageAction } from './queries';
 import { lengthInDays } from './schedule';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
 import { StaleTaskNotice } from './stale-task-notice';
@@ -30,8 +31,8 @@ export function TaskPage() {
   return id === null ? <TaskNotFound /> : <TaskWithId key={id} id={id} />;
 }
 
-const STATUS_ACTIONS: Record<
-  StatusAction,
+const ACTIONS: Record<
+  PageAction,
   { label: string; pending: string; failure: string; success: (title: string) => string }
 > = {
   confirm: {
@@ -52,29 +53,50 @@ const STATUS_ACTIONS: Record<
     failure: 'ยังกู้งานกลับไม่ได้',
     success: (title) => `กู้งาน ${title} กลับแล้ว`,
   },
+  delete: {
+    label: 'ลบงาน',
+    pending: 'กำลังลบ…',
+    failure: 'ยังลบงานไม่ได้',
+    success: (title) => `ลบงาน ${title} แล้ว`,
+  },
 };
 
 function TaskWithId({ id }: { id: number }) {
+  const navigate = useNavigate();
   const openedFrom = useOpenedFrom();
   const saved = useJustSaved();
   const [done, setDone] = useState(saved);
   const { data: task, error, refetch } = useQuery(taskQueryOptions(id));
-  const change = useChangeTaskStatus(id);
+  const change = useActOnTask(id);
 
   if (hasErrorCode(error, 'TASK_NOT_FOUND')) {
     return <TaskNotFound />;
   }
 
   const may = (action: TaskDetails['actions'][number]) => task?.actions.includes(action) ?? false;
-  const changeStatus = (action: StatusAction) => {
+  const act = (action: PageAction) => {
     if (task) {
       setDone(undefined);
       change.mutate(
         { action, updatedAt: task.updatedAt },
-        { onSuccess: ({ title }) => setDone(STATUS_ACTIONS[action].success(title)) },
+        {
+          onSuccess: (changed) => {
+            const message = ACTIONS[action].success((changed ?? task).title);
+            if (changed) {
+              setDone(message);
+            } else {
+              // In place of this page, or going back would open a Task that is gone.
+              void navigate(scheduleAddress(openedFrom), {
+                replace: true,
+                state: { saved: message },
+              });
+            }
+          },
+        },
       );
     }
   };
+  const isUnderWay = (action: PageAction) => change.isPending && change.variables.action === action;
   const reload = async () => {
     const { isSuccess } = await refetch();
     if (isSuccess) {
@@ -84,9 +106,20 @@ function TaskWithId({ id }: { id: number }) {
   };
 
   const statusButton = (action: 'confirm' | 'restore') => (
-    <Button disabled={change.isPending} onClick={() => changeStatus(action)}>
-      {change.isPending ? STATUS_ACTIONS[action].pending : STATUS_ACTIONS[action].label}
+    <Button disabled={change.isPending} onClick={() => act(action)}>
+      {isUnderWay(action) ? ACTIONS[action].pending : ACTIONS[action].label}
     </Button>
+  );
+  const confirmStep = (action: 'cancel' | 'delete', question: string, cancelLabel: string) => (
+    <ConfirmStep
+      action={ACTIONS[action].label}
+      question={question}
+      cancelLabel={cancelLabel}
+      pendingLabel={ACTIONS[action].pending}
+      isPending={isUnderWay(action)}
+      disabled={change.isPending}
+      onConfirm={() => act(action)}
+    />
   );
   const editLink = (variant: 'default' | 'outline') => (
     <Button asChild variant={variant}>
@@ -115,11 +148,7 @@ function TaskWithId({ id }: { id: number }) {
             ระบบยังไม่ได้เปลี่ยนอะไร โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้ง
           </StaleTaskNotice>
         ) : (
-          <Notice
-            ref={focusOnMount}
-            tone="error"
-            title={STATUS_ACTIONS[change.variables.action].failure}
-          >
+          <Notice ref={focusOnMount} tone="error" title={ACTIONS[change.variables.action].failure}>
             {failureAdvice(change.error)}
           </Notice>
         ))}
@@ -137,21 +166,37 @@ function TaskWithId({ id }: { id: number }) {
       )}
       {task ? (
         <>
-          <TaskFacts task={task}>{may('confirm') && may('edit') && editLink('outline')}</TaskFacts>
-          {may('cancel') && (
-            <Section title="ยกเลิกงานนี้">
+          <TaskFacts task={task}>
+            {may('confirm') && may('edit') && editLink('outline')}
+            {/* Whoever sees a Task may copy it, whatever its status. */}
+            <Button asChild variant="outline">
+              <Link to={`/new-task?copy=${id}`} state={openedFrom}>
+                ทำสำเนางาน
+              </Link>
+            </Button>
+          </TaskFacts>
+          {(may('cancel') || may('delete')) && (
+            <Section
+              title={may('cancel') ? (may('delete') ? 'ยกเลิกหรือลบงาน' : 'ยกเลิกงานนี้') : 'ลบงานนี้'}
+            >
               <p className="max-w-[65ch] text-text-secondary">
-                งานที่ไม่จัดแล้วให้ยกเลิก ทุกคนจะยังเห็นว่าเคยมีงานนี้
+                {may('cancel') ? 'งานที่ไม่จัดแล้วให้ยกเลิก ทุกคนจะยังเห็นว่าเคยมีงานนี้' : 'ลบเมื่อไม่ใช้งานนี้แล้ว'}
+                {may('cancel') && may('delete') && ' ลบเฉพาะงานที่ใส่ผิด'}
               </p>
-              <ConfirmStep
-                action={STATUS_ACTIONS.cancel.label}
-                question={`ยกเลิกงาน ${task.title} ทุกคนจะเห็นงานนี้แบบขีดฆ่าในตารางงาน และกู้กลับได้ภายหลัง`}
-                cancelLabel="ไม่ยกเลิก"
-                pendingLabel={STATUS_ACTIONS.cancel.pending}
-                isPending={change.isPending}
-                disabled={change.isPending}
-                onConfirm={() => changeStatus('cancel')}
-              />
+              <div className="flex flex-wrap gap-3">
+                {may('cancel') &&
+                  confirmStep(
+                    'cancel',
+                    `ยกเลิกงาน ${task.title} ทุกคนจะเห็นงานนี้แบบขีดฆ่าในตารางงาน และกู้กลับได้ภายหลัง`,
+                    'ไม่ยกเลิก',
+                  )}
+                {may('delete') &&
+                  confirmStep(
+                    'delete',
+                    `ลบงาน ${task.title} งานจะหายจากตารางงานและกู้คืนไม่ได้`,
+                    'เก็บงานไว้',
+                  )}
+              </div>
             </Section>
           )}
         </>
@@ -221,10 +266,10 @@ function TaskFacts({ task, children }: TaskFactsProps) {
             <NotGiven />
           )}
         </Fact>
-        <Fact term="ผู้สร้าง">{task.creator?.name ?? 'นำเข้าจากระบบเดิม'}</Fact>
+        <Fact term="ผู้สร้าง">{task.creator?.name ?? IMPORTED_LABEL}</Fact>
         <Fact term="แก้ไขล่าสุด">{formatThaiMoment(task.updatedAt)}</Fact>
       </FactList>
-      {children && <div className="flex flex-wrap gap-3 border-t pt-4">{children}</div>}
+      <div className="flex flex-wrap gap-3 border-t pt-4">{children}</div>
     </Section>
   );
 }

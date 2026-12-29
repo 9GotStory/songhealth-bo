@@ -206,6 +206,40 @@ it('leads back from the form to the month that the bar opened it from', async ()
   );
 });
 
+it('empties the form of a copy when a new task is asked for instead', async () => {
+  const user = userEvent.setup();
+  const task = {
+    id: 7,
+    title: 'ประชุมประจำเดือน',
+    startDate: '2019-03-05',
+    endDate: '2019-03-05',
+    startTime: null,
+    endTime: null,
+    location: '',
+    description: '',
+    status: 'confirmed',
+    isAllStaff: true,
+    assignees: [],
+    creator: null,
+    updatedAt: '2019-03-01T03:00:00.000Z',
+    actions: [],
+  };
+  fakeApi({
+    ...signedInAs(ordinaryStaff),
+    'GET /api/tasks/7': () => Response.json({ task }),
+    'GET /api/staff/directory': () => Response.json({ staff: [] }),
+    'GET /api/tasks/locations': () => Response.json({ locations: [] }),
+  });
+  renderWithProviders(<App />, ['/tasks/7']);
+
+  await user.click(await screen.findByRole('link', { name: 'ทำสำเนางาน' }));
+  expect(await screen.findByRole('textbox', { name: 'ชื่องาน' })).toHaveValue(task.title);
+  const bar = screen.getByRole('navigation', { name: 'เมนูลัด' });
+  await user.click(within(bar).getByRole('link', { name: 'เพิ่มงาน' }));
+  expect(await screen.findByRole('textbox', { name: 'ชื่องาน' })).toHaveValue('');
+  expect(screen.queryByText(/^สำเนาจาก/)).not.toBeInTheDocument();
+});
+
 it('leads from a month to a task and back to that month', async () => {
   const user = userEvent.setup();
   const task = {

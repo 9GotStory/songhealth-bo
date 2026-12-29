@@ -56,11 +56,11 @@ export const monthScheduleResponseSchema = z.object({
 export type MonthSchedule = z.infer<typeof monthScheduleResponseSchema>;
 
 /** What can be done with one Task. */
-export const taskActionSchema = z.enum(['edit', 'confirm', 'cancel', 'restore']);
+export const taskActionSchema = z.enum(['edit', 'confirm', 'cancel', 'restore', 'delete']);
 
 export type TaskAction = z.infer<typeof taskActionSchema>;
 
-export type StatusAction = Exclude<TaskAction, 'edit'>;
+export type StatusAction = Exclude<TaskAction, 'edit' | 'delete'>;
 
 /** The status that each action leads to. */
 export const STATUS_AFTER = {
@@ -93,6 +93,12 @@ export const taskValuesSchema = taskSchema
   .extend({ assigneeIds: z.array(z.number().int().positive()) });
 
 export type TaskValues = z.infer<typeof taskValuesSchema>;
+
+/** What the history keeps of a Task that is gone. Nothing else can change the creator. */
+export const deletedTaskSchema = taskValuesSchema.extend({
+  /** `null` for an Imported Task. */
+  creatorId: z.number().int().positive().nullable(),
+});
 
 export const TASK_TITLE_MAX_LENGTH = 300;
 export const TASK_LOCATION_MAX_LENGTH = 200;
@@ -205,6 +211,9 @@ export type NewTask = z.output<typeof newTaskSchema>;
 
 /** The `updatedAt` of the Task that the person had before them. */
 const seenVersion = { updatedAt: z.iso.datetime() };
+
+/** From the address: which version of the Task to delete. */
+export const taskDeletionQuerySchema = z.object(seenVersion);
 
 /**
  * Every field again, so that none is emptied by being forgotten. What is wrong with the days depends on

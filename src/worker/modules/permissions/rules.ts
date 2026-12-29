@@ -1,4 +1,5 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
+import type { TaskStatus } from '@shared/schemas/tasks';
 
 /** Who is asking. `c.get('staff')` is one, with roles read from the database on this request. */
 export type Actor = Pick<StaffIdentity, 'id' | 'roles'>;
@@ -8,6 +9,7 @@ interface Items {
   task: {
     /** `null` for an Imported Task. */
     creatorId: number | null;
+    status: TaskStatus;
   };
 }
 
@@ -17,6 +19,11 @@ const isAdmin: Rule = ({ roles }) => roles.includes('admin');
 const isScheduleManager: Rule = ({ roles }) => roles.includes('schedule_manager');
 const isCreatorOrScheduleManager: Rule<Items['task']> = (actor, item) =>
   item.creatorId === actor.id || isScheduleManager(actor, item);
+/** Nothing turns a Task back into a draft, so a draft is one that was never confirmed. */
+const isCreatorOfDraftOrScheduleManager: Rule<Items['task']> = (actor, item) =>
+  item.status === 'draft'
+    ? isCreatorOrScheduleManager(actor, item)
+    : isScheduleManager(actor, item);
 
 // The permission table: for each kind of item, who may do what. Whatever it does not name is refused.
 const RULES = {
@@ -29,7 +36,11 @@ const RULES = {
   /** The creator of a draft reads it too, which the queries of `tasks` check row by row. */
   schedule: { readEveryDraft: isScheduleManager },
   /** Being an Assignee gives no right, and neither does being an admin. */
-  task: { edit: isCreatorOrScheduleManager, changeStatus: isCreatorOrScheduleManager },
+  task: {
+    edit: isCreatorOrScheduleManager,
+    changeStatus: isCreatorOrScheduleManager,
+    delete: isCreatorOfDraftOrScheduleManager,
+  },
 } satisfies Record<string, Record<string, Rule<never>>>;
 
 type ResourceType = keyof typeof RULES;

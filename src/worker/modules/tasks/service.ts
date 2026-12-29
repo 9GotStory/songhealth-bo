@@ -19,6 +19,7 @@ import { can } from '../permissions';
 import { areActiveStaff, listStaffNames } from '../staff';
 import {
   addTask,
+  deleteTask,
   findTask,
   listTasksOfMonth,
   saveTask,
@@ -43,10 +44,11 @@ const ACTION_FROM = {
 const statusAfter = (status: TaskStatus) => STATUS_AFTER[ACTION_FROM[status]];
 
 function actionsFor(staff: StaffIdentity, { status, creatorId }: TaskRecord): TaskAction[] {
-  const task = { type: 'task', creatorId } as const;
+  const task = { type: 'task', creatorId, status } as const;
   return [
     ...(can(staff, 'edit', task) && status !== 'cancelled' ? (['edit'] as const) : []),
     ...(can(staff, 'changeStatus', task) ? [ACTION_FROM[status]] : []),
+    ...(can(staff, 'delete', task) ? (['delete'] as const) : []),
   ];
 }
 
@@ -158,6 +160,22 @@ export async function changeTaskStatus(
     : { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
 }
 
+/** Deletes a Task for good. The history keeps a copy. */
+export async function removeTask(
+  db: D1Database,
+  id: number,
+  updatedAt: string,
+  staff: StaffIdentity,
+): Promise<{ isDeleted: true } | Refused> {
+  const found = await findToChange(db, id, updatedAt, staff, 'delete');
+  if ('refusal' in found) {
+    return found;
+  }
+  return (await deleteTask(db, found.before, staff.id))
+    ? { isDeleted: true }
+    : { refusal: 'CHANGED_MEANWHILE' };
+}
+
 /**
  * Finds the Task as this person saw it. A draft that they may not see does not exist, whatever they ask,
  * and every other reason to refuse comes after that one.
@@ -167,13 +185,14 @@ async function findToChange(
   id: number,
   updatedAt: string,
   staff: StaffIdentity,
-  action: 'edit' | 'changeStatus',
+  action: 'edit' | 'changeStatus' | 'delete',
 ): Promise<{ before: VersionedTaskRecord } | Refused> {
   const before = await findTask(db, id, draftReader(staff));
   if (!before) {
     return { refusal: 'TASK_NOT_FOUND' };
   }
-  if (!can(staff, action, { type: 'task', creatorId: before.creatorId })) {
+  const { creatorId, status } = before;
+  if (!can(staff, action, { type: 'task', creatorId, status })) {
     return { refusal: 'FORBIDDEN' };
   }
   return before.updatedAt === updatedAt ? { before } : { refusal: 'CHANGED_MEANWHILE' };

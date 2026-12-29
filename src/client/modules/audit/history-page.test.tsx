@@ -253,6 +253,46 @@ describe('one change', () => {
     expect(valuesIn(await rowOf('กู้งาน ประชุมทีมใหญ่'))).toEqual(['สถานะ: เดิม ยกเลิก, ใหม่ ยืนยันแล้ว']);
   });
 
+  it('keeps the copy of a deleted task folded, with who created it', async () => {
+    const user = userEvent.setup();
+    const deleted: Change = {
+      ...common,
+      id: 20,
+      entityType: 'task',
+      action: 'task.delete',
+      entityId: 31,
+      before: { ...addedTask.after, creatorId: officer.id },
+      after: null,
+    };
+    const imported: Change = {
+      ...deleted,
+      id: 19,
+      before: { ...addedTask.after, title: 'งานเก่า', creatorId: null },
+    };
+    fakeApi({ ...names, 'GET /api/audit': answerWith([deleted, imported]) });
+    open();
+
+    const row = await rowOf('ลบงาน ประชุมทีม');
+    const fold = within(row).getByRole('group');
+    expect(fold).not.toHaveAttribute('open');
+    await user.click(within(row).getByText('ดูค่าก่อนลบ'));
+    expect(fold).toHaveAttribute('open');
+    expect(valuesIn(row)).toEqual([
+      'ชื่องาน: ประชุมทีม',
+      'วันเริ่ม: 29 ธันวาคม 2569',
+      'วันสิ้นสุด: 30 ธันวาคม 2569',
+      'เวลาเริ่ม: 09:00 น.',
+      'เวลาสิ้นสุด: ไม่ได้ระบุ',
+      'สถานที่: ห้องประชุมชั้น 2',
+      'มอบหมายให้ทุกคน: ไม่ใช่',
+      'ผู้รับผิดชอบ: นางสาวสมมติ ตั้งใจงาน, นางตัวแทน ช่วยเหลือ',
+      'รายละเอียด: ไม่ได้ระบุ',
+      'สถานะ: ร่าง',
+      'ผู้สร้าง: นางสาวสมมติ ตั้งใจงาน',
+    ]);
+    expect(valuesIn(await rowOf('ลบงาน งานเก่า'))).toContain('ผู้สร้าง: นำเข้าจากระบบเดิม');
+  });
+
   it('says in the title which Role Grant was given or taken away', async () => {
     fakeApi({ ...names, 'GET /api/audit': answerWith([revoked, granted]) });
     open();

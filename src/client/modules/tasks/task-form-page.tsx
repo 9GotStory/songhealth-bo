@@ -12,7 +12,7 @@ import {
 } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DateField } from '@/components/date-field';
 import { FormField } from '@/components/form-field';
 import { Notice } from '@/components/notice';
@@ -22,42 +22,83 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { failureAdvice } from '@/lib/api';
+import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { readClockTime } from '@/lib/clock-time';
 import { focusOnMount } from '@/lib/focus';
 import { useThaiToday } from '@/lib/use-thai-today';
 import { staffDirectoryQueryOptions } from '../staff';
 import { AssigneesField, type Assigned } from './assignees-field';
-import { isAssigneeRefusal, isStaleRefusal, locationsQueryOptions, useSaveTask } from './queries';
+import {
+  isAssigneeRefusal,
+  isStaleRefusal,
+  locationsQueryOptions,
+  useSaveTask,
+  useTaskForForm,
+} from './queries';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
 import { StaleTaskNotice } from './stale-task-notice';
+import { TaskNotFound } from './task-not-found';
+import { readTaskId } from './use-task-id';
 
-/** Adds a Task. */
+const NEW_FORM = 'ฟอร์มเพิ่มงาน';
+
+/** Adds a Task, for a route at `/new-task`. With `?copy=7` the form starts from that Task. */
 export function TaskFormPage() {
-  const back = scheduleAddress(useOpenedFrom());
+  const [params] = useSearchParams();
+  const copied = params.get('copy');
+  if (copied === null) {
+    return (
+      <>
+        <NewTaskHeader />
+        <TaskFormWithLists name={NEW_FORM} />
+      </>
+    );
+  }
+  const id = readTaskId(copied);
+  return id === null ? <TaskNotFound /> : <CopyTaskWithId key={id} id={id} />;
+}
 
+function NewTaskHeader({ lead }: { lead?: string }) {
+  const back = scheduleAddress(useOpenedFrom());
+  return <PageHeader title="เพิ่มงาน" lead={lead} back={{ to: back, label: 'ตารางงาน' }} />;
+}
+
+function CopyTaskWithId({ id }: { id: number }) {
+  const { task, error, refetch } = useTaskForForm(id);
+
+  if (hasErrorCode(error, 'TASK_NOT_FOUND')) {
+    return <TaskNotFound />;
+  }
   return (
     <>
-      <PageHeader title="เพิ่มงาน" back={{ to: back, label: 'ตารางงาน' }} />
-      <TaskFormWithLists name="ฟอร์มเพิ่มงาน" />
+      <NewTaskHeader lead={task && `สำเนาจาก ${task.title} เลือกวันที่ใหม่ก่อนบันทึก ไฟล์แนบไม่ถูกคัดลอก`} />
+      {error ? (
+        <FormLoadError name={NEW_FORM} error={error} onRetry={() => void refetch()} />
+      ) : task ? (
+        <TaskFormWithLists name={NEW_FORM} original={task} />
+      ) : (
+        <ListSkeleton label={`กำลังเปิด${NEW_FORM}`} />
+      )}
     </>
   );
 }
 
-interface EditedTask {
-  /** Left out for a new Task. */
+interface FormSource {
+  /** The Task to edit. Left out for a new one. */
   task?: TaskDetails;
+  /** What a new Task starts as a copy of. */
+  original?: TaskDetails;
   /** Opens the form again with the Task as it is now. */
   onReload?: () => Promise<void>;
 }
 
-export function TaskFormWithLists({ name, ...edited }: EditedTask & { name: string }) {
+export function TaskFormWithLists({ name, ...source }: FormSource & { name: string }) {
   const directory = useQuery(staffDirectoryQueryOptions);
   // Suggestions only, so the form does not wait for them and goes on without them.
   const locations = useQuery(locationsQueryOptions);
 
   if (directory.data) {
-    return <TaskForm staff={directory.data} locations={locations.data ?? []} {...edited} />;
+    return <TaskForm staff={directory.data} locations={locations.data ?? []} {...source} />;
   }
   return directory.isError ? (
     <FormLoadError name={name} error={directory.error} onRetry={() => void directory.refetch()} />
@@ -115,6 +156,14 @@ const valuesOf = (task: TaskDetails): FormValues => ({
   description: task.description,
   isAllStaff: task.isAllStaff,
   assignees: task.assignees,
+});
+
+/** The same Task on another day. Whoever has left is not given it again. */
+const copyOf = (original: TaskDetails): FormValues => ({
+  ...valuesOf(original),
+  startDate: '',
+  endDate: '',
+  assignees: original.assignees.filter(({ isActive }) => isActive),
 });
 
 /** Those that something can be wrong with, in the order they stand. */
@@ -182,13 +231,13 @@ const toTask = (values: FormValues, status: NewTask['status']): NewTask => ({
 const problemsFrom = (error: Error | null): Problems =>
   isAssigneeRefusal(error) ? { assignees: 'มีคนที่ไม่ปฏิบัติงานแล้ว เอาคนนั้นออกแล้วบันทึกอีกครั้ง' } : {};
 
-interface TaskFormProps extends EditedTask {
+interface TaskFormProps extends FormSource {
   /** Those who work here, in the order of the Staff Directory. */
   staff: StaffDirectoryEntry[];
   locations: string[];
 }
 
-function TaskForm({ staff, locations, task: latest, onReload }: TaskFormProps) {
+function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFormProps) {
   const today = useThaiToday();
   const navigate = useNavigate();
   const openedFrom = useOpenedFrom();
@@ -197,7 +246,9 @@ function TaskForm({ staff, locations, task: latest, onReload }: TaskFormProps) {
   const save = useSaveTask(task);
   const formRef = useRef<HTMLFormElement>(null);
   const suggestions = useId();
-  const [values, setValues] = useState(() => (task ? valuesOf(task) : EMPTY));
+  const [values, setValues] = useState(() =>
+    task ? valuesOf(task) : original ? copyOf(original) : EMPTY,
+  );
   const [fieldProblems, setFieldProblems] = useState<Problems>({});
 
   const change = (changes: Partial<FormValues>) =>

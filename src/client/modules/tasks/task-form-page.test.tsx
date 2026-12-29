@@ -72,8 +72,9 @@ const address = () => screen.getByRole('status', { name: 'ที่อยู่'
 async function openForm(
   answers: Parameters<typeof fakeApi>[0] = {},
   state?: object,
-  pathname = '/new-task',
+  path = '/new-task',
 ) {
+  const { pathname, search } = new URL(path, 'http://localhost');
   const user = userEvent.setup();
   const sent: unknown[] = [];
   const api = fakeApi({
@@ -95,7 +96,7 @@ async function openForm(
       </Routes>
       <Address />
     </>,
-    [{ pathname, state }],
+    [{ pathname, search, state }],
   );
   return { user, api, sent };
 }
@@ -619,5 +620,118 @@ describe('editing a task', () => {
       'href',
       '/tasks?month=2027-03',
     );
+  });
+});
+
+describe('copying a task', () => {
+  const ORIGINAL_PATH = 'GET /api/tasks/7';
+  const ORIGINAL: TaskDetails = {
+    ...SAVED_TASK,
+    id: 7,
+    title: 'ประชุมประจำเดือน',
+    startDate: '2026-11-18',
+    endDate: '2026-11-19',
+    startTime: '09:00',
+    endTime: '12:00',
+    location: 'ห้องประชุมชั้น 2',
+    description: 'เตรียมผลงาน',
+    status: 'cancelled',
+    assignees: [
+      { id: CALM.id, name: CALM.name, isActive: true },
+      { id: 6, name: 'นายจำลอง ย้ายแล้ว', isActive: false },
+      { id: HEAD.id, name: HEAD.name, isActive: true },
+    ],
+    creator: { id: 8, name: 'นายคนอื่น สมมติ' },
+    actions: [],
+  };
+  const originalWith =
+    (values: Partial<TaskDetails> = {}) =>
+    () =>
+      Response.json({ task: { ...ORIGINAL, ...values } });
+  const openCopy = (answers: Parameters<typeof fakeApi>[0] = {}, state?: object, copy = '7') =>
+    openForm({ [ORIGINAL_PATH]: originalWith(), ...answers }, state, `/new-task?copy=${copy}`);
+
+  it('fills in all but the days, leaves out who has left, and adds a new task', async () => {
+    const { user, sent } = await openCopy();
+    expect(await titleField()).toHaveValue('ประชุมประจำเดือน');
+    expect(screen.getByRole('heading', { level: 1, name: 'เพิ่มงาน' })).toBeInTheDocument();
+    expect(
+      screen.getByText('สำเนาจาก ประชุมประจำเดือน เลือกวันที่ใหม่ก่อนบันทึก ไฟล์แนบไม่ถูกคัดลอก'),
+    ).toBeInTheDocument();
+    expect(dateButton('วันเริ่ม')).toHaveAccessibleName('วันเริ่ม ยังไม่เลือก');
+    expect(dateButton('วันสิ้นสุด')).toHaveAccessibleName(/ยังไม่เลือก/);
+    expect(chosen()).toEqual([CALM.name, HEAD.name]);
+
+    await user.click(button('บันทึกและยืนยัน'));
+    expect(dateButton('วันเริ่ม')).toHaveAccessibleDescription('เลือกวันเริ่ม');
+    expect(sent).toEqual([]);
+
+    await pickDate(user, 'วันเริ่ม', /^ศุกร์ 18 /);
+    await user.click(button('บันทึกเป็นร่าง'));
+    expect(await screen.findByText('บันทึกร่างงาน ประชุมประจำเดือน แล้ว')).toBeInTheDocument();
+    expect(address()).toBe('/tasks/41');
+    expect(sent).toEqual([
+      {
+        title: 'ประชุมประจำเดือน',
+        startDate: '2026-12-18',
+        endDate: '2026-12-18',
+        startTime: '09:00',
+        endTime: '12:00',
+        location: 'ห้องประชุมชั้น 2',
+        description: 'เตรียมผลงาน',
+        status: 'draft',
+        isAllStaff: false,
+        assigneeIds: [CALM.id, HEAD.id],
+      },
+    ]);
+  });
+
+  it('stays for everyone when the original is', async () => {
+    const { user, sent } = await openCopy({
+      [ORIGINAL_PATH]: originalWith({ isAllStaff: true, assignees: [] }),
+    });
+    await titleField();
+    await pickDate(user, 'วันเริ่ม', /^ศุกร์ 18 /);
+    await user.click(button('บันทึกและยืนยัน'));
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ isAllStaff: true, assigneeIds: [], status: 'confirmed' }]),
+    );
+  });
+
+  it('keeps what was typed when someone comes back to the tab, whatever became of the original', async () => {
+    const { user, api } = await openCopy();
+    await user.type(await titleField(), ' รอบสอง');
+    api[ORIGINAL_PATH] = errorAnswer(404, 'TASK_NOT_FOUND');
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await user.type(await titleField(), ' และสาม');
+    expect(field('ชื่องาน')).toHaveValue('ประชุมประจำเดือน รอบสอง และสาม');
+    focusManager.setFocused(undefined);
+  });
+
+  it.each([
+    ['one that does not exist, or a draft of someone else', '7'],
+    ['an address that names none', 'abc'],
+    ['an address that names nothing', ''],
+  ])('is not possible without a task: %s', async (_what, copy) => {
+    await openCopy({ [ORIGINAL_PATH]: errorAnswer(404, 'TASK_NOT_FOUND') }, undefined, copy);
+    expect(await screen.findByRole('heading', { level: 1, name: 'ไม่พบงานนี้' })).toBeInTheDocument();
+  });
+
+  it('says so when the original does not load, and loads it again on request', async () => {
+    const { user, api } = await openCopy({ [ORIGINAL_PATH]: noConnection });
+    expect(await screen.findByRole('alert')).toHaveTextContent('เปิดฟอร์มเพิ่มงานไม่สำเร็จ');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    api[ORIGINAL_PATH] = originalWith();
+    await user.click(button('โหลดฟอร์มอีกครั้ง'));
+    expect(await titleField()).toHaveValue('ประชุมประจำเดือน');
+  });
+
+  it('leads back to the month of the Schedule that it came from', async () => {
+    await openCopy({}, { schedule: '?month=2026-11' });
+    await titleField();
+    for (const name of ['ตารางงาน', 'ยกเลิกการเพิ่ม']) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/tasks?month=2026-11');
+    }
   });
 });
