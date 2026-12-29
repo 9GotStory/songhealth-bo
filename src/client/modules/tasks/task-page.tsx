@@ -1,5 +1,5 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { CardSection } from '@/components/card-section';
@@ -16,7 +16,7 @@ import { IMPORTED_LABEL } from '@/lib/task-status';
 import { formatThaiDate, formatThaiDay, formatThaiMoment } from '@/lib/thai-date';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
-import { TaskHistory } from '../audit';
+import { HISTORY_KEY, TaskHistory } from '../audit';
 import { STATUS_LABELS } from '../staff';
 import { isStaleRefusal, taskQueryOptions, useActOnTask, type PageAction } from './queries';
 import { lengthInDays } from './schedule';
@@ -73,6 +73,7 @@ const ACTIONS: Record<
 
 function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const openedFrom = useOpenedFrom();
   const saved = useJustSaved();
   const [done, setDone] = useState(saved);
@@ -108,6 +109,8 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
   };
   const isUnderWay = (action: PageAction) => change.isPending && change.variables.action === action;
   const reload = async () => {
+    // Whoever changed the Task first is in its history too.
+    void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
     const { isSuccess } = await refetch();
     if (isSuccess) {
       change.reset();

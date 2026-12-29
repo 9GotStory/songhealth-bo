@@ -1,6 +1,6 @@
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -147,6 +147,43 @@ describe('the history', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'ประวัติการแก้ไข' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing that an admin loaded once they become a schedule manager alone', async () => {
+    const added = {
+      occurredAt: '2026-12-14T03:20:00.000Z',
+      actor: { kind: 'staff', staffId: 2 },
+      before: null,
+      note: '',
+      id: 81,
+      entityType: 'department',
+      entityId: 1,
+      action: 'department.create',
+      after: { name: 'กลุ่มงานทดสอบ' },
+    };
+    const api = fakeApi({
+      ...signedInAs({ ...ordinaryStaff, roles: ['admin', 'schedule_manager'] }),
+      ...answers,
+      'GET /api/staff/departments': () =>
+        Response.json({ categories: [{ id: 1, name: 'กลุ่มงานทดสอบ', isActive: true }] }),
+      'GET /api/staff/names': () => Response.json({ staff: [{ id: 2, name: ordinaryStaff.name }] }),
+      'GET /api/audit': () => Response.json({ changes: [added], nextBefore: null }),
+    });
+    renderWithProviders(<App />, ['/history']);
+    const ofAdmin = { level: 2, name: 'เพิ่มกลุ่มงาน กลุ่มงานทดสอบ' };
+    expect(await screen.findByRole('heading', ofAdmin)).toBeInTheDocument();
+
+    Object.assign(api, signedInAs({ ...ordinaryStaff, roles: ['schedule_manager'] }), {
+      // The rest of the history is gone before the new answer is here.
+      'GET /api/audit': () => new Promise(() => {}),
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await vi.waitFor(() => expect(screen.queryByRole('heading', ofAdmin)).not.toBeInTheDocument());
+    expect(screen.getByText('กำลังโหลดประวัติการแก้ไข')).toBeInTheDocument();
   });
 
   it('goes with the Role Grant of a schedule manager, from the menu, its page and a task', async () => {

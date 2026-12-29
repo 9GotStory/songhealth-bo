@@ -5,7 +5,7 @@ import { useHistory } from './use-history';
 
 /** What happened to one Task, for the page of the Task. Only for someone who may read it. */
 export function TaskHistory({ taskId }: { taskId: number }) {
-  const { loaded, error, retry } = useHistory({ taskId }, { namesCategories: false });
+  const { loaded, error, retry } = useHistory({ taskId });
 
   if (!loaded) {
     return (

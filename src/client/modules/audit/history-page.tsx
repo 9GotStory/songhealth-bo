@@ -19,10 +19,10 @@ interface HistoryPageProps {
 export function HistoryPage({ readsEverything }: HistoryPageProps) {
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const { params, filter, clear } = useAddressFilters();
-  const types = readsEverything ? changedTypeSchema.options : TYPES_OF_TASKS;
+  const types = readsEverything ? changedTypeSchema.options : TYPES_FOR_SCHEDULE_MANAGER;
   const filters = readFilters(params, types);
   const isFiltered = filters.type !== undefined || filters.actor !== undefined;
-  const { loaded, names, error, retry } = useHistory(filters, { namesCategories: readsEverything });
+  const { loaded, names, error, retry } = useHistory({ ...filters, readsEverything });
 
   return (
     <>
@@ -91,8 +91,7 @@ export function HistoryPage({ readsEverything }: HistoryPageProps) {
   );
 }
 
-/** The kinds of item that whoever looks after the Schedule may see. */
-const TYPES_OF_TASKS: ChangedType[] = ['task'];
+const TYPES_FOR_SCHEDULE_MANAGER: ChangedType[] = ['task'];
 
 /** What makes no sense in the address, or is not for this person, filters nothing. */
 function readFilters(params: URLSearchParams, types: ChangedType[]): ChangeFilters {

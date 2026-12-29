@@ -573,6 +573,19 @@ describe('the history of a task', () => {
     await waitFor(() => expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']));
   });
 
+  it('holds what someone else did first, once the latest task is asked for', async () => {
+    const user = userEvent.setup();
+    const api = openWithHistory(historyWith([added]), { status: 'draft', actions: ['confirm'] });
+    const history = await section();
+
+    api['PUT /api/tasks/7/status'] = errorAnswer(409, 'CHANGED_MEANWHILE');
+    await user.click(button('ยืนยันงาน'));
+    api[PATH] = answerWith({ status: 'confirmed' });
+    api[HISTORY] = historyWith([confirmed, added]);
+    await user.click(await screen.findByRole('button', { name: 'โหลดข้อมูลล่าสุด' }));
+    await waitFor(() => expect(titlesIn(history)).toEqual(['ยืนยันงาน', 'เพิ่มงาน']));
+  });
+
   it('says so when nothing is recorded, as for a task that was imported', async () => {
     openWithHistory(historyWith([]));
     expect(await section()).toHaveTextContent('ยังไม่มีประวัติการแก้ไขของงานนี้');

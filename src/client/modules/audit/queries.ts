@@ -4,8 +4,15 @@ import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 
 export type ChangeFilters = Pick<ChangeQuery, 'type' | 'actor'>;
 
-/** Which history to read: that of one Task, or the whole one as the filters narrow it. */
-export type HistoryScope = { taskId: number } | ChangeFilters;
+/**
+ * Which history to read: that of one Task, or the whole one as the filters narrow it. An admin gets
+ * everything from the same address that gives a schedule manager only what happened to Tasks, so what was
+ * loaded for one never stands in for the other.
+ */
+export type HistoryScope = { taskId: number } | (ChangeFilters & { readsEverything: boolean });
+
+/** Every history on the screen or kept from before. */
+export const HISTORY_KEY = ['history'] as const;
 
 function loadPage(scope: HistoryScope, before: string | undefined) {
   if ('taskId' in scope) {
@@ -22,7 +29,7 @@ function loadPage(scope: HistoryScope, before: string | undefined) {
 /** One page after another, newest first. */
 export const changesQueryOptions = (scope: HistoryScope) =>
   infiniteQueryOptions({
-    queryKey: ['history', scope] as const,
+    queryKey: [...HISTORY_KEY, scope] as const,
     // As for the Task whose page it stands on: no button updates it, so coming back does.
     staleTime: 0,
     queryFn: async ({ pageParam }): Promise<ChangeList> => {

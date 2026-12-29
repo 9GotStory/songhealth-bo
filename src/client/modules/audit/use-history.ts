@@ -17,11 +17,10 @@ export interface LoadedHistory {
   moreError: Error | null;
 }
 
-/**
- * Loads a history together with the names of today for the ids in it. `namesCategories` is for whoever
- * reads about more than Tasks: only an admin can load the names of departments and employment types.
- */
-export function useHistory(scope: HistoryScope, { namesCategories }: { namesCategories: boolean }) {
+/** Loads a history together with the names of today for the ids in it. */
+export function useHistory(scope: HistoryScope) {
+  // What happened to Tasks names only people, and the other two lists are for an admin alone.
+  const namesCategories = 'readsEverything' in scope && scope.readsEverything;
   const history = useInfiniteQuery(changesQueryOptions(scope));
   const staff = useQuery(staffNamesQueryOptions);
   const departments = useQuery({

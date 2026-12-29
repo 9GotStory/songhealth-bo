@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../app';
 import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
 import { addStaff } from '../../test/staff';
+import { addTask } from '../../test/tasks';
 
 let adminId = 0;
 let admin = '';
@@ -373,6 +374,20 @@ describe('the history of one task', () => {
     expect((await read(`/tasks/${id}`, manager)).changes[0]).toMatchObject({
       action: 'task.delete',
     });
+  });
+
+  it('is refused to whoever created the task and to its assignees', async () => {
+    const [creator, assignee] = [await addStaff(), await addStaff()];
+    const id = await addTask({
+      startDate: '2027-02-02',
+      createdBy: creator,
+      assignees: [assignee],
+    });
+    for (const person of [creator, assignee]) {
+      const response = await get(`/api/audit/tasks/${id}`, await signInAs(person));
+      expect(response.status).toBe(403);
+      expect(await errorCodeOf(response)).toBe('FORBIDDEN');
+    }
   });
 
   it('comes 50 at a time, and is empty for a task that nothing has happened to', async () => {
