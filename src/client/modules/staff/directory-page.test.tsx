@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { openFilters } from '@/test/filters';
 import { renderWithProviders } from '@/test/render';
 import { DirectoryPage } from './directory-page';
 
@@ -98,7 +99,8 @@ describe('DirectoryPage', () => {
     fakeApi({ 'GET /api/staff/directory': answerWith([head, officer, colleague, clerk]) });
     open();
 
-    const department = await screen.findByRole('combobox', { name: 'กลุ่มงาน' });
+    await openFilters(user);
+    const department = screen.getByRole('combobox', { name: 'กลุ่มงาน' });
     expect([...department.children].map((option) => option.textContent)).toEqual([
       'ทุกกลุ่มงาน',
       'กลุ่มงานส่งเสริมสุขภาพ',
@@ -109,6 +111,8 @@ describe('DirectoryPage', () => {
     await user.selectOptions(department, 'กลุ่มงานส่งเสริมสุขภาพ');
     expect(names()).toEqual(['นางสาวสมมติ ตั้งใจงาน', 'นายทดลอง ใจเย็น']);
     expect(address()).toBe('/directory?department=12');
+    // Everyone in the directory works here, so the count does not say it.
+    expect(screen.getByText('พบ 2 คน')).toBeInTheDocument();
   });
 
   it('offers a way back when nothing matches', async () => {

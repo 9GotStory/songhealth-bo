@@ -2,7 +2,6 @@ import type { Category, StaffListEntry } from '@shared/schemas/staff';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
-import { ChoiceChips } from '@/components/choice-chips';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
 import { RowLink } from '@/components/row-link';
@@ -22,10 +21,12 @@ import { useJustSaved } from '@/lib/use-just-saved';
 const STATUS_CHOICES = [
   { value: 'active', label: STATUS_LABELS.active },
   { value: 'inactive', label: STATUS_LABELS.inactive },
-  { value: 'all', label: 'ทั้งหมด' },
+  { value: 'all', label: 'ทุกสถานะ' },
 ] as const;
 
 type StatusChoice = (typeof STATUS_CHOICES)[number]['value'];
+
+const USUAL_STATUS: StatusChoice = 'active';
 
 export function StaffListPage() {
   const saved = useJustSaved();
@@ -74,7 +75,7 @@ function StaffList({ staff, departments }: StaffListProps) {
   const { search: filters } = useLocation();
   const { params, filter } = useAddressFilters();
   const status: StatusChoice =
-    STATUS_CHOICES.find(({ value }) => value === params.get('status'))?.value ?? 'active';
+    STATUS_CHOICES.find(({ value }) => value === params.get('status'))?.value ?? USUAL_STATUS;
 
   const [onlyAdmin, secondAdmin] = activeAdmins(staff);
 
@@ -90,15 +91,16 @@ function StaffList({ staff, departments }: StaffListProps) {
         departments={departments}
         searchHint="ชื่อ หรือรหัสบุคลากร"
         searched={({ name, code }) => [name, code]}
-        moreFilters={
-          <ChoiceChips
-            label="สถานะ"
-            name="status"
-            value={status}
-            choices={STATUS_CHOICES}
-            onChange={(value) => filter('status', value, 'active')}
-          />
-        }
+        moreFilters={[
+          {
+            label: 'สถานะ',
+            value: status,
+            usual: USUAL_STATUS,
+            choices: STATUS_CHOICES,
+            onChange: (value) => filter('status', value, USUAL_STATUS),
+          },
+        ]}
+        counted={status === 'active' ? 'คนที่ปฏิบัติงานอยู่' : 'คน'}
         advice="ลองพิมพ์ชื่อให้สั้นลง หรือเลือกกลุ่มงานและสถานะอื่น"
         row={(person) => <StaffRow person={person} filters={filters} />}
       />

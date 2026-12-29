@@ -1,8 +1,8 @@
 import { Plus, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChoiceChips } from '@/components/choice-chips';
 import { PeopleDrawing } from '@/components/illustrations';
+import { ListFilters } from '@/components/list-filters';
 import { PageHeader } from '@/components/page-header';
 import { RowLink } from '@/components/row-link';
 import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
@@ -10,7 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { DEPARTMENTS, STAFF, type SampleStaff, type StaffStatus } from './sample-data';
 
 const STATUS_LABELS: Record<StaffStatus, string> = {
@@ -21,7 +20,7 @@ const STATUS_LABELS: Record<StaffStatus, string> = {
 const STATUS_CHOICES = [
   { value: 'active', label: STATUS_LABELS.active },
   { value: 'inactive', label: STATUS_LABELS.inactive },
-  { value: 'all', label: 'ทั้งหมด' },
+  { value: 'all', label: 'ทุกสถานะ' },
 ] as const;
 
 export function StaffListPage() {
@@ -70,7 +69,7 @@ function StaffList() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
-  const [status, setStatus] = useState<StaffStatus | 'all'>('active');
+  const [status, setStatus] = useState('active');
 
   const words = search.trim().toLowerCase();
   const found = STAFF.filter(
@@ -82,8 +81,27 @@ function StaffList() {
 
   return (
     <>
-      <div className="mb-4 space-y-3">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
+      <ListFilters
+        count={`พบ ${found.length} ${status === 'active' ? 'คนที่ปฏิบัติงานอยู่' : 'คน'}`}
+        filters={[
+          {
+            label: 'กลุ่มงาน',
+            value: department,
+            choices: [
+              { value: '', label: 'ทุกกลุ่มงาน' },
+              ...DEPARTMENTS.map((name) => ({ value: name, label: name })),
+            ],
+            onChange: setDepartment,
+          },
+          {
+            label: 'สถานะ',
+            value: status,
+            usual: 'active',
+            choices: STATUS_CHOICES,
+            onChange: setStatus,
+          },
+        ]}
+        search={
           <div className="relative">
             <Search
               aria-hidden="true"
@@ -99,28 +117,8 @@ function StaffList() {
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
-          <NativeSelect
-            aria-label="กลุ่มงาน"
-            value={department}
-            onChange={(event) => setDepartment(event.target.value)}
-          >
-            <option value="">ทุกกลุ่มงาน</option>
-            {DEPARTMENTS.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </NativeSelect>
-        </div>
-        <ChoiceChips
-          label="สถานะ"
-          name="status"
-          value={status}
-          choices={STATUS_CHOICES}
-          onChange={setStatus}
-        />
-      </div>
-      <p role="status" className="mb-2 text-15 text-text-secondary">
-        พบ {found.length} คน
-      </p>
+        }
+      />
       {found.length > 0 ? (
         <Card>
           <ul className="divide-y px-2 py-1 sm:px-3">

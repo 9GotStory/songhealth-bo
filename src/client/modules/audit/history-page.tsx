@@ -2,12 +2,12 @@ import { changedTypeSchema, changeQuerySchema, type Change } from '@shared/schem
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ClipboardDrawing } from '@/components/illustrations';
+import { ListFilters } from '@/components/list-filters';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { NativeSelect } from '@/components/ui/native-select';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import { useAddressFilters } from '@/lib/use-address-filters';
@@ -17,7 +17,7 @@ import { ACTOR_LABELS, lacksName, nameOf, TYPE_LABELS, type Names } from './desc
 import { changesQueryOptions, type ChangeFilters } from './queries';
 
 export function HistoryPage() {
-  const typeRef = useRef<HTMLSelectElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
   const { params, filter, clear } = useAddressFilters();
   const filters = readFilters(params);
   const isFiltered = filters.type !== undefined || filters.actor !== undefined;
@@ -28,6 +28,7 @@ export function HistoryPage() {
   const employmentTypes = useQuery(categoriesQueryOptions('employment-types'));
 
   const changes = history.data?.pages.flatMap((page) => page.changes);
+  const nextBefore = history.data?.pages.at(-1)?.nextBefore ?? null;
   const names: Names | undefined = staff.data &&
     departments.data &&
     employmentTypes.data && {
@@ -56,37 +57,35 @@ export function HistoryPage() {
     <>
       <PageHeader title="ประวัติการแก้ไข" lead="ดูได้อย่างเดียว ไม่มีใครแก้หรือลบได้" />
       {names && (isFiltered || changes?.length !== 0) && (
-        <div className="mb-4 grid gap-3 md:grid-cols-2">
-          <NativeSelect
-            ref={typeRef}
-            aria-label="ประเภทรายการ"
-            value={filters.type ?? ''}
-            onChange={(event) => filter('type', event.target.value)}
-          >
-            <option value="">ทุกประเภท</option>
-            {changedTypeSchema.options.map((type) => (
-              <option key={type} value={type}>
-                {TYPE_LABELS[type]}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="ผู้ทำ"
-            value={filters.actor ?? ''}
-            onChange={(event) => filter('actor', event.target.value)}
-          >
-            <option value="">ผู้ทำทุกคน</option>
-            <option value="owner">{ACTOR_LABELS.owner}</option>
-            {[...names.staff].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-            {typeof filters.actor === 'number' && !names.staff.has(filters.actor) && (
-              <option value={filters.actor}>{nameOf(names.staff, filters.actor)}</option>
-            )}
-          </NativeSelect>
-        </div>
+        <ListFilters
+          ref={filterButtonRef}
+          count={
+            changes &&
+            (nextBefore === null
+              ? `พบ ${changes.length} รายการ`
+              : `แสดง ${changes.length} รายการล่าสุด`)
+          }
+          filters={[
+            {
+              label: 'ประเภทรายการ',
+              value: filters.type ?? '',
+              choices: [
+                { value: '', label: 'ทุกประเภท' },
+                ...changedTypeSchema.options.map((type) => ({
+                  value: type,
+                  label: TYPE_LABELS[type],
+                })),
+              ],
+              onChange: (value) => filter('type', value),
+            },
+            {
+              label: 'ผู้ทำ',
+              value: String(filters.actor ?? ''),
+              choices: actorChoices(names, filters.actor),
+              onChange: (value) => filter('actor', value),
+            },
+          ]}
+        />
       )}
       {failed.length > 0 ? (
         <LoadError
@@ -104,7 +103,7 @@ export function HistoryPage() {
           key={params.toString()}
           changes={changes}
           names={names}
-          nextBefore={history.data?.pages.at(-1)?.nextBefore ?? null}
+          nextBefore={nextBefore}
           onMore={() => void history.fetchNextPage()}
           isLoadingMore={history.isFetchingNextPage}
           error={history.isFetchNextPageError ? history.error : null}
@@ -117,7 +116,7 @@ export function HistoryPage() {
               variant="outline"
               onClick={() => {
                 clear();
-                typeRef.current?.focus();
+                filterButtonRef.current?.focus();
               }}
             >
               ล้างตัวกรอง
@@ -144,6 +143,19 @@ function readFilters(params: URLSearchParams): ChangeFilters {
   };
 }
 
+/** `asked` may be someone who is not in the list, and stays in sight all the same. */
+function actorChoices(names: Names, asked: ChangeFilters['actor']) {
+  const choices = [
+    { value: '', label: 'ผู้ทำทุกคน' },
+    { value: 'owner', label: ACTOR_LABELS.owner },
+    ...[...names.staff].map(([id, name]) => ({ value: String(id), label: name })),
+  ];
+  if (typeof asked === 'number' && !names.staff.has(asked)) {
+    choices.push({ value: String(asked), label: nameOf(names.staff, asked) });
+  }
+  return choices;
+}
+
 const byId = (entries: { id: number; name: string }[]) =>
   new Map(entries.map(({ id, name }) => [id, name]));
 
@@ -166,9 +178,6 @@ function ChangeList({ changes, names, nextBefore, onMore, isLoadingMore, error }
 
   return (
     <>
-      <p role="status" className="mb-2 text-15 text-text-secondary">
-        {nextBefore === null ? `พบ ${changes.length} รายการ` : `แสดง ${changes.length} รายการล่าสุด`}
-      </p>
       <Card>
         <ol className="divide-y px-2 py-1 sm:px-3">
           {changes.map((change) => (

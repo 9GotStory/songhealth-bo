@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
+import { filterButton, openFilters } from '@/test/filters';
 import { renderWithProviders } from '@/test/render';
 // The app loads this page on demand. Loaded here first, a busy machine cannot make a test time out.
 import './design-sample';
@@ -102,7 +103,7 @@ describe('sample list', () => {
 
     await user.type(await screen.findByRole('searchbox', { name: 'ค้นหาบุคลากร' }), 'ex003');
 
-    expect(screen.getByRole('status')).toHaveTextContent('พบ 1 คน');
+    expect(screen.getByRole('status')).toHaveTextContent('พบ 1 คนที่ปฏิบัติงานอยู่');
     expect(screen.getByRole('link', { name: 'นายทดลอง ใจเย็น' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'นางตัวแทน ช่วยเหลือ' })).not.toBeInTheDocument();
   });
@@ -123,11 +124,31 @@ describe('sample list', () => {
     const user = userEvent.setup();
     renderWithProviders(<App />, ['/design/staff']);
 
-    const status = await screen.findByRole('group', { name: 'สถานะ' });
+    await openFilters(user);
     expect(screen.queryByRole('link', { name: 'นายจำลอง ย้ายแล้ว' })).not.toBeInTheDocument();
 
-    await user.click(within(status).getByRole('radio', { name: 'ไม่ปฏิบัติงาน' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'สถานะ' }), 'ไม่ปฏิบัติงาน');
     expect(screen.getByRole('link', { name: 'นายจำลอง ย้ายแล้ว' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/^พบ 1 คน$/);
+  });
+
+  it('closes the menu with Escape before the filters behind it', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, ['/design/staff']);
+
+    const filters = await filterButton();
+    await user.click(filters);
+    const menu = screen.getByRole('button', { name: 'เมนู' });
+    await user.click(menu);
+
+    await user.keyboard('{Escape}');
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(menu).toHaveFocus();
+    expect(filters).toHaveAttribute('aria-expanded', 'true');
+
+    await user.keyboard('{Escape}');
+    expect(filters).toHaveAttribute('aria-expanded', 'false');
+    expect(filters).toHaveFocus();
   });
 
   it('announces loading', async () => {

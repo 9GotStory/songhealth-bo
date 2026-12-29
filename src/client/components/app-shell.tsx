@@ -79,12 +79,14 @@ export function AppShell({
     }
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // The menu lies over the page, so it closes first and what is open on the page stays.
+        event.stopPropagation();
         setOpen(false);
         buttonRef.current?.focus();
       }
     };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
+    document.addEventListener('keydown', closeOnEscape, { capture: true });
+    return () => document.removeEventListener('keydown', closeOnEscape, { capture: true });
   }, [open]);
 
   return (
