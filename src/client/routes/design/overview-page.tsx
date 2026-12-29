@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const SAMPLES = [
   { to: '/design/sign-in', label: 'หน้าเข้าใช้' },
-  { to: '/design/tasks', label: 'ตารางงาน' },
   { to: '/design/staff', label: 'หน้ารายการ' },
   { to: '/design/staff?state=empty', label: 'หน้ารายการ ยังไม่มีข้อมูล' },
   { to: '/design/staff?state=loading', label: 'หน้ารายการ กำลังโหลด' },
@@ -28,31 +27,34 @@ const COLOURS = [
   { className: 'bg-status-closed', name: 'status-closed', use: 'สถานะที่จบแล้ว' },
 ];
 
+const SCHEDULE_SAMPLES = [
+  { to: '/design/tasks', label: 'ตารางงาน' },
+  { to: '/design/tasks?state=quiet', label: 'ตารางงาน วันนี้ไม่มีงาน' },
+  { to: '/design/tasks?month=2027-03', label: 'ตารางงาน เดือนที่ไม่มีรายการ' },
+  { to: '/design/tasks?state=cut', label: 'ตารางงาน งานเกิน 500 งาน' },
+  { to: '/design/tasks?state=loading', label: 'ตารางงาน กำลังโหลด' },
+  { to: '/design/tasks?state=error', label: 'ตารางงาน โหลดไม่สำเร็จ' },
+  { to: '/design/tasks/1', label: 'หน้าของงาน ผู้สร้างเปิดดู' },
+  { to: '/design/tasks/2', label: 'หน้าของงาน บุคลากรอื่นเปิดดู' },
+  { to: '/design/tasks/1?as=manager', label: 'หน้าของงาน ผู้ดูแลตารางงานเปิดดู' },
+  { to: '/design/tasks/2?as=admin', label: 'หน้าของงาน admin เปิดดู' },
+  { to: '/design/tasks/3', label: 'หน้าของงาน งานร่าง' },
+  { to: '/design/tasks/5', label: 'หน้าของงาน งานยกเลิก' },
+  { to: '/design/tasks/10', label: 'หน้าของงาน งานร่างของคนอื่น' },
+  { to: '/design/tasks/1?files=all', label: 'ไฟล์แนบ ทุกสถานะ' },
+  { to: '/design/tasks/1?files=down', label: 'ไฟล์แนบ ติดต่อ Google Drive ไม่ได้' },
+  { to: '/design/new-task', label: 'ฟอร์มเพิ่มงาน' },
+  { to: '/design/tasks/4/edit', label: 'ฟอร์มแก้ไขงาน' },
+  { to: '/design/new-task?copy=4', label: 'ฟอร์มจากการทำสำเนา' },
+];
+
 export function OverviewPage() {
   return (
     <>
       <PageHeader title="แบบหน้าตา" lead="หน้าตัวอย่างสำหรับอนุมัติ ข้อมูลทุกอย่างเป็นข้อมูลสมมติ" />
       <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>หน้าตัวอย่าง</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="grid gap-x-8 sm:grid-cols-2">
-              {SAMPLES.map(({ to, label }) => (
-                <li key={to}>
-                  <Link
-                    to={to}
-                    className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand-dark underline decoration-brand-dark/30 decoration-2 underline-offset-6 hover:decoration-brand-dark"
-                  >
-                    {label}
-                    <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
+        <SampleLinks title="ตารางงานและไฟล์แนบ" samples={SCHEDULE_SAMPLES} />
+        <SampleLinks title="หน้าอื่น" samples={SAMPLES} />
         <Card>
           <CardHeader>
             <CardTitle>สี</CardTitle>
@@ -119,5 +121,36 @@ export function OverviewPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function SampleLinks({
+  title,
+  samples,
+}: {
+  title: string;
+  samples: { to: string; label: string }[];
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ul className="grid gap-x-8 sm:grid-cols-2">
+          {samples.map(({ to, label }) => (
+            <li key={to}>
+              <Link
+                to={to}
+                className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand-dark underline decoration-brand-dark/30 decoration-2 underline-offset-6 hover:decoration-brand-dark"
+              >
+                {label}
+                <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }

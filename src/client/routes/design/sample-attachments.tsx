@@ -1,0 +1,428 @@
+import {
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  FileType,
+  Paperclip,
+  Presentation,
+  type LucideIcon,
+} from 'lucide-react';
+import { useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useSearchParams } from 'react-router';
+import { ConfirmStep } from '@/components/confirm-step';
+import { Notice } from '@/components/notice';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { focusOnMount } from '@/lib/focus';
+import {
+  EVERY_FILE_STATE,
+  ME,
+  type FileKind,
+  type SampleFile,
+  type SendingSample,
+} from './sample-tasks';
+
+const MOST_FILES = 10;
+const MOST_BYTES = 10 * 1024 * 1024;
+
+const KINDS: Record<FileKind, { label: string; icon: LucideIcon; endings: string[] }> = {
+  image: { label: 'รูป', icon: FileImage, endings: ['jpg', 'jpeg', 'png', 'webp', 'heic'] },
+  pdf: { label: 'PDF', icon: FileText, endings: ['pdf'] },
+  word: { label: 'Word', icon: FileType, endings: ['doc', 'docx'] },
+  excel: { label: 'Excel', icon: FileSpreadsheet, endings: ['xls', 'xlsx'] },
+  powerpoint: { label: 'PowerPoint', icon: Presentation, endings: ['ppt', 'pptx'] },
+};
+
+const FULL = `งานนี้มีไฟล์ครบ ${MOST_FILES} ไฟล์แล้ว`;
+
+const ACCEPTED = Object.values(KINDS)
+  .flatMap(({ endings }) => endings)
+  .map((ending) => `.${ending}`)
+  .join(',');
+
+function kindOf(name: string): FileKind | undefined {
+  const ending = name.split('.').at(-1)?.toLowerCase() ?? '';
+  return (Object.keys(KINDS) as FileKind[]).find((kind) => KINDS[kind].endings.includes(ending));
+}
+
+// Counted as the limit is, and as Windows does, or a file could seem to pass the limit and still be taken.
+const sizeOf = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+// A drawing that stands in for a photo, so that the samples ask no server for one.
+const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><rect width="640" height="400" fill="#eaf5f0"/><rect x="220" y="40" width="200" height="36" rx="8" fill="#123c33"/><g fill="#9ccdb9"><rect x="120" y="130" width="400" height="44" rx="10"/><rect x="120" y="210" width="400" height="44" rx="10"/><rect x="120" y="290" width="400" height="44" rx="10"/></g></svg>',
+)}`;
+
+// How long the samples pretend that sending takes.
+const SENDING_MS = 1500;
+
+interface SampleAttachmentsProps {
+  files: SampleFile[];
+  onFilesChange: Dispatch<SetStateAction<SampleFile[]>>;
+  isManager: boolean;
+  /** Whoever is looking created the task or is a Schedule Manager. */
+  mayChange: boolean;
+  isCancelled: boolean;
+}
+
+export function SampleAttachments({
+  files,
+  onFilesChange,
+  isManager,
+  mayChange,
+  isCancelled,
+}: SampleAttachmentsProps) {
+  const [params] = useSearchParams();
+  const variant = params.get('files');
+  const isDown = variant === 'down';
+  const titleId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Clear of every id in the samples.
+  const nextId = useRef(100);
+  const [sending, setSending] = useState(variant === 'all' ? EVERY_FILE_STATE.sending : []);
+  const [done, setDone] = useState<{ message: string; takesFocus: boolean }>();
+
+  const taken = files.length + sending.filter(({ state }) => state === 'sending').length;
+  const mayAttach = mayChange && !isCancelled;
+  /** How often a file was tried in vain. The sample opens after the first time. */
+  const [tries, setTries] = useState(0);
+
+  // Several files may be on their way at once, so each one works from the list as it then stands.
+  const send = (file: SendingSample) =>
+    setTimeout(() => {
+      const { id, name, kind, bytes } = file;
+      if (isDown) {
+        setSending((current) =>
+          current.map((other) =>
+            other.id === id
+              ? { ...other, state: 'failed', reason: 'ติดต่อ Google Drive ไม่ได้' }
+              : other,
+          ),
+        );
+        return;
+      }
+      setSending((current) => current.filter((other) => other.id !== id));
+      if (kind) {
+        onFilesChange((current) => [...current, { id, name, kind, bytes, attachedBy: ME }]);
+      }
+      setDone({ message: `แนบ ${name} แล้ว`, takesFocus: false });
+    }, SENDING_MS);
+
+  const add = (picked: File[]) => {
+    let room = MOST_FILES - taken;
+    const added = picked.map(({ name, size }): SendingSample => {
+      const kind = kindOf(name);
+      const reason = !kind
+        ? 'ระบบไม่รับไฟล์ชนิดนี้'
+        : size > MOST_BYTES
+          ? 'ไฟล์ใหญ่เกิน 10 MB'
+          : room < 1
+            ? FULL
+            : undefined;
+      if (!reason) {
+        room -= 1;
+      }
+      nextId.current += 1;
+      return {
+        id: nextId.current,
+        name,
+        kind,
+        bytes: size,
+        state: reason ? 'refused' : 'sending',
+        reason,
+      };
+    });
+    setSending([...sending, ...added]);
+    added.filter(({ state }) => state === 'sending').forEach(send);
+  };
+
+  const retry = (file: SendingSample) => {
+    // Others may have filled the task since.
+    const isFull = taken >= MOST_FILES;
+    setSending(
+      sending.map((other): SendingSample =>
+        other !== file
+          ? other
+          : isFull
+            ? { ...file, state: 'refused', reason: FULL }
+            : { ...file, state: 'sending', reason: undefined },
+      ),
+    );
+    if (!isFull) {
+      send(file);
+    }
+    document.getElementById(titleId)?.focus();
+  };
+
+  const drop = (id: number) => {
+    setSending(sending.filter((file) => file.id !== id));
+    // The row takes its button with it.
+    document.getElementById(titleId)?.focus();
+  };
+
+  return (
+    <section aria-labelledby={titleId} className="mt-6">
+      <Card className="space-y-4 p-5 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id={titleId} tabIndex={-1} className="text-card-title">
+            ไฟล์แนบ
+          </h2>
+          {taken > 0 && (
+            <p className="text-15 text-text-secondary">
+              {taken} จาก {MOST_FILES} ไฟล์
+            </p>
+          )}
+        </div>
+        {isDown && (
+          <Notice
+            key={tries}
+            ref={tries > 0 ? focusOnMount : undefined}
+            tone="error"
+            title="แนบและเปิดไฟล์ไม่ได้ในขณะนี้"
+          >
+            ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin ส่วนอื่นของงานยังใช้ได้ตามปกติ
+          </Notice>
+        )}
+        {done && (
+          <Notice
+            key={done.message}
+            ref={done.takesFocus ? focusOnMount : undefined}
+            tone="success"
+            title={done.message}
+          />
+        )}
+        {files.length + sending.length === 0 ? (
+          <p className="text-text-secondary">ยังไม่มีไฟล์แนบ</p>
+        ) : (
+          <ul className="divide-y border-y">
+            {files.map((file) => (
+              <AttachedFile
+                key={file.id}
+                file={file}
+                onUnreachable={isDown ? () => setTries(tries + 1) : undefined}
+                mayRemove={mayAttach && (isManager || file.attachedBy === ME)}
+                onRemove={() => {
+                  onFilesChange((current) => current.filter((other) => other !== file));
+                  setDone({ message: `เอา ${file.name} ออกแล้ว`, takesFocus: true });
+                }}
+              />
+            ))}
+            {sending.map((file) => (
+              <SendingFile
+                key={file.id}
+                file={file}
+                onRetry={mayAttach ? () => retry(file) : undefined}
+                onDrop={() => drop(file.id)}
+              />
+            ))}
+          </ul>
+        )}
+        {mayAttach && (
+          <div>
+            {taken < MOST_FILES ? (
+              <>
+                {/* The button stands in for the browser's own, which has English words on it. */}
+                <Button variant="outline" onClick={() => inputRef.current?.click()}>
+                  <Paperclip aria-hidden="true" />
+                  แนบไฟล์
+                </Button>
+                <input
+                  ref={inputRef}
+                  type="file"
+                  multiple
+                  accept={ACCEPTED}
+                  aria-label="เลือกไฟล์ที่จะแนบ"
+                  tabIndex={-1}
+                  className="hidden"
+                  onChange={(event) => {
+                    add([...(event.target.files ?? [])]);
+                    // Or choosing the same file again would change nothing.
+                    event.target.value = '';
+                  }}
+                />
+                <p className="mt-2 max-w-[65ch] text-14 text-text-secondary">
+                  รูป PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน 10&nbsp;MB รวมไม่เกิน {MOST_FILES} ไฟล์
+                  ไฟล์บันทึกทันทีที่ส่งเสร็จ
+                </p>
+              </>
+            ) : (
+              <p className="max-w-[65ch]">{FULL} เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้</p>
+            )}
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+interface FileRowProps {
+  kind?: FileKind;
+  /** The name, which opens the file when that is possible. */
+  name: ReactNode;
+  about: string;
+  state?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+}
+
+function FileRow({ kind, name, about, state, actions, children }: FileRowProps) {
+  const Icon = kind ? KINDS[kind].icon : Paperclip;
+
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-[1_1_12rem] gap-3">
+          <Icon aria-hidden="true" className="mt-2.5 size-6 shrink-0 text-brand-primary" />
+          <div className="min-w-0 wrap-anywhere">
+            {name}
+            <p className="text-14 text-text-secondary">{about}</p>
+            {state}
+          </div>
+        </div>
+        {actions}
+      </div>
+      {children}
+    </li>
+  );
+}
+
+const openClass =
+  'inline-flex min-h-11 cursor-pointer items-center text-left font-medium text-brand-dark underline decoration-brand-dark/30 decoration-2 underline-offset-4 hover:decoration-brand-dark';
+
+function AttachedFile({
+  file: { name, kind, bytes, isMissing },
+  onUnreachable,
+  mayRemove,
+  onRemove,
+}: {
+  file: SampleFile;
+  /** Stands in for opening the file while Google Drive cannot be reached. */
+  onUnreachable?: () => void;
+  mayRemove: boolean;
+  onRemove: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const pictureId = useId();
+
+  return (
+    <FileRow
+      kind={kind}
+      about={`${KINDS[kind].label} · ${sizeOf(bytes)}`}
+      name={
+        isMissing ? (
+          <p className="flex min-h-11 items-center font-medium">{name}</p>
+        ) : onUnreachable ? (
+          <button type="button" className={openClass} onClick={onUnreachable}>
+            {name}
+          </button>
+        ) : kind === 'image' ? (
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? pictureId : undefined}
+            className={openClass}
+            onClick={() => setIsOpen(!isOpen)}
+          >
+            {name}
+          </button>
+        ) : (
+          <a
+            href={`data:text/plain;charset=utf-8,${encodeURIComponent('ไฟล์สมมติของหน้าตัวอย่าง')}`}
+            download={`${name}.txt`}
+            className={openClass}
+          >
+            {name}
+          </a>
+        )
+      }
+      state={
+        isMissing && (
+          <>
+            <Badge variant="error" className="mt-1">
+              ไม่พบไฟล์นี้ใน Google Drive
+            </Badge>
+            <p className="mt-1 text-15">ไฟล์ถูกลบจาก Google Drive โดยตรง</p>
+          </>
+        )
+      }
+      actions={
+        mayRemove && (
+          <ConfirmStep
+            action="เอาออก"
+            subject={name}
+            question={`เอา ${name} ออกจากงานนี้ ${
+              isMissing
+                ? 'รายการนี้จะหายจากงาน'
+                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน'
+            }`}
+            cancelLabel="เก็บไฟล์ไว้"
+            pendingLabel="กำลังเอาออก…"
+            isPending={false}
+            disabled={false}
+            onConfirm={onRemove}
+          />
+        )
+      }
+    >
+      {isOpen && (
+        <img
+          id={pictureId}
+          src={SAMPLE_PICTURE}
+          alt={name}
+          className="mt-3 h-auto max-h-[70dvh] w-full rounded-14 bg-surface-soft object-contain"
+        />
+      )}
+    </FileRow>
+  );
+}
+
+function SendingFile({
+  file: { name, kind, bytes, state, reason },
+  onRetry,
+  onDrop,
+}: {
+  file: SendingSample;
+  /** None when the task takes no more files. */
+  onRetry?: () => void;
+  onDrop: () => void;
+}) {
+  return (
+    <FileRow
+      kind={kind}
+      name={<p className="flex min-h-11 items-center font-medium">{name}</p>}
+      about={[kind && KINDS[kind].label, sizeOf(bytes)].filter(Boolean).join(' · ')}
+      state={
+        <p role="status" className="mt-1 text-15">
+          {state === 'sending' ? (
+            <Badge>กำลังส่ง…</Badge>
+          ) : (
+            <>
+              <Badge variant="error">{state === 'failed' ? 'ส่งไม่สำเร็จ' : 'แนบไม่ได้'}</Badge> {reason}
+            </>
+          )}
+        </p>
+      }
+      actions={
+        state !== 'sending' && (
+          <div className="flex flex-wrap gap-1">
+            {state === 'failed' && onRetry && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={`ส่งอีกครั้ง ${name}`}
+                onClick={onRetry}
+              >
+                ส่งอีกครั้ง
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" aria-label={`ปิดรายการ ${name}`} onClick={onDrop}>
+              ปิดรายการ
+            </Button>
+          </div>
+        )
+      }
+    />
+  );
+}

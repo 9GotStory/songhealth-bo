@@ -36,6 +36,8 @@ interface PlainRowProps extends RowProps {
   ref?: Ref<HTMLLIElement>;
   /** Keeps the title at the top when the details are many lines. */
   isTall?: boolean;
+  /** `h3` when the list stands under a heading of its own. */
+  heading?: 'h2' | 'h3';
 }
 
 /** The same row when it says all there is, and so leads nowhere. */
@@ -54,9 +56,17 @@ export function PlainRow({ ref, ...row }: PlainRowProps) {
 interface RowContentProps extends RowProps {
   titleId?: string;
   isTall?: boolean;
+  heading?: 'h2' | 'h3';
 }
 
-function RowContent({ title, titleId, children, details, isTall }: RowContentProps) {
+function RowContent({
+  title,
+  titleId,
+  children,
+  details,
+  isTall,
+  heading: Heading = 'h2',
+}: RowContentProps) {
   return (
     <div
       className={cn(
@@ -66,9 +76,9 @@ function RowContent({ title, titleId, children, details, isTall }: RowContentPro
       )}
     >
       <div className="min-w-0 wrap-anywhere">
-        <h2 id={titleId} className="text-row-title">
+        <Heading id={titleId} className="text-row-title">
           {title}
-        </h2>
+        </Heading>
         {children}
       </div>
       {details !== undefined && <div className="min-w-0 text-15 wrap-anywhere">{details}</div>}

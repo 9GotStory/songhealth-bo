@@ -15,6 +15,11 @@ interface ConfirmStepProps {
   /** While this action or another one that it must wait for is under way. */
   disabled: boolean;
   onConfirm: () => void;
+  /**
+   * The item, when the same button stands on several rows of a list. A screen reader says it after
+   * the action, and the button is a light one.
+   */
+  subject?: string;
   /** A field to fill in before confirming. */
   children?: ReactNode;
 }
@@ -28,6 +33,7 @@ export function ConfirmStep({
   isPending,
   disabled,
   onConfirm,
+  subject,
   children,
 }: ConfirmStepProps) {
   const [isAsking, setIsAsking] = useState(false);
@@ -36,7 +42,14 @@ export function ConfirmStep({
 
   if (!isAsking) {
     return (
-      <Button ref={askRef} variant="outline" disabled={disabled} onClick={() => setIsAsking(true)}>
+      <Button
+        ref={askRef}
+        variant={subject ? 'ghost' : 'outline'}
+        size={subject ? 'sm' : 'default'}
+        aria-label={subject && `${action} ${subject}`}
+        disabled={disabled}
+        onClick={() => setIsAsking(true)}
+      >
         {action}
       </Button>
     );
@@ -47,7 +60,7 @@ export function ConfirmStep({
       role="group"
       tabIndex={-1}
       aria-labelledby={questionId}
-      className="border-t pt-4"
+      className="w-full border-t pt-4"
     >
       <p id={questionId} className="max-w-[65ch] font-medium wrap-anywhere">
         {question}

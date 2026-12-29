@@ -4,18 +4,23 @@ import { useSearchParams } from 'react-router';
 export function useAddressFilters() {
   const [params, setParams] = useSearchParams();
 
-  const filter = (name: string, value: string, usual = '') =>
+  /** Several at once, since a second call would not see the first. What is undefined leaves the address. */
+  const change = (changes: Record<string, string | undefined>) =>
     setParams(
       (current) => {
-        if (value === usual) {
-          current.delete(name);
-        } else {
-          current.set(name, value);
+        for (const [name, value] of Object.entries(changes)) {
+          if (value === undefined) {
+            current.delete(name);
+          } else {
+            current.set(name, value);
+          }
         }
         return current;
       },
       { replace: true },
     );
+  const filter = (name: string, value: string, usual = '') =>
+    change({ [name]: value === usual ? undefined : value });
 
-  return { params, filter, clear: () => setParams({}, { replace: true }) };
+  return { params, change, filter, clear: () => setParams({}, { replace: true }) };
 }
