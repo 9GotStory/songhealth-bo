@@ -47,7 +47,9 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── 0002_category_order.sql      # Indexes for the order of departments and employment types
 │   ├── 0003_staff_list_order.sql    # Index for the order of the staff list
 │   ├── 0004_last_admin.sql          # Who the last admin is
-│   └── 0005_audit_log_filters.sql   # Indexes for the filters of the history
+│   ├── 0005_audit_log_filters.sql   # Indexes for the filters of the history
+│   ├── 0006_line_bindings_of_staff.sql # Index for the LINE bindings of one Staff
+│   └── 0007_tasks.sql               # Tasks and their assignees
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/
@@ -55,7 +57,7 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── init-project.mjs            # Template rename script (already used, cannot run again)
 │   ├── set-admin.ts                # Sets the first admin, or recovers access when no admin can sign in
 │   ├── setup-staging.sh            # Walks the System Owner through setting up Staging
-│   └── seed.sql                    # Fictional Staff for local development (idempotent)
+│   └── seed.sql                    # Fictional Staff and Tasks for local development (idempotent)
 ├── src/
 │   ├── client/                     # React SPA (browser DOM boundary)
 │   │   ├── components/             # App components (error-boundary.tsx)

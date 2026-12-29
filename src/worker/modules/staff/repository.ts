@@ -59,6 +59,24 @@ export async function findStaffIdByCode(db: D1Database, code: string): Promise<n
   return db.prepare('SELECT id FROM staff WHERE staff_code = ?1').bind(code).first<number>('id');
 }
 
+/** The names behind these ids, by id. Those who no longer work here keep theirs. */
+export async function listStaffNames(
+  db: D1Database,
+  staffIds: number[],
+): Promise<Map<number, string>> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, prefix || first_name || ' ' || last_name AS name
+         FROM staff
+        WHERE id IN (SELECT value FROM json_each(?1))
+        LIMIT json_array_length(?1)`,
+    )
+    .bind(JSON.stringify([...new Set(staffIds)]))
+    .all<{ id: number; name: string }>();
+
+  return new Map(results.map(({ id, name }) => [id, name]));
+}
+
 type StaffOptionRow = Pick<StaffIdentityRow, 'id' | 'name' | 'position' | 'roles'>;
 
 export async function listActiveStaff(db: D1Database): Promise<StaffOption[]> {

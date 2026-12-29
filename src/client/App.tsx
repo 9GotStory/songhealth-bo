@@ -1,6 +1,7 @@
 import type { StaffIdentity } from '@shared/schemas/staff';
 import {
   Building2,
+  CalendarDays,
   CircleUserRound,
   ContactRound,
   History,
@@ -26,6 +27,7 @@ import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
+import { SchedulePage } from '@/modules/tasks/schedule-page';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
 import { NotFoundPage } from '@/components/not-found-page';
 
@@ -99,6 +101,7 @@ function Office() {
 }
 
 const EVERYONE: MenuItem[] = [
+  { to: '/tasks', label: 'ตารางงาน', icon: CalendarDays, tab: 'ตารางงาน' },
   { to: '/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound, tab: 'ข้อมูลของฉัน' },
   { to: '/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound, tab: 'ทำเนียบ' },
 ];
@@ -183,7 +186,8 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
       {/* Keyed by path so navigating away from a crashed page clears the fallback. */}
       <ErrorBoundary key={pathname}>
         <Routes>
-          <Route path="/" element={<Navigate to="/me" replace />} />
+          <Route path="/" element={<Navigate to="/tasks" replace />} />
+          <Route path="/tasks" element={<SchedulePage viewerId={staff.id} />} />
           <Route path="/me" element={<ProfilePage />} />
           <Route path="/directory" element={<DirectoryPage />} />
           {ADMIN_ONLY.map(({ to, page }) => (

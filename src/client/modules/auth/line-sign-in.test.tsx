@@ -20,7 +20,7 @@ import {
   whenLiffStarts,
   whenPageReloads,
 } from '@/test/liff';
-import { renderWithProviders } from '@/test/render';
+import { firstPage, renderWithProviders } from '@/test/render';
 
 vi.mock('@/lib/liff-sdk', async () => ({ liff: (await import('@/test/liff')).liff }));
 
@@ -245,7 +245,7 @@ it('forgets the trip to LINE once another tab has signed the person in', async (
 
   worker.signsIn();
   reload();
-  await screen.findByText('EX002');
+  await firstPage();
   worker.api['POST /api/auth/sign-out'] = () => {
     worker.api['GET /api/auth/session'] = signInRequired;
     return new Response(null, { status: 204 });
@@ -283,7 +283,7 @@ describe('an account that gets no session', () => {
 
     worker.api['POST /api/auth/line/sign-in'] = () => worker.signsIn();
     await user.click(await lineButton());
-    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(await firstPage()).toBeInTheDocument();
   });
 });
 
@@ -311,7 +311,7 @@ describe('when LINE has a problem', () => {
     whenLiffStarts(async () => {});
     worker.api['POST /api/auth/line/sign-in'] = () => worker.signsIn();
     await user.click(await lineButton());
-    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(await firstPage()).toBeInTheDocument();
   });
 
   it('does not wait forever for LIFF', async () => {
@@ -397,7 +397,7 @@ describe('in the LINE app, after an earlier session', () => {
     openedInLine('token');
     const worker = fakeWorker(() => worker.signsIn());
     const page = renderWithProviders(<App />);
-    await screen.findByText('EX002');
+    await firstPage();
     worker.api['POST /api/auth/sign-out'] = () => {
       worker.api['GET /api/auth/session'] = signInRequired;
       return new Response(null, { status: 204 });
@@ -410,7 +410,7 @@ describe('in the LINE app, after an earlier session', () => {
     page.unmount();
     renderWithProviders(<App />);
     await user.click(await lineButton());
-    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(await firstPage()).toBeInTheDocument();
     expect(worker.tokens).toHaveLength(2);
   });
 
@@ -426,7 +426,7 @@ describe('in the LINE app, after an earlier session', () => {
     expect(screen.queryByText('การเข้าใช้ครั้งก่อนสิ้นสุดแล้ว')).not.toBeInTheDocument();
     await vi.waitFor(() => expect(liff.init).toHaveBeenCalled());
     startLiff();
-    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(await firstPage()).toBeInTheDocument();
   });
 });
 

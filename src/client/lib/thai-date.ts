@@ -80,8 +80,13 @@ export function formatThaiBirthday(birthday: string): string {
 // Thailand has one time zone and no daylight saving time.
 const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
 
+const onThaiClock = (time: number) => new Date(time + THAI_TIME_OFFSET_MS).toISOString();
+
+/** The date in Thailand now, as `2026-12-28`, whatever time zone the device is set to. */
+export const thaiToday = () => onThaiClock(Date.now()).slice(0, 10);
+
 /** Writes a moment in UTC, as in `2026-12-28T08:25:00.000Z`, as `28 ธันวาคม 2569 เวลา 15:25 น.` */
 export function formatThaiMoment(moment: string): string {
-  const thaiClock = new Date(Date.parse(moment) + THAI_TIME_OFFSET_MS).toISOString();
+  const thaiClock = onThaiClock(Date.parse(moment));
   return `${formatThaiDate(thaiClock.slice(0, 10))} เวลา ${thaiClock.slice(11, 16)} น.`;
 }

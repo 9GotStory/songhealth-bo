@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge';
-import type { TaskStatus } from './sample-tasks';
+import type { TaskStatus } from '@shared/schemas/tasks';
 
 const LABELS = {
   draft: { label: 'ร่าง', variant: 'attention' },

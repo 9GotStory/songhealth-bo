@@ -1,3 +1,4 @@
+import type { TaskStatus } from '@shared/schemas/tasks';
 import { datesOf, daysBetween, monthOf } from '@/lib/calendar-date';
 import { STAFF, type SampleStaff } from './sample-data';
 
@@ -6,8 +7,6 @@ export const TODAY = '2026-12-16';
 
 /** The Staff whose screen the samples show. */
 export const ME = 'EX002';
-
-export type TaskStatus = 'draft' | 'confirmed' | 'cancelled';
 
 export type FileKind = 'image' | 'pdf' | 'word' | 'excel' | 'powerpoint';
 
