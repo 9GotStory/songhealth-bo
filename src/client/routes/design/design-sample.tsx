@@ -1,7 +1,6 @@
 import {
   Building2,
   CalendarDays,
-  CalendarOff,
   CircleUserRound,
   ContactRound,
   History,
@@ -19,14 +18,15 @@ import { ProfilePage } from './profile-page';
 import { SignInPage } from './sign-in-page';
 import { StaffFormPage } from './staff-form-page';
 import { StaffListPage } from './staff-list-page';
+import { TaskFormPage } from './task-form-page';
+import { TaskPage } from './task-page';
 import { TasksPage } from './tasks-page';
 
 const MENU: MenuSection[] = [
   {
     items: [
       { to: '/design/tasks', label: 'ตารางงาน', icon: CalendarDays, tab: 'ตารางงาน' },
-      { to: '/design/leave', label: 'ใบลา', icon: CalendarOff, tab: 'ใบลา' },
-      { to: '/design/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound },
+      { to: '/design/me', label: 'ข้อมูลของฉัน', icon: CircleUserRound, tab: 'ข้อมูลของฉัน' },
       { to: '/design/directory', label: 'ทำเนียบบุคลากร', icon: ContactRound, tab: 'ทำเนียบ' },
     ],
   },
@@ -82,6 +82,9 @@ export function DesignSample() {
       <Route element={<SampleShell />}>
         <Route index element={<OverviewPage />} />
         <Route path="tasks" element={<TasksPage />} />
+        <Route path="tasks/:id" element={<TaskPage />} />
+        <Route path="tasks/:id/edit" element={<TaskFormPage key="edit" />} />
+        <Route path="new-task" element={<TaskFormPage key="new" />} />
         <Route path="me" element={<ProfilePage />} />
         <Route path="staff" element={<StaffListPage />} />
         <Route path="staff/:code" element={<StaffFormPage />} />

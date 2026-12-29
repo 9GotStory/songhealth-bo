@@ -24,10 +24,10 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
       details={
         values.length === 0 ? undefined : isNew ? (
           <Disclosure summary="ดูค่าที่บันทึก" className="md:-mt-2.5">
-            <Values values={values} />
+            <ChangedValues values={values} />
           </Disclosure>
         ) : (
-          <Values values={values} />
+          <ChangedValues values={values} />
         )
       }
     >
@@ -40,7 +40,8 @@ export function ChangeRow({ change, names, ref }: ChangeRowProps) {
   );
 }
 
-function Values({ values }: { values: ChangedValue[] }) {
+/** What each field held before and after, or only what a new item was given. */
+export function ChangedValues({ values }: { values: ChangedValue[] }) {
   return (
     <dl className="mt-2 space-y-3 md:mt-0">
       {values.map(({ label, before, after }) => (

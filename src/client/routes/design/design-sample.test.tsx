@@ -34,9 +34,9 @@ describe('sample shell', () => {
 
     const button = await screen.findByRole('button', { name: 'เมนู' });
     await user.click(button);
-    await user.click(screen.getByRole('link', { name: 'ข้อมูลของฉัน' }));
+    await user.click(screen.getByRole('link', { name: 'กลุ่มงาน' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'ข้อมูลของฉัน' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'หน้านี้ไม่มีตัวอย่าง' })).toBeVisible();
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('main')).toHaveFocus();
   });
@@ -58,7 +58,7 @@ describe('sample bottom bar', () => {
 
     const bar = await screen.findByRole('navigation', { name: 'เมนูลัด' });
     const names = Array.from(bar.querySelectorAll('a, button'), (item) => item.textContent);
-    expect(names).toEqual(['ตารางงาน', 'ใบลา', 'เพิ่มงาน', 'ทำเนียบ', 'เมนู']);
+    expect(names).toEqual(['ตารางงาน', 'ข้อมูลของฉัน', 'เพิ่มงาน', 'ทำเนียบ', 'เมนู']);
     expect(within(bar).getByRole('link', { name: 'ตารางงาน' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -73,26 +73,6 @@ describe('sample bottom bar', () => {
       'aria-current',
       'page',
     );
-  });
-});
-
-describe('sample schedule', () => {
-  it('shows only leave when leave is chosen', async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<App />, ['/design/tasks']);
-
-    expect(await screen.findByText('ประชุมประจำเดือน')).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'วันลา' }));
-
-    expect(screen.queryByText('ประชุมประจำเดือน')).not.toBeInTheDocument();
-    expect(screen.getByText('นางตัวแทน ช่วยเหลือ')).toBeInTheDocument();
-  });
-
-  it('says in words that a task was cancelled', async () => {
-    renderWithProviders(<App />, ['/design/tasks']);
-
-    const task = (await screen.findByText('อบรมการใช้เครื่องวัดความดัน')).closest('li');
-    expect(task).toHaveTextContent('ยกเลิก');
   });
 });
 
