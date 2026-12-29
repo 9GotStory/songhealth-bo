@@ -7,6 +7,7 @@ import {
   History,
   IdCard,
   Link2,
+  Plus,
   Users,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
@@ -27,7 +28,10 @@ import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
+import { useOpenedFrom } from '@/modules/tasks/schedule-address';
 import { SchedulePage } from '@/modules/tasks/schedule-page';
+import { TaskFormPage } from '@/modules/tasks/task-form-page';
+import { TaskPage } from '@/modules/tasks/task-page';
 import { AdminOnlyPage } from '@/routes/admin-only-page';
 import { NotFoundPage } from '@/components/not-found-page';
 
@@ -143,6 +147,7 @@ const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
 function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   const { pathname } = useLocation();
   const signOut = useSignOut();
+  const openedFrom = useOpenedFrom();
   // A failure belongs to the page it was shown on. A request still under way keeps its answer.
   const dropSignOutFailure = useEffectEvent(() => {
     if (signOut.isError) {
@@ -175,6 +180,7 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         department: staff.department ?? undefined,
       }}
       menu={menu}
+      action={{ to: '/new-task', label: 'เพิ่มงาน', icon: Plus, state: openedFrom }}
       onSignOut={() => signOut.mutate()}
       isSigningOut={signOut.isPending}
     >
@@ -188,6 +194,8 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         <Routes>
           <Route path="/" element={<Navigate to="/tasks" replace />} />
           <Route path="/tasks" element={<SchedulePage viewerId={staff.id} />} />
+          <Route path="/tasks/:id" element={<TaskPage />} />
+          <Route path="/new-task" element={<TaskFormPage />} />
           <Route path="/me" element={<ProfilePage />} />
           <Route path="/directory" element={<DirectoryPage />} />
           {ADMIN_ONLY.map(({ to, page }) => (

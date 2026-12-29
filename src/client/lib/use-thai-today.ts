@@ -1,6 +1,6 @@
+import { thaiToday } from '@shared/thai-time';
 import { focusManager } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { thaiToday } from './thai-date';
 
 const whenTabReturns = (update: () => void) => focusManager.subscribe(update);
 

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+// Node runs `scripts/set-admin.ts` as it is, and finds a file only by its whole name.
+import { thaiToday } from '../thai-time.ts';
 
 export const roleSchema = z.enum(['admin', 'schedule_manager']);
 
@@ -150,19 +152,13 @@ export const STAFF_TEXT_MAX_LENGTH = 100;
 
 const staffTextSchema = z.string().trim().min(1).max(STAFF_TEXT_MAX_LENGTH);
 
-const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
-
 /** Far more than anyone holds. It bounds what one request can write. */
 export const ASSIGNED_POSITIONS_MAX = 20;
 
 /** Refuses a year typed in the wrong era and a day that has not come yet in Thailand. */
 export const birthDateSchema = z.iso
   .date()
-  .refine(
-    (date) =>
-      date >= '1900-01-01' &&
-      date <= new Date(Date.now() + THAI_TIME_OFFSET_MS).toISOString().slice(0, 10),
-  );
+  .refine((date) => date >= '1900-01-01' && date <= thaiToday());
 
 export const newStaffSchema = z.object({
   code: z.string().trim().min(1).max(STAFF_CODE_MAX_LENGTH),

@@ -1,1 +1,7 @@
-export { findActiveStaff, findStaffIdByCode, listActiveStaff, listStaffNames } from './repository';
+export {
+  areActiveStaff,
+  findActiveStaff,
+  findStaffIdByCode,
+  listActiveStaff,
+  listStaffNames,
+} from './repository';

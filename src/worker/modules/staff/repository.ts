@@ -77,6 +77,18 @@ export async function listStaffNames(
   return new Map(results.map(({ id, name }) => [id, name]));
 }
 
+/** Whether every one of these ids is someone who works here. No id may stand twice. */
+export async function areActiveStaff(db: D1Database, staffIds: number[]): Promise<boolean> {
+  const found = await db
+    .prepare(
+      `SELECT count(*) AS total FROM staff
+        WHERE status = 'active' AND id IN (SELECT value FROM json_each(?1))`,
+    )
+    .bind(JSON.stringify(staffIds))
+    .first<number>('total');
+  return found === staffIds.length;
+}
+
 type StaffOptionRow = Pick<StaffIdentityRow, 'id' | 'name' | 'position' | 'roles'>;
 
 export async function listActiveStaff(db: D1Database): Promise<StaffOption[]> {

@@ -16,7 +16,7 @@ const RULES = {
   department: { manage: isAdmin },
   employment_type: { manage: isAdmin },
   audit_log: { read: isAdmin },
-  /** The creator of a draft reads it too, which the query for a month checks row by row. */
+  /** The creator of a draft reads it too, which the queries of `tasks` check row by row. */
   task: { readEveryDraft: isScheduleManager },
 } satisfies Record<string, Record<string, Rule>>;
 

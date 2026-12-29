@@ -52,7 +52,8 @@ export function OptionalMark() {
   return <span className="font-normal text-text-secondary"> (ไม่บังคับ)</span>;
 }
 
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
+/** For a group of controls, which `FormField` does not cover. Name it in `aria-describedby`. */
+export function FieldError({ id, children }: { id: string; children: ReactNode }) {
   return (
     <p id={id} className="mt-1 text-15 font-medium text-status-error">
       {children}

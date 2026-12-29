@@ -23,7 +23,10 @@ interface AppShellProps {
   person: { name: string; position: string; department?: string };
   menu: MenuSection[];
   /** What people come to do most. It follows the second tab, so three tabs put it in the middle. */
-  action?: Omit<MenuItem, 'tab'>;
+  action?: Omit<MenuItem, 'tab'> & {
+    /** What its page is told about where it was opened from. */
+    state?: object;
+  };
   onSignOut: () => void;
   isSigningOut?: boolean;
   children: ReactNode;
@@ -131,6 +134,7 @@ export function AppShell({
                 <li>
                   <NavLink
                     to={action.to}
+                    state={action.state}
                     onClick={showPage}
                     className={cn(tabClass, 'font-semibold')}
                   >

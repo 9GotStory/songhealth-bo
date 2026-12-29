@@ -191,10 +191,26 @@ it('gives every kind of change that the system records, with its values', async 
   await send('PUT', `/${person}/roles/admin`);
   await send('DELETE', `/${person}/roles/admin`);
 
+  const task = {
+    title: 'งานที่มีประวัติ',
+    startDate: '2027-01-04',
+    endDate: '2027-01-05',
+    startTime: '09:00',
+    endTime: null,
+    location: 'ศาลาตัวอย่าง',
+    description: 'รายละเอียด',
+    status: 'draft',
+    isAllStaff: false,
+    assigneeIds: [actor],
+  };
+  const added = await sendJson('POST', '/api/tasks', task, { cookie });
+  const { id: taskId } = (await added.json()) as { id: number };
+
   const { changes } = await read(`?actor=${actor}`);
   expect(changes.map(({ action, entityId, before, after }) => [action, entityId, before, after]))
     // Newest first.
     .toEqual([
+      ['task.create', taskId, null, task],
       ['role_grant.delete', person, { role: 'admin' }, null],
       ['role_grant.create', person, null, { role: 'admin' }],
       [

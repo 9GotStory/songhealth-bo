@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { lineBindingRecordSchema } from './auth';
 import { categorySchema, roleSchema, staffRecordSchema } from './staff';
+import { taskValuesSchema } from './tasks';
 
 /** The kinds of item that have a history. */
 export const changedTypeSchema = z.enum([
@@ -9,6 +10,7 @@ export const changedTypeSchema = z.enum([
   'role_grant',
   'department',
   'employment_type',
+  'task',
 ]);
 
 export type ChangedType = z.infer<typeof changedTypeSchema>;
@@ -80,6 +82,7 @@ export const changeSchema = z.discriminatedUnion('entityType', [
     ['employment_type.create', 'employment_type.update'],
     categoryValuesSchema,
   ),
+  entrySchema('task', ['task.create'], taskValuesSchema.partial()),
 ]);
 
 export type Change = z.infer<typeof changeSchema>;

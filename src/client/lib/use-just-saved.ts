@@ -8,8 +8,9 @@ export function useJustSaved(): string | undefined {
   const [saved] = useState(() => (state as { saved?: string } | null)?.saved);
 
   useEffect(() => {
-    if (state) {
-      void navigate(pathname + search, { replace: true, state: null });
+    const { saved: told, ...rest } = (state ?? {}) as { saved?: string };
+    if (told !== undefined) {
+      void navigate(pathname + search, { replace: true, state: rest });
     }
   }, [navigate, pathname, search, state]);
 

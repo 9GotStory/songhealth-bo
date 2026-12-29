@@ -1,7 +1,8 @@
 import { monthSchema, type MonthSchedule, type Task } from '@shared/schemas/tasks';
 import { useQuery } from '@tanstack/react-query';
-import { MapPin, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronRight, MapPin, Plus, UsersRound, type LucideIcon } from 'lucide-react';
 import { useId, useRef, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { Disclosure } from '@/components/disclosure';
 import { MonthPicker } from '@/components/month-picker';
 import { Notice } from '@/components/notice';
@@ -18,6 +19,7 @@ import { useThaiToday } from '@/lib/use-thai-today';
 import { cn } from '@/lib/utils';
 import { monthScheduleQueryOptions } from './queries';
 import { countTasks, lengthInDays, scheduleOf, type ScheduleDay } from './schedule';
+import { useOpenedFrom } from './schedule-address';
 import { TaskStatusBadge } from './task-status-badge';
 
 interface SchedulePageProps {
@@ -28,6 +30,7 @@ interface SchedulePageProps {
 export function SchedulePage({ viewerId }: SchedulePageProps) {
   const today = useThaiToday();
   const { params, filter } = useAddressFilters();
+  const openedFrom = useOpenedFrom();
   const monthRef = useRef<HTMLSelectElement>(null);
 
   const thisMonth = monthOf(today);
@@ -39,7 +42,18 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
 
   return (
     <>
-      <PageHeader title="ตารางงาน" />
+      <PageHeader
+        title="ตารางงาน"
+        action={
+          // Phones have the same action in the bottom bar.
+          <Button asChild className="max-lg:hidden">
+            <Link to="/new-task" state={openedFrom}>
+              <Plus aria-hidden="true" />
+              เพิ่มงาน
+            </Link>
+          </Button>
+        }
+      />
       <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-x-8">
         <div className="flex flex-col gap-2 xl:col-start-2 xl:row-start-1">
           <MonthPicker ref={monthRef} month={month} onChange={showMonth} />
@@ -111,7 +125,7 @@ function Month({ month, today, schedule, viewerId }: MonthProps) {
       {shown.map(renderDay)}
       {shown.length === 0 && (
         <EmptyState title={`ไม่มีรายการในเดือน${formatThaiMonth(month)}`}>
-          เลือกเดือนอื่นเพื่อดูงานของเดือนนั้น
+          เลือกเดือนอื่น หรือกดเพิ่มงานเพื่อลงงานในเดือนนี้
         </EmptyState>
       )}
       {past.length > 0 && (
@@ -165,38 +179,56 @@ interface TaskRowProps extends SchedulePageProps {
 }
 
 function TaskRow({ task, date, viewerId }: TaskRowProps) {
+  const titleId = useId();
+  const openedFrom = useOpenedFrom();
   const days = lengthInDays(task);
   const people = task.isAllStaff
     ? 'ทุกคน'
     : task.assignees.map(({ id, name }) => (id === viewerId ? `${name} · ฉัน` : name)).join(', ');
 
   return (
-    // The words move under the time when enlarged text leaves them too little room beside it.
-    // The space around them stops growing on a narrow screen.
-    <li className="flex flex-wrap gap-x-4 gap-y-1 px-[min(0.75rem,3vw)] py-4">
-      <p className="w-16 shrink-0 text-15 font-medium text-brand-dark">
-        {task.startTime ?? 'ทั้งวัน'}
-        {task.endTime && (
-          <span className="block text-14 font-normal text-text-secondary">ถึง {task.endTime}</span>
-        )}
-      </p>
-      <div className="min-w-0 flex-[1_1_7rem] text-15 wrap-anywhere">
-        <h3 className={cn('text-row-title', task.status === 'cancelled' && 'line-through')}>
-          {task.title}
-        </h3>
-        {(task.status !== 'confirmed' || days > 1) && (
-          <p className="my-1 flex flex-wrap gap-2">
-            {task.status !== 'confirmed' && <TaskStatusBadge status={task.status} />}
-            {days > 1 && (
-              <Badge>
-                วันที่ {daysBetween(task.startDate, date) + 1} จาก {days} (
-                {formatThaiShortRange(task.startDate, task.endDate)})
-              </Badge>
+    <li className="py-1">
+      <div className="relative flex items-center gap-[min(0.75rem,2vw)] rounded-18 px-[min(0.75rem,3vw)] py-3 hover:bg-surface-soft motion-safe:transition-colors">
+        {/* The words move under the time when enlarged text leaves them too little room beside it.
+            The space around them stops growing on a narrow screen. */}
+        <div className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1">
+          <p className="w-16 shrink-0 text-15 font-medium text-brand-dark">
+            {task.startTime ?? 'ทั้งวัน'}
+            {task.endTime && (
+              <span className="block text-14 font-normal text-text-secondary-on-soft">
+                ถึง {task.endTime}
+              </span>
             )}
           </p>
-        )}
-        {task.location && <RowFact icon={MapPin}>{task.location}</RowFact>}
-        {people && <RowFact icon={UsersRound}>{people}</RowFact>}
+          <div className="min-w-0 flex-[1_1_7rem] text-15 wrap-anywhere">
+            <h3
+              id={titleId}
+              className={cn('text-row-title', task.status === 'cancelled' && 'line-through')}
+            >
+              {task.title}
+            </h3>
+            {(task.status !== 'confirmed' || days > 1) && (
+              <p className="my-1 flex flex-wrap gap-2">
+                {task.status !== 'confirmed' && <TaskStatusBadge status={task.status} />}
+                {days > 1 && (
+                  <Badge>
+                    วันที่ {daysBetween(task.startDate, date) + 1} จาก {days} (
+                    {formatThaiShortRange(task.startDate, task.endDate)})
+                  </Badge>
+                )}
+              </p>
+            )}
+            {task.location && <RowFact icon={MapPin}>{task.location}</RowFact>}
+            {people && <RowFact icon={UsersRound}>{people}</RowFact>}
+          </div>
+        </div>
+        <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-brand-primary" />
+        <Link
+          to={`/tasks/${task.id}`}
+          state={openedFrom}
+          aria-labelledby={titleId}
+          className="absolute inset-0 rounded-18"
+        />
       </div>
     </li>
   );

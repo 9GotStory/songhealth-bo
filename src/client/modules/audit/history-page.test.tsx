@@ -108,6 +108,27 @@ const addedType: Change = {
   after: { name: 'ลูกจ้าง', isActive: true },
 };
 
+const addedTask: Change = {
+  ...common,
+  id: 7,
+  entityType: 'task',
+  action: 'task.create',
+  entityId: 31,
+  before: null,
+  after: {
+    title: 'ประชุมทีม',
+    startDate: '2026-12-29',
+    endDate: '2026-12-30',
+    startTime: '09:00',
+    endTime: null,
+    location: 'ห้องประชุมชั้น 2',
+    description: '',
+    status: 'draft',
+    isAllStaff: false,
+    assigneeIds: [officer.id, admin.id],
+  },
+};
+
 const answerWith =
   (changes: Change[], nextBefore: number | null = null) =>
   () =>
@@ -189,6 +210,24 @@ describe('one change', () => {
       'สถานะ: ปฏิบัติงานอยู่',
     ]);
     expect(await rowOf('เพิ่มประเภทบุคลากร ลูกจ้างชั่วคราว')).toBeInTheDocument();
+  });
+
+  it('tells a new task by its title, with its people by name in their order', async () => {
+    fakeApi({ ...names, 'GET /api/audit': answerWith([addedTask]) });
+    open();
+
+    expect(valuesIn(await rowOf('เพิ่มงาน ประชุมทีม'))).toEqual([
+      'ชื่องาน: ประชุมทีม',
+      'วันเริ่ม: 29 ธันวาคม 2569',
+      'วันสิ้นสุด: 30 ธันวาคม 2569',
+      'เวลาเริ่ม: 09:00 น.',
+      'เวลาสิ้นสุด: ไม่ได้ระบุ',
+      'สถานที่: ห้องประชุมชั้น 2',
+      'มอบหมายให้ทุกคน: ไม่ใช่',
+      'ผู้รับผิดชอบ: นางสาวสมมติ ตั้งใจงาน, นางตัวแทน ช่วยเหลือ',
+      'รายละเอียด: ไม่ได้ระบุ',
+      'สถานะ: ร่าง',
+    ]);
   });
 
   it('says in the title which Role Grant was given or taken away', async () => {
@@ -297,6 +336,7 @@ describe('filters', () => {
       'สิทธิ์เสริม',
       'กลุ่มงาน',
       'ประเภทบุคลากร',
+      'งาน',
     ]);
     await user.selectOptions(type, 'สิทธิ์เสริม');
     await vi.waitFor(() => expect(titles()).toHaveLength(1));

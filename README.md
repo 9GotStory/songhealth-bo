@@ -49,7 +49,8 @@ It runs on **Cloudflare Workers + D1** and was created from a starter template, 
 │   ├── 0004_last_admin.sql          # Who the last admin is
 │   ├── 0005_audit_log_filters.sql   # Indexes for the filters of the history
 │   ├── 0006_line_bindings_of_staff.sql # Index for the LINE bindings of one Staff
-│   └── 0007_tasks.sql               # Tasks and their assignees
+│   ├── 0007_tasks.sql               # Tasks and their assignees
+│   └── 0008_task_locations.sql      # Index for the locations that the form of a Task suggests
 ├── public/
 │   └── _headers                    # Security headers for static assets (SPA pages)
 ├── scripts/

@@ -1,7 +1,7 @@
 import type { StaffIdentity, StaffProfile } from '@shared/schemas/staff';
+import { thaiToday } from '@shared/thai-time';
 import { vi } from 'vitest';
 import { monthOf } from '@/lib/calendar-date';
-import { thaiToday } from '@/lib/thai-date';
 
 /** Gets the request's JSON body, if it has one. */
 type Answer = (body: unknown) => Response | Promise<Response>;

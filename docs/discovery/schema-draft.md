@@ -1,7 +1,7 @@
 # ร่าง schema
 
 ร่างสำหรับทบทวน 8 ตารางของ spec ฉบับที่ 1 เป็น migration จริงแล้วใน `migrations/0001_staff_sign_in_audit.sql`
-และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` (`task_attachments` สร้างในงานย่อยของไฟล์แนบ)
+และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` (`task_attachments` สร้างในงานย่อยของไฟล์แนบ)
 ส่วนที่เหลือยังเป็นร่าง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
@@ -165,6 +165,7 @@ CREATE TABLE tasks (                  -- งาน
   CHECK (end_time IS NULL OR (start_time IS NOT NULL AND end_time > start_time))
 ) STRICT;
 CREATE INDEX tasks_by_end_date ON tasks(end_date, start_date);
+CREATE INDEX tasks_by_location ON tasks(location) WHERE status = 'confirmed' AND location <> '';
 
 CREATE TABLE task_assignees (         -- ผู้รับผิดชอบ
   task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

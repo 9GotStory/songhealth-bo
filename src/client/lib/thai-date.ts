@@ -1,3 +1,4 @@
+import { onThaiClock } from '@shared/thai-time';
 import { monthOf, weekdayOf } from './calendar-date';
 
 export const THAI_MONTHS = [
@@ -76,14 +77,6 @@ export function formatThaiBirthday(birthday: string): string {
   const [month, day] = birthday.split('-').map(Number);
   return `${day} ${THAI_MONTHS[(month ?? 1) - 1]}`;
 }
-
-// Thailand has one time zone and no daylight saving time.
-const THAI_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
-
-const onThaiClock = (time: number) => new Date(time + THAI_TIME_OFFSET_MS).toISOString();
-
-/** The date in Thailand now, as `2026-12-28`, whatever time zone the device is set to. */
-export const thaiToday = () => onThaiClock(Date.now()).slice(0, 10);
 
 /** Writes a moment in UTC, as in `2026-12-28T08:25:00.000Z`, as `28 ธันวาคม 2569 เวลา 15:25 น.` */
 export function formatThaiMoment(moment: string): string {

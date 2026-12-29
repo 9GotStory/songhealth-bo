@@ -9,7 +9,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **Respect runtime boundaries** (enforced by ESLint + split `tsconfig.*.json`):
   - `src/client/**` — browser/React only; may import `type { AppType }` from `src/worker/app.ts` only inside `src/client/lib/api.ts`.
   - `src/worker/**` — Cloudflare Worker runtime only; never import React or browser DOM modules.
-  - `src/shared/**` — runtime-agnostic Zod schemas and domain types only; never import `react`, `hono`, `client`, or `worker`.
+  - `src/shared/**` — runtime-agnostic Zod schemas, domain types and the plain helpers that both sides need (`thai-time.ts`) only; never import `react`, `hono`, `client`, or `worker`.
 - **Generated Worker types**: `.cloudflare/types/` is generated and ignored; run `pnpm cf-typegen` after changing `cloudflare.config.ts`.
 
 ## Modules
