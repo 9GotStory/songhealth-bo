@@ -1,15 +1,15 @@
-import { Plus, Search } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PeopleDrawing } from '@/components/illustrations';
 import { ListFilters } from '@/components/list-filters';
 import { PageHeader } from '@/components/page-header';
 import { RowLink } from '@/components/row-link';
+import { SearchBox } from '@/components/search-box';
 import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { DEPARTMENTS, STAFF, type SampleStaff, type StaffStatus } from './sample-data';
 
 const STATUS_LABELS: Record<StaffStatus, string> = {
@@ -102,21 +102,13 @@ function StaffList() {
           },
         ]}
         search={
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-brand-dark"
-            />
-            <Input
-              ref={searchRef}
-              type="search"
-              aria-label="ค้นหาบุคลากร"
-              placeholder="ชื่อ หรือรหัสบุคลากร"
-              className="pl-11"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
+          <SearchBox
+            ref={searchRef}
+            label="ค้นหาบุคลากร"
+            hint="ชื่อ หรือรหัสบุคลากร"
+            value={search}
+            onChange={setSearch}
+          />
         }
       />
       {found.length > 0 ? (

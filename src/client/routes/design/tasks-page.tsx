@@ -5,7 +5,6 @@ import {
   MapPin,
   Paperclip,
   Plus,
-  Search,
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -17,11 +16,11 @@ import { MonthCalendar } from '@/components/month-calendar';
 import { MonthPicker } from '@/components/month-picker';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
+import { SearchBox } from '@/components/search-box';
 import { EmptyState, ListSkeleton, LoadError } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { addDays, daysBetween, monthOf } from '@/lib/calendar-date';
 import { focusOnMount } from '@/lib/focus';
 import {
@@ -191,7 +190,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
       </div>
       <div className="mt-4 min-w-0 xl:col-start-1 xl:row-start-1 xl:mt-0">
         <ListFilters
-          count={countOf(shown)}
+          count={`พบ ${countOf(shown)}`}
           filters={[
             {
               label: 'แสดง',
@@ -207,21 +206,13 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
             },
           ]}
           search={
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-brand-dark"
-              />
-              <Input
-                ref={searchRef}
-                type="search"
-                aria-label="ค้นหางานในเดือนนี้"
-                placeholder="ชื่องาน สถานที่ หรือชื่อคน"
-                className="pl-11"
-                value={filters.search}
-                onChange={(event) => filter('q', event.target.value)}
-              />
-            </div>
+            <SearchBox
+              ref={searchRef}
+              label="ค้นหางานในเดือนนี้"
+              hint="ชื่องาน สถานที่ หรือชื่อคน"
+              value={filters.search}
+              onChange={(value) => filter('q', value)}
+            />
           }
         />
         {isCut && (
@@ -277,7 +268,7 @@ const tasksIn = (days: ScheduleDay[]) => new Set(days.flatMap(({ tasks }) => tas
 
 function countOf(days: ScheduleDay[]) {
   const birthdays = days.flatMap((day) => day.birthdays).length;
-  return `พบ ${tasksIn(days)} งาน${birthdays > 0 ? ` และวันเกิด ${birthdays} คน` : ''}`;
+  return `${tasksIn(days)} งาน${birthdays > 0 ? ` และวันเกิด ${birthdays} คน` : ''}`;
 }
 
 function Month({
@@ -310,7 +301,7 @@ function Month({
       ))}
       {past.length > 0 && (
         <div className="mt-6">
-          <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${tasksIn(past)} งาน)`} open={isNarrowed}>
+          <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${countOf(past)})`} open={isNarrowed}>
             {past.map((day) => (
               <Day key={day.date} day={day} isNarrowed={isNarrowed} />
             ))}
