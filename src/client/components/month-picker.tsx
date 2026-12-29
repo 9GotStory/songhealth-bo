@@ -25,9 +25,8 @@ export function MonthPicker({ month, onChange, ref }: MonthPickerProps) {
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
         aria-label="เดือนก่อนหน้า"
-        className="w-[min(2.75rem,15vw)] shrink-0 px-0"
         onClick={() => onChange(addMonths(month, -1))}
       >
         <ChevronLeft aria-hidden="true" />
@@ -48,9 +47,8 @@ export function MonthPicker({ month, onChange, ref }: MonthPickerProps) {
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
         aria-label="เดือนถัดไป"
-        className="w-[min(2.75rem,15vw)] shrink-0 px-0"
         onClick={() => onChange(addMonths(month, 1))}
       >
         <ChevronRight aria-hidden="true" />

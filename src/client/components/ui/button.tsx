@@ -21,6 +21,8 @@ const buttonVariants = cva(
       size: {
         default: '',
         sm: 'min-h-11 px-[min(1rem,5vw)] py-1.5 text-15',
+        // For an icon alone, which needs an `aria-label` (DESIGN.md "ไอคอน").
+        icon: 'min-h-11 w-[min(2.75rem,15vw)] shrink-0 px-0 py-1.5',
       },
     },
     defaultVariants: {

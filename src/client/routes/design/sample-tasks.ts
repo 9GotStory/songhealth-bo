@@ -12,12 +12,13 @@ export type TaskStatus = 'draft' | 'confirmed' | 'cancelled';
 export type FileKind = 'image' | 'pdf' | 'word' | 'excel' | 'powerpoint';
 
 export interface SampleFile {
+  id: number;
   name: string;
   kind: FileKind;
   bytes: number;
   /** The code of the Staff who attached it. */
   attachedBy: string;
-  /** Someone deleted it in Google Drive by hand. */
+  /** Someone deleted it in Google Drive by hand, which shows once a person tries to open it. */
   isMissing?: boolean;
 }
 
@@ -58,9 +59,10 @@ export const TASKS: SampleTask[] = [
     creator: 'EX002',
     updatedAt: '2026-12-14T03:20:00.000Z',
     files: [
-      { name: 'วาระการประชุม.pdf', kind: 'pdf', bytes: 418_000, attachedBy: 'EX002' },
-      { name: 'ผังที่นั่งห้องประชุม.jpg', kind: 'image', bytes: 1_240_000, attachedBy: 'EX002' },
+      { id: 11, name: 'วาระการประชุม.pdf', kind: 'pdf', bytes: 428_000, attachedBy: 'EX002' },
+      { id: 12, name: 'ผังที่นั่งห้องประชุม.jpg', kind: 'image', bytes: 1_240_000, attachedBy: 'EX002' },
       {
+        id: 13,
         name: 'สรุปผลงานกลุ่มงานส่งเสริมสุขภาพประจำเดือนพฤศจิกายน ฉบับแก้ไขครั้งที่ 2.pptx',
         kind: 'powerpoint',
         bytes: 8_600_000,
@@ -79,7 +81,7 @@ export const TASKS: SampleTask[] = [
     assignees: ['EX003', 'EX002'],
     creator: 'EX003',
     updatedAt: '2026-12-15T08:05:00.000Z',
-    files: [],
+    files: [{ id: 14, name: 'แผนที่หมู่บ้าน.jpg', kind: 'image', bytes: 940_000, attachedBy: 'EX003' }],
   },
   {
     id: 3,
@@ -118,7 +120,9 @@ export const TASKS: SampleTask[] = [
     assignees: ['EX005', 'EX002'],
     creator: 'EX002',
     updatedAt: '2026-12-15T02:30:00.000Z',
-    files: [{ name: 'กำหนดการอบรม.docx', kind: 'word', bytes: 96_000, attachedBy: 'EX002' }],
+    files: [
+      { id: 15, name: 'กำหนดการอบรม.docx', kind: 'word', bytes: 96_000, attachedBy: 'EX002' },
+    ],
   },
   {
     id: 6,
@@ -170,6 +174,19 @@ export const TASKS: SampleTask[] = [
     updatedAt: '2026-11-20T03:00:00.000Z',
     files: [],
   },
+  {
+    id: 10,
+    title: 'ประชุมเตรียมแผนปีหน้า',
+    startDate: '2026-12-21',
+    endDate: '2026-12-21',
+    startTime: '09:30',
+    place: 'ศาลาตัวอย่าง',
+    status: 'draft',
+    assignees: ['EX003'],
+    creator: 'EX003',
+    updatedAt: '2026-12-15T09:20:00.000Z',
+    files: [],
+  },
 ];
 
 /** A file on its way to the task, or one that did not get there. */
@@ -186,6 +203,7 @@ export interface SendingSample {
 export const EVERY_FILE_STATE: { files: SampleFile[]; sending: SendingSample[] } = {
   files: [
     {
+      id: 16,
       name: 'แผนผังอาคารเดิม.pdf',
       kind: 'pdf',
       bytes: 730_000,
@@ -250,6 +268,8 @@ export function scheduleOf(
   const found = tasks
     .filter(
       (task) =>
+        // Someone else's draft is for Schedule Managers only.
+        (task.status !== 'draft' || task.creator === ME) &&
         (status === '' || task.status === status) &&
         (view !== 'mine' || task.isForEveryone || task.assignees.includes(ME)) &&
         (view !== 'created' || task.creator === ME) &&
@@ -268,7 +288,7 @@ export function scheduleOf(
 
   return datesOf(month).map((date) => ({
     date,
-    tasks: found.filter((task) => task.startDate <= date && date <= task.endDate),
+    tasks: found.filter((task) => isOn(task, date)),
     birthdays: people.filter(
       ({ birthday }) => birthday && dateOfBirthday(birthday, month) === date,
     ),
@@ -280,6 +300,9 @@ function dateOfBirthday(birthday: string, month: string) {
   const date = `${month.slice(0, 4)}-${birthday}`;
   return monthOf(date) === month && !datesOf(month).includes(date) ? datesOf(month).at(-1) : date;
 }
+
+export const isOn = ({ startDate, endDate }: SampleTask, date: string) =>
+  startDate <= date && date <= endDate;
 
 export const lengthOf = ({ startDate, endDate }: Pick<SampleTask, 'startDate' | 'endDate'>) =>
   daysBetween(startDate, endDate) + 1;

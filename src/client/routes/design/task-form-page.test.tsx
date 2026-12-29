@@ -76,6 +76,26 @@ describe('sample task form', () => {
     expect(start).toHaveFocus();
   });
 
+  it('lists Staff in the order of the directory', async () => {
+    await openForm();
+
+    expect(
+      screen
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent?.split(' ')[0]),
+    ).toEqual(['นายตัวอย่าง', 'นางตัวแทน', 'นางสาวแบบร่าง', 'นางสาวสมมติ', 'นายทดลอง']);
+  });
+
+  it('suggests the places of confirmed tasks, the most used first', async () => {
+    await openForm();
+
+    const places = [...document.querySelectorAll('datalist option')].map((option) =>
+      option.getAttribute('value'),
+    );
+    expect(places[0]).toBe('โรงพยาบาลส่งเสริมสุขภาพตำบลสมมติ');
+    expect(places).not.toContain('ศาลาตัวอย่าง');
+  });
+
   it('says when the date has passed, and still saves', async () => {
     const user = await openForm();
     await user.type(field('ชื่องาน'), 'ประชุมย้อนหลัง');
@@ -101,7 +121,7 @@ describe('sample task form', () => {
     expect(field('เวลาเริ่ม')).toHaveValue('09:30');
 
     await user.click(screen.getByRole('button', { name: 'บันทึกและยืนยัน' }));
-    expect(field('เวลาสิ้นสุด')).toHaveAccessibleDescription(/กรอกเวลาแบบ 24 ชั่วโมง เช่น 13:30/);
+    expect(field('เวลาสิ้นสุด')).toHaveAccessibleDescription(/กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:00/);
     expect(field('เวลาสิ้นสุด')).toHaveValue('13.5');
   });
 

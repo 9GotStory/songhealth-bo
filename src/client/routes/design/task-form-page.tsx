@@ -17,7 +17,16 @@ const FIELDS = ['title', 'startDate', 'endDate', 'startTime', 'endTime'] as cons
 
 type Problems = Partial<Record<(typeof FIELDS)[number], string>>;
 
-const PLACES = [...new Set(TASKS.flatMap(({ place }) => place ?? []))];
+// Only of confirmed tasks, the most used first. The API sends this list to the real form.
+const USED_PLACES = TASKS.flatMap(({ status, place }) =>
+  status === 'confirmed' && place ? [place] : [],
+);
+const timesUsed = (place: string) => USED_PLACES.filter((used) => used === place).length;
+const PLACES = [...new Set(USED_PLACES)].toSorted(
+  (one, other) => timesUsed(other) - timesUsed(one),
+);
+
+const UNREADABLE_TIME = 'กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:00';
 
 const EMPTY = {
   title: '',
@@ -65,12 +74,12 @@ function problemsIn({ title, startDate, endDate, startTime, endTime }: FormValue
     problems.endDate = 'งานหนึ่งยาวได้ไม่เกิน 31 วัน';
   }
   if (from === undefined) {
-    problems.startTime = 'กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:00';
+    problems.startTime = UNREADABLE_TIME;
   } else if (from === '' && to) {
     problems.startTime = 'กรอกเวลาเริ่ม หรือล้างเวลาสิ้นสุด';
   }
   if (to === undefined) {
-    problems.endTime = 'กรอกเวลาแบบ 24 ชั่วโมง เช่น 13:30';
+    problems.endTime = UNREADABLE_TIME;
   } else if (from && to && to <= from) {
     problems.endTime = 'เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่ม';
   }

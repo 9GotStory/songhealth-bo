@@ -4,8 +4,16 @@ import { flushSync } from 'react-dom';
 import { OptionalMark } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { STAFF } from './sample-data';
+import { DEPARTMENTS, STAFF, type SampleStaff } from './sample-data';
 import { nameOf, staffOf } from './sample-tasks';
+
+const placeOf = ({ department }: SampleStaff) =>
+  DEPARTMENTS.findIndex((known) => known === department);
+
+// In the order of the directory: by department, whoever belongs to none first, then by code.
+const CHOICES = STAFF.filter(({ status }) => status === 'active').toSorted(
+  (one, other) => placeOf(one) - placeOf(other) || one.code.localeCompare(other.code),
+);
 
 export interface Assigned {
   isForEveryone: boolean;
@@ -29,7 +37,7 @@ export function AssigneesField({
   const setAssignees = (next: string[]) => onChange({ isForEveryone, assignees: next });
 
   return (
-    <fieldset ref={fieldRef} tabIndex={-1} className="min-w-0 focus:outline-none">
+    <fieldset ref={fieldRef} tabIndex={-1} className="min-w-0">
       <legend className="font-medium text-brand-dark">
         ผู้รับผิดชอบ
         <OptionalMark />
@@ -85,7 +93,7 @@ export function AssigneesField({
             {moved}
           </p>
           <ul className="grid gap-x-6 sm:grid-cols-2">
-            {STAFF.filter(({ status }) => status === 'active').map(({ code, department }) => (
+            {CHOICES.map(({ code, department }) => (
               <li key={code}>
                 <label className="flex min-h-12 cursor-pointer items-start gap-3 py-2">
                   <input
@@ -147,10 +155,9 @@ function ChosenRow({ code, index, count, onMove, onRemove }: ChosenRowProps) {
           ref={upRef}
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon"
           aria-label={`เลื่อน ${name} ขึ้น`}
           disabled={index === 0}
-          className="w-[min(2.75rem,15vw)] px-0"
           onClick={() => move(index - 1, upRef, downRef)}
         >
           <ArrowUp aria-hidden="true" />
@@ -159,10 +166,9 @@ function ChosenRow({ code, index, count, onMove, onRemove }: ChosenRowProps) {
           ref={downRef}
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon"
           aria-label={`เลื่อน ${name} ลง`}
           disabled={index === count - 1}
-          className="w-[min(2.75rem,15vw)] px-0"
           onClick={() => move(index + 1, downRef, upRef)}
         >
           <ArrowDown aria-hidden="true" />
@@ -170,9 +176,8 @@ function ChosenRow({ code, index, count, onMove, onRemove }: ChosenRowProps) {
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon"
           aria-label={`เอา ${name} ออก`}
-          className="w-[min(2.75rem,15vw)] px-0"
           onClick={onRemove}
         >
           <X aria-hidden="true" />

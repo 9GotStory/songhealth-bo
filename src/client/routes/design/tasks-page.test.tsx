@@ -45,6 +45,23 @@ describe('sample schedule', () => {
     expect(day(TODAY)).toHaveTextContent('วันนี้ไม่มีงาน');
   });
 
+  it("leaves out someone else's draft", async () => {
+    await openSchedule();
+
+    expect(day('จันทร์ 21 ธันวาคม 2569')).not.toHaveTextContent('ประชุมเตรียมแผนปีหน้า');
+  });
+
+  it('closes the calendar with Escape', async () => {
+    const user = await openSchedule();
+    const button = screen.getByRole('button', { name: 'เลือกวันจากปฏิทิน' });
+    await user.click(button);
+    await user.tab();
+    await user.keyboard('{Escape}');
+
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
   it('shows a birthday without saying that the day has no task', async () => {
     await openSchedule();
 

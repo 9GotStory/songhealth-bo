@@ -39,8 +39,12 @@ export function TaskPage() {
   );
   const shown = task ?? TASKS.find((known) => String(known.id) === id);
   const saved = useJustSaved();
+  // `?as=` shows the page as someone else sees it. In the real page the API says what one may do.
+  const [params] = useSearchParams();
+  const role = params.get('as');
 
-  if (!shown) {
+  // Someone else's draft gets the same answer as a task that does not exist.
+  if (!shown || (shown.status === 'draft' && shown.creator !== ME && role !== 'manager')) {
     return (
       <>
         <PageHeader title="ไม่พบงานนี้" lead="งานนี้อาจถูกลบแล้ว หรือที่อยู่ไม่ถูกต้อง ถ้าได้ลิงก์มา ให้ถามคนที่ส่ง" />
@@ -51,7 +55,12 @@ export function TaskPage() {
     );
   }
   return (
-    <Task task={shown} saved={saved} back={`/design/tasks${schedule ? `?${schedule}` : ''}`} />
+    <Task
+      task={shown}
+      role={role}
+      saved={saved}
+      back={`/design/tasks${schedule ? `?${schedule}` : ''}`}
+    />
   );
 }
 
@@ -61,7 +70,14 @@ const STATUS_NOTES = {
   cancelled: 'แก้ไขและแนบไฟล์ไม่ได้จนกว่าจะกู้งานกลับ',
 };
 
-function Task({ task, saved, back }: { task: SampleTask; saved?: string; back: string }) {
+interface TaskProps {
+  task: SampleTask;
+  role: string | null;
+  saved?: string;
+  back: string;
+}
+
+function Task({ task, role, saved, back }: TaskProps) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [status, setStatus] = useState(task.status);
@@ -71,9 +87,8 @@ function Task({ task, saved, back }: { task: SampleTask; saved?: string; back: s
   );
   const { title } = task;
 
-  // `?as=` shows the page as someone else sees it. In the real page the API says what one may do.
-  const isManager = params.get('as') === 'manager';
-  const isCreator = params.get('as') !== 'staff' && task.creator === ME;
+  const isManager = role === 'manager';
+  const isCreator = task.creator === ME;
   const mayChange = isManager || isCreator;
   const mayCancel = mayChange && status === 'confirmed';
   const mayDelete = isManager || (isCreator && status === 'draft');
@@ -109,8 +124,8 @@ function Task({ task, saved, back }: { task: SampleTask; saved?: string; back: s
               <span className="mt-1 block text-15 font-normal">{STATUS_NOTES[status]}</span>
             )}
           </Fact>
-          <Fact term="วันที่">{datesOf(task)}</Fact>
-          <Fact term="เวลา">{timeOf(task)}</Fact>
+          <Fact term="วันที่">{datesInWords(task)}</Fact>
+          <Fact term="เวลา">{timeInWords(task)}</Fact>
           <Fact term="สถานที่">{task.place ?? <Unknown />}</Fact>
           <Fact term="ผู้รับผิดชอบ">
             {task.isForEveryone ? (
@@ -133,7 +148,7 @@ function Task({ task, saved, back }: { task: SampleTask; saved?: string; back: s
           <Fact term="ผู้สร้าง">{task.creator ? nameOf(task.creator) : 'นำเข้าจากระบบเดิม'}</Fact>
           <Fact term="แก้ไขล่าสุด">{formatThaiMoment(task.updatedAt)}</Fact>
         </FactList>
-        <div className="flex flex-wrap gap-3 border-t pt-5">
+        <div className="flex flex-wrap gap-3 border-t pt-4">
           {mayChange && status === 'draft' && (
             <Button asChild variant="outline">
               {editLink}
@@ -190,17 +205,17 @@ function Task({ task, saved, back }: { task: SampleTask; saved?: string; back: s
           </div>
         </Section>
       )}
-      {isManager && <TaskHistory />}
+      {(isManager || role === 'admin') && <TaskHistory task={task} />}
     </div>
   );
 }
 
-const datesOf = (task: SampleTask) =>
+const datesInWords = (task: SampleTask) =>
   task.startDate === task.endDate
     ? formatThaiDay(task.startDate)
     : `${formatThaiDate(task.startDate)} ถึง ${formatThaiDate(task.endDate)} (${lengthOf(task)} วัน)`;
 
-const timeOf = ({ startDate, endDate, startTime, endTime }: SampleTask) =>
+const timeInWords = ({ startDate, endDate, startTime, endTime }: SampleTask) =>
   startTime
     ? `${startTime}${endTime ? ` ถึง ${endTime}` : ''} น.${startDate === endDate ? '' : ' ทุกวัน'}`
     : 'ทั้งวัน';
@@ -230,35 +245,39 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const CHANGES = [
+const historyOf = (task: SampleTask) => [
   {
     title: 'แก้ไขงาน',
     by: 'EX004',
-    at: '2026-12-14T03:20:00.000Z',
+    at: task.updatedAt,
     values: [
-      { label: 'เวลา', before: '09:00 ถึง 11:00 น.', after: '09:00 ถึง 12:00 น.' },
-      { label: 'สถานที่', before: 'ห้องประชุมชั้น 1', after: 'ห้องประชุมชั้น 2' },
+      { label: 'เวลา', before: '08:30 ถึง 11:00 น.', after: timeInWords(task) },
+      { label: 'สถานที่', before: 'ห้องประชุมชั้น 1', after: task.place ?? 'ไม่ได้ระบุ' },
     ],
   },
-  {
-    title: 'แนบไฟล์ วาระการประชุม.pdf',
-    by: 'EX002',
+  ...task.files.slice(0, 1).map(({ name, attachedBy }) => ({
+    title: `แนบไฟล์ ${name}`,
+    by: attachedBy,
     at: '2026-12-11T06:02:00.000Z',
     values: [],
-  },
-  {
-    title: 'ยืนยันงาน',
-    by: 'EX002',
-    at: '2026-12-10T02:31:00.000Z',
-    values: [{ label: 'สถานะ', before: 'ร่าง', after: 'ยืนยันแล้ว' }],
-  },
+  })),
+  ...(task.status === 'draft'
+    ? []
+    : [
+        {
+          title: 'ยืนยันงาน',
+          by: task.creator ?? 'EX004',
+          at: '2026-12-10T02:31:00.000Z',
+          values: [{ label: 'สถานะ', before: 'ร่าง', after: 'ยืนยันแล้ว' }],
+        },
+      ]),
 ];
 
-function TaskHistory() {
+function TaskHistory({ task }: { task: SampleTask }) {
   return (
     <Section title="ประวัติการแก้ไข">
       <ul className="-mx-3 divide-y">
-        {CHANGES.map(({ title, by, at, values }) => (
+        {historyOf(task).map(({ title, by, at, values }) => (
           <PlainRow
             key={at}
             title={title}

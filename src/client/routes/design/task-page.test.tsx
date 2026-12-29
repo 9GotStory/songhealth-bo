@@ -52,7 +52,7 @@ describe('sample task page', () => {
   });
 
   it('offers other Staff only a copy', async () => {
-    await openTask('1?as=staff', 'ประชุมประจำเดือน');
+    await openTask('2', 'ลงพื้นที่ควบคุมโรคไข้เลือดออก');
 
     expect(screen.getByRole('link', { name: 'ทำสำเนางาน' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'แก้ไขงาน' })).not.toBeInTheDocument();
@@ -119,8 +119,21 @@ describe('sample task page', () => {
     expect(screen.getByRole('button', { name: 'เลิกกรอง เฉพาะงาน' })).toBeInTheDocument();
   });
 
-  it('answers the same for a task that is gone and one that may not be seen', async () => {
-    await openTask('999', 'ไม่พบงานนี้');
+  it('shows an admin the history, and no way to change the task', async () => {
+    await openTask('2?as=admin', 'ลงพื้นที่ควบคุมโรคไข้เลือดออก');
+
+    expect(card('ประวัติการแก้ไข')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'แก้ไขงาน' })).not.toBeInTheDocument();
+    expect(actions()).not.toContain('ลบงาน');
+  });
+
+  it("shows someone else's draft to a Schedule Manager only", async () => {
+    await openTask('10?as=manager', 'ประชุมเตรียมแผนปีหน้า');
+    expect(fact('สถานะ')).toHaveTextContent('ร่าง');
+  });
+
+  it.each(['999', '10', '10?as=admin'])('says that task %s is not found', async (path) => {
+    await openTask(path, 'ไม่พบงานนี้');
     expect(screen.getByRole('link', { name: 'กลับไปตารางงาน' })).toBeInTheDocument();
   });
 });
@@ -134,12 +147,12 @@ describe('sample attachments', () => {
   });
 
   it('opens a picture in the page', async () => {
-    const user = await openTask('1?as=staff', 'ประชุมประจำเดือน');
+    const user = await openTask('2', 'ลงพื้นที่ควบคุมโรคไข้เลือดออก');
 
-    const open = screen.getByRole('button', { name: /^ผังที่นั่งห้องประชุม\.jpg/ });
+    const open = screen.getByRole('button', { name: 'แผนที่หมู่บ้าน.jpg' });
     await user.click(open);
     expect(open).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('img', { name: 'ผังที่นั่งห้องประชุม.jpg' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'แผนที่หมู่บ้าน.jpg' })).toBeInTheDocument();
   });
 
   it('lets the Creator remove only what they attached, after naming it', async () => {
@@ -185,6 +198,44 @@ describe('sample attachments', () => {
       await screen.findByText('แนบ กำหนดการ.pdf แล้ว', undefined, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(card('ไฟล์แนบ')).toHaveTextContent('4 จาก 10 ไฟล์');
+  });
+
+  it('measures a file as its limit does', async () => {
+    const user = await openTask('1', 'ประชุมประจำเดือน');
+    const nearlyTooLarge = new File(['x'], 'รูปใหญ่.jpg');
+    Object.defineProperty(nearlyTooLarge, 'size', { value: 10_400_000 });
+
+    await user.upload(screen.getByLabelText('เลือกไฟล์ที่จะแนบ'), nearlyTooLarge);
+    expect(file('รูปใหญ่.jpg')).toHaveTextContent('9.9 MB');
+    expect(file('รูปใหญ่.jpg')).toHaveTextContent('กำลังส่ง');
+  });
+
+  it('does not send a file again to a cancelled task', async () => {
+    const user = await openTask('1?files=all', 'ประชุมประจำเดือน');
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกงาน' }));
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกงาน' }));
+
+    expect(actions()).not.toContain('ส่งอีกครั้ง');
+  });
+
+  it('still removes a file while Google Drive cannot be reached', async () => {
+    const user = await openTask('1?files=down', 'ประชุมประจำเดือน');
+
+    await user.click(screen.getByRole('button', { name: 'เอาออก วาระการประชุม.pdf' }));
+    await user.click(screen.getByRole('button', { name: 'เอาออก' }));
+    expect(screen.queryByText('วาระการประชุม.pdf')).not.toBeInTheDocument();
+  });
+
+  it('says so again when a file is tried while Google Drive cannot be reached', async () => {
+    const user = await openTask('1?files=down', 'ประชุมประจำเดือน');
+
+    await user.click(screen.getByRole('button', { name: 'วาระการประชุม.pdf' }));
+    expect(screen.getByRole('alert')).toHaveFocus();
+
+    await user.upload(screen.getByLabelText('เลือกไฟล์ที่จะแนบ'), new File(['x'], 'กำหนดการ.pdf'));
+    expect(
+      await screen.findByText(/ติดต่อ Google Drive ไม่ได้$/, undefined, { timeout: 4000 }),
+    ).toHaveTextContent('ส่งไม่สำเร็จ');
   });
 
   it('keeps the rest of the task when Google Drive cannot be reached', async () => {

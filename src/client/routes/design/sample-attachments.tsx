@@ -2,6 +2,7 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  FileType,
   Paperclip,
   Presentation,
   type LucideIcon,
@@ -28,10 +29,12 @@ const MOST_BYTES = 10 * 1024 * 1024;
 const KINDS: Record<FileKind, { label: string; icon: LucideIcon; endings: string[] }> = {
   image: { label: 'รูป', icon: FileImage, endings: ['jpg', 'jpeg', 'png', 'webp', 'heic'] },
   pdf: { label: 'PDF', icon: FileText, endings: ['pdf'] },
-  word: { label: 'Word', icon: FileText, endings: ['doc', 'docx'] },
+  word: { label: 'Word', icon: FileType, endings: ['doc', 'docx'] },
   excel: { label: 'Excel', icon: FileSpreadsheet, endings: ['xls', 'xlsx'] },
   powerpoint: { label: 'PowerPoint', icon: Presentation, endings: ['ppt', 'pptx'] },
 };
+
+const FULL = `งานนี้มีไฟล์ครบ ${MOST_FILES} ไฟล์แล้ว`;
 
 const ACCEPTED = Object.values(KINDS)
   .flatMap(({ endings }) => endings)
@@ -43,8 +46,9 @@ function kindOf(name: string): FileKind | undefined {
   return (Object.keys(KINDS) as FileKind[]).find((kind) => KINDS[kind].endings.includes(ending));
 }
 
+// Counted as the limit is, and as Windows does, or a file could seem to pass the limit and still be taken.
 const sizeOf = (bytes: number) =>
-  bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 // A drawing that stands in for a photo, so that the samples ask no server for one.
 const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
@@ -75,20 +79,33 @@ export function SampleAttachments({
   const isDown = variant === 'down';
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const nextId = useRef(EVERY_FILE_STATE.sending.length + 1);
+  // Clear of every id in the samples.
+  const nextId = useRef(100);
   const [sending, setSending] = useState(variant === 'all' ? EVERY_FILE_STATE.sending : []);
   const [done, setDone] = useState<{ message: string; takesFocus: boolean }>();
 
   const taken = files.length + sending.filter(({ state }) => state === 'sending').length;
   const mayAttach = mayChange && !isCancelled;
+  /** How often a file was tried in vain. The sample opens after the first time. */
+  const [tries, setTries] = useState(0);
 
   // Several files may be on their way at once, so each one works from the list as it then stands.
   const send = (file: SendingSample) =>
     setTimeout(() => {
       const { id, name, kind, bytes } = file;
+      if (isDown) {
+        setSending((current) =>
+          current.map((other) =>
+            other.id === id
+              ? { ...other, state: 'failed', reason: 'ติดต่อ Google Drive ไม่ได้' }
+              : other,
+          ),
+        );
+        return;
+      }
       setSending((current) => current.filter((other) => other.id !== id));
       if (kind) {
-        onFilesChange((current) => [...current, { name, kind, bytes, attachedBy: ME }]);
+        onFilesChange((current) => [...current, { id, name, kind, bytes, attachedBy: ME }]);
       }
       setDone({ message: `แนบ ${name} แล้ว`, takesFocus: false });
     }, SENDING_MS);
@@ -102,7 +119,7 @@ export function SampleAttachments({
         : size > MOST_BYTES
           ? 'ไฟล์ใหญ่เกิน 10 MB'
           : room < 1
-            ? `งานนี้มีไฟล์ครบ ${MOST_FILES} ไฟล์แล้ว`
+            ? FULL
             : undefined;
       if (!reason) {
         room -= 1;
@@ -119,6 +136,24 @@ export function SampleAttachments({
     });
     setSending([...sending, ...added]);
     added.filter(({ state }) => state === 'sending').forEach(send);
+  };
+
+  const retry = (file: SendingSample) => {
+    // Others may have filled the task since.
+    const isFull = taken >= MOST_FILES;
+    setSending(
+      sending.map((other): SendingSample =>
+        other !== file
+          ? other
+          : isFull
+            ? { ...file, state: 'refused', reason: FULL }
+            : { ...file, state: 'sending', reason: undefined },
+      ),
+    );
+    if (!isFull) {
+      send(file);
+    }
+    document.getElementById(titleId)?.focus();
   };
 
   const drop = (id: number) => {
@@ -141,7 +176,12 @@ export function SampleAttachments({
           )}
         </div>
         {isDown && (
-          <Notice tone="error" title="แนบและเปิดไฟล์ไม่ได้ในขณะนี้">
+          <Notice
+            key={tries}
+            ref={tries > 0 ? focusOnMount : undefined}
+            tone="error"
+            title="แนบและเปิดไฟล์ไม่ได้ในขณะนี้"
+          >
             ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin ส่วนอื่นของงานยังใช้ได้ตามปกติ
           </Notice>
         )}
@@ -159,9 +199,9 @@ export function SampleAttachments({
           <ul className="divide-y border-y">
             {files.map((file) => (
               <AttachedFile
-                key={file.name}
+                key={file.id}
                 file={file}
-                isDown={isDown}
+                onUnreachable={isDown ? () => setTries(tries + 1) : undefined}
                 mayRemove={mayAttach && (isManager || file.attachedBy === ME)}
                 onRemove={() => {
                   onFilesChange((current) => current.filter((other) => other !== file));
@@ -173,21 +213,13 @@ export function SampleAttachments({
               <SendingFile
                 key={file.id}
                 file={file}
-                onRetry={() => {
-                  setSending(
-                    sending.map((other) =>
-                      other === file ? { ...file, state: 'sending', reason: undefined } : other,
-                    ),
-                  );
-                  send(file);
-                  document.getElementById(titleId)?.focus();
-                }}
+                onRetry={mayAttach ? () => retry(file) : undefined}
                 onDrop={() => drop(file.id)}
               />
             ))}
           </ul>
         )}
-        {mayAttach && !isDown && (
+        {mayAttach && (
           <div>
             {taken < MOST_FILES ? (
               <>
@@ -211,14 +243,12 @@ export function SampleAttachments({
                   }}
                 />
                 <p className="mt-2 max-w-[65ch] text-14 text-text-secondary">
-                  รูป PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน 10 MB รวมไม่เกิน {MOST_FILES} ไฟล์
+                  รูป PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน 10&nbsp;MB รวมไม่เกิน {MOST_FILES} ไฟล์
                   ไฟล์บันทึกทันทีที่ส่งเสร็จ
                 </p>
               </>
             ) : (
-              <p className="max-w-[65ch]">
-                งานนี้มีไฟล์ครบ {MOST_FILES} ไฟล์แล้ว เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้
-              </p>
+              <p className="max-w-[65ch]">{FULL} เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้</p>
             )}
           </div>
         )}
@@ -263,26 +293,30 @@ const openClass =
 
 function AttachedFile({
   file: { name, kind, bytes, isMissing },
-  isDown,
+  onUnreachable,
   mayRemove,
   onRemove,
 }: {
   file: SampleFile;
-  isDown: boolean;
+  /** Stands in for opening the file while Google Drive cannot be reached. */
+  onUnreachable?: () => void;
   mayRemove: boolean;
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const pictureId = useId();
-  const mayOpen = !isMissing && !isDown;
 
   return (
     <FileRow
       kind={kind}
       about={`${KINDS[kind].label} · ${sizeOf(bytes)}`}
       name={
-        !mayOpen ? (
+        isMissing ? (
           <p className="flex min-h-11 items-center font-medium">{name}</p>
+        ) : onUnreachable ? (
+          <button type="button" className={openClass} onClick={onUnreachable}>
+            {name}
+          </button>
         ) : kind === 'image' ? (
           <button
             type="button"
@@ -314,8 +348,7 @@ function AttachedFile({
         )
       }
       actions={
-        mayRemove &&
-        !isDown && (
+        mayRemove && (
           <ConfirmStep
             action="เอาออก"
             subject={name}
@@ -333,7 +366,7 @@ function AttachedFile({
         )
       }
     >
-      {isOpen && mayOpen && (
+      {isOpen && (
         <img
           id={pictureId}
           src={SAMPLE_PICTURE}
@@ -351,7 +384,8 @@ function SendingFile({
   onDrop,
 }: {
   file: SendingSample;
-  onRetry: () => void;
+  /** None when the task takes no more files. */
+  onRetry?: () => void;
   onDrop: () => void;
 }) {
   return (
@@ -373,7 +407,7 @@ function SendingFile({
       actions={
         state !== 'sending' && (
           <div className="flex flex-wrap gap-1">
-            {state === 'failed' && (
+            {state === 'failed' && onRetry && (
               <Button
                 variant="secondary"
                 size="sm"

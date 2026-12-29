@@ -30,10 +30,12 @@ import {
   formatThaiMonth,
   formatThaiShortRange,
 } from '@/lib/thai-date';
+import { useAddressFilters } from '@/lib/use-address-filters';
 import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
 import type { SampleStaff } from './sample-data';
 import {
+  isOn,
   lengthOf,
   nameOf,
   scheduleOf,
@@ -59,7 +61,7 @@ const STATUSES = [
 ];
 
 export function TasksPage() {
-  const [params, setParams] = useSearchParams();
+  const { params, clear } = useAddressFilters();
   const saved = useJustSaved();
   const state = params.get('state');
 
@@ -81,11 +83,7 @@ export function TasksPage() {
       {state === 'loading' ? (
         <ListSkeleton label="กำลังโหลดตารางงาน" />
       ) : state === 'error' ? (
-        <LoadError
-          title="โหลดตารางงานไม่สำเร็จ"
-          retryLabel="โหลดตารางงานอีกครั้ง"
-          onRetry={() => setParams({})}
-        >
+        <LoadError title="โหลดตารางงานไม่สำเร็จ" retryLabel="โหลดตารางงานอีกครั้ง" onRetry={clear}>
           เชื่อมต่อระบบไม่ได้ ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง
         </LoadError>
       ) : (
@@ -98,10 +96,8 @@ export function TasksPage() {
   );
 }
 
-const isOn = (task: SampleTask, date: string) => task.startDate <= date && date <= task.endDate;
-
 function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
-  const [params, setParams] = useSearchParams();
+  const { params, change, filter } = useAddressFilters();
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const monthRef = useRef<HTMLSelectElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -116,23 +112,13 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
   };
   const isNarrowed = Object.values(filters).some(Boolean);
 
-  // One call for everything that changes together: a second call would not see the first.
-  const change = (changes: Record<string, string>) =>
-    setParams(
-      (current) => {
-        for (const [name, value] of Object.entries(changes)) {
-          if (value) {
-            current.set(name, value);
-          } else {
-            current.delete(name);
-          }
-        }
-        return current;
-      },
-      { replace: true },
-    );
   const showMonth = (next: string) =>
-    change({ month: next === monthOf(TODAY) ? '' : next, day: '' });
+    change({ month: next === monthOf(TODAY) ? undefined : next, day: undefined });
+
+  const closeCalendar = () => {
+    calendarButtonRef.current?.focus();
+    setIsCalendarOpen(false);
+  };
 
   const days = scheduleOf(month, filters, tasks);
   const shown = chosenDay ? days.filter(({ date }) => date === chosenDay) : days;
@@ -140,7 +126,14 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
 
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-x-8">
-      <div className="flex flex-col gap-2 xl:col-start-2 xl:row-start-1">
+      <div
+        className="flex flex-col gap-2 xl:col-start-2 xl:row-start-1"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && isCalendarOpen) {
+            closeCalendar();
+          }
+        }}
+      >
         <MonthPicker ref={monthRef} month={month} onChange={showMonth} />
         {/* Under the calendar on a wide screen, or its button would push away the day just pressed. */}
         <div className="flex flex-wrap gap-2 xl:order-last">
@@ -151,7 +144,11 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
             aria-expanded={isCalendarOpen}
             aria-controls="schedule-calendar"
             className={cn('xl:hidden', isCalendarOpen && 'bg-surface-soft')}
-            onClick={() => setIsCalendarOpen(!isCalendarOpen)}
+            onClick={(event) => {
+              setIsCalendarOpen(!isCalendarOpen);
+              // Safari leaves focus where it was when a button is pressed.
+              event.currentTarget.focus();
+            }}
           >
             <CalendarDays aria-hidden="true" />
             เลือกวันจากปฏิทิน
@@ -161,7 +158,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
               variant="secondary"
               size="sm"
               onClick={() => {
-                change({ month: '', day: '' });
+                change({ month: undefined, day: undefined });
                 // This button is about to go.
                 monthRef.current?.focus();
               }}
@@ -186,8 +183,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
               change({ day: date });
               // Folds only where the calendar pushes the list down, and there the button takes focus.
               // On a wide screen the button is hidden, so focus stays on the day.
-              calendarButtonRef.current?.focus();
-              setIsCalendarOpen(false);
+              closeCalendar();
             }}
           />
           <p className="px-3 pt-1 pb-2 text-14 text-text-secondary">จุดใต้วันที่คือวันที่มีงาน กรอบคือวันนี้</p>
@@ -201,13 +197,13 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
               label: 'แสดง',
               value: filters.view,
               choices: VIEWS,
-              onChange: (show) => change({ show }),
+              onChange: (show) => filter('show', show),
             },
             {
               label: 'สถานะ',
               value: filters.status,
               choices: STATUSES,
-              onChange: (status) => change({ status }),
+              onChange: (status) => filter('status', status),
             },
           ]}
           search={
@@ -223,7 +219,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
                 placeholder="ชื่องาน สถานที่ หรือชื่อคน"
                 className="pl-11"
                 value={filters.search}
-                onChange={(event) => change({ q: event.target.value })}
+                onChange={(event) => filter('q', event.target.value)}
               />
             </div>
           }
@@ -238,7 +234,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
             variant="secondary"
             size="sm"
             onClick={() => {
-              change({ day: '', month: month === monthOf(TODAY) ? '' : month });
+              showMonth(month);
               monthRef.current?.focus();
             }}
           >
@@ -253,7 +249,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    change({ q: '', show: '', status: '' });
+                    change({ q: undefined, show: undefined, status: undefined });
                     searchRef.current?.focus();
                   }}
                 >
