@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy Policy - SongHealth Office</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 760px;
+        margin: 64px auto;
+        padding: 0 24px;
+        line-height: 1.7;
+        color: #1e293b;
+        background: #f8fafc;
+      }
+      h1 {
+        color: #0f172a;
+      }
+      h2 {
+        font-size: 1.15rem;
+      }
+      a {
+        color: #0369a1;
+      }
+      nav,
+      footer {
+        padding: 20px 0;
+      }
+      footer {
+        border-top: 1px solid #cbd5e1;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="index.html">Home</a> | <a href="privacy.html">Privacy Policy</a> |
+      <a href="terms.html">Terms of Service</a>
+    </nav>
+    <main>
+      <h1>Privacy Policy</h1>
+      <p>
+        This policy explains how SongHealth Office handles Google user data. Last updated: 29
+        December 2026.
+      </p>
+      <h2>Google Drive Access</h2>
+      <p>
+        The application uses Google Drive API to create, read and move to the trash the files that
+        staff attach to tasks, and to create the folders that hold them. It requests only the
+        <code>drive.file</code> scope, which limits access to files created by or opened with the
+        application. It cannot access other files in Google Drive.
+      </p>
+      <p>
+        During setup, the administrator's own computer reads the email address of the connected
+        Google account and shows it, so that the administrator can confirm the account. The
+        application does not store this address.
+      </p>
+      <h2>Data Protection</h2>
+      <p>
+        Files stay private in Google Drive and travel over encrypted connections. The application
+        checks that a person is signed in and may see the task before it returns a file.
+      </p>
+      <p>
+        The OAuth token that grants access to Google Drive is stored as a secret of the
+        application's server on Cloudflare. It is never sent to a browser.
+      </p>
+      <h2>Data Usage</h2>
+      <p>
+        Google user data is used solely to store and show the files attached to tasks. It is not
+        sold or used for advertising.
+      </p>
+      <h2>Data Sharing</h2>
+      <p>
+        Signed-in staff can open the files of the tasks they may see. Files pass through Cloudflare,
+        which hosts the application, on their way to and from Google Drive. Google user data is not
+        shared with other third parties.
+      </p>
+      <h2>Data Retention and Deletion</h2>
+      <p>
+        A file is kept until it is removed from its task or the task is deleted. It then moves to
+        the trash of Google Drive, which deletes it permanently after 30 days.
+      </p>
+      <h2>Revoking Access</h2>
+      <p>
+        The Google account holder can revoke application access through their
+        <a href="https://myaccount.google.com/connections">Google Account connections</a> page. The
+        application can then no longer open or store files. Revoking access does not delete files
+        already stored in Google Drive. The account holder can delete those files in Google Drive.
+      </p>
+      <h2>Contact</h2>
+      <p>
+        Contact the administrator using the support email provided on the Google OAuth consent
+        screen.
+      </p>
+    </main>
+    <footer>SongHealth Office</footer>
+  </body>
+</html>

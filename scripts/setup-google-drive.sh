@@ -206,6 +206,7 @@ ENV_FILE=/dev/null
 WORKER="songhealth-bo-staging"
 SECRETS="GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN GOOGLE_DRIVE_FOLDER_ID"
 CLIENTS_PAGE="https://console.cloud.google.com/auth/clients"
+SITE="https://9gotstory.github.io/songhealth-bo"
 
 cf() { pnpm exec cf "$@"; }
 
@@ -384,25 +385,22 @@ if [[ -n "$had_folder" ]] || confirm "เคยสร้าง project ของ
   step "Name: songhealth-bo-staging $(date +%F) แล้วกด Create"
   note "ยังไม่ต้องลบ client เก่า และอย่าถอนสิทธิ์ของแอปในบัญชี Google"
 else
-  say "ขั้นนี้สร้าง project ของ Staging พร้อมแอปชนิด Personal และ client ในหน้าเดียว"
-  warn "ชนิด Personal ใช้ได้เฉพาะบัญชีที่สร้าง และเปลี่ยนชนิดภายหลังไม่ได้"
-  open_url "https://console.cloud.google.com/auth/overview/personal?clientType=desktop"
+  say "ขั้นนี้สร้าง project ของ Staging ตั้งค่าแอปชนิด External แล้วสร้าง client"
+  open_url "https://console.cloud.google.com/projectcreate"
   step "มุมขวาบนต้องเป็นบัญชี Google ที่จะใช้เก็บไฟล์ของ Staging ถ้าไม่ใช่ ให้สลับบัญชีก่อน"
   confirm "หน้าจอเป็นบัญชีที่จะใช้เก็บไฟล์ของ Staging แล้วใช่ไหม" || stop "ยังไม่ได้สร้าง project"
-  step "ถ้ามีช่อง Personal mode project ให้เลือก Create a new project"
-  step "ถ้าหน้าจอให้ตั้งชื่อ project หรือ client ใส่ songhealth-bo-staging"
-  step "Application type: Desktop app"
-  step "ไม่ต้องเลือก Use this client for an AI-powered agent"
-  step "ยอมรับข้อตกลง แล้วกด Continue"
+  step "Project name: songhealth-bo แล้วกด Create"
+  step "เปิด https://console.cloud.google.com/auth/overview/create แล้วเลือก project ที่เพิ่งสร้างด้านบน"
+  step "App name: SongHealth Office Staging และเลือกอีเมลของบัญชีนี้"
+  step "Audience: External แล้วใส่อีเมลของบัญชีนี้ใน Contact Information"
+  step "ยอมรับข้อตกลง กด Continue แล้วกด Create"
+  step "เปิด $CLIENTS_PAGE กด Create client แล้วเลือก Application type: Desktop app"
+  step "Name: songhealth-bo-staging แล้วกด Create"
 fi
 step "หน้าต่างที่ขึ้นมาแสดง Client ID กับ Client secret อย่าปิดจนกว่าจะวางครบทั้งสองค่า"
 note "ไม่ต้องกด Download JSON ไฟล์นั้นมีค่าลับอยู่"
 ask_client
 ok "ได้ค่าของ client แล้ว ปิดหน้าต่างนั้นได้"
-if [[ -z "$has_project" ]]; then
-  note "ถ้า Google ตั้งชื่อ project ให้เอง เช่น personal-mode-app เปลี่ยนเป็น songhealth-bo-staging"
-  note "ที่ https://console.cloud.google.com/iam-admin/settings จะได้ไม่สับสนกับของ production"
-fi
 next
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
@@ -417,16 +415,22 @@ else
 fi
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
-stage "ขอบเขตในหน้าขอความยินยอม"
-if [[ -n "$has_project" ]] && confirm "เคยเพิ่มขอบเขต drive.file ใน project นี้แล้วใช่ไหม"; then
-  already "เพิ่มขอบเขต drive.file"
+stage "ขอบเขตและการเผยแพร่แอป"
+if [[ -n "$has_project" ]] && confirm "แอปมีขอบเขต drive.file และสถานะ In production แล้วใช่ไหม"; then
+  already "เพิ่มขอบเขต drive.file และเผยแพร่แอป"
 else
   say "ขอบเขต drive.file ให้แอปเห็นเฉพาะไฟล์ที่แอปสร้างเอง ไม่เห็นไฟล์อื่นใน Drive"
   open_url "https://console.cloud.google.com/auth/scopes"
   step "ช่องเลือก project ด้านบน: project ของ Staging"
   step "กด Add or remove scopes แล้วค้นคำว่า drive.file"
   step "เลือกเฉพาะ .../auth/drive.file กด Update แล้วกด Save"
-  note "ถ้าแอปชนิด Personal ไม่มีหน้านี้ ข้ามได้ สคริปต์ขอเฉพาะ drive.file และตรวจซ้ำในขั้นถัดไป"
+  step "เปิดเมนู Branding แล้วกรอกลิงก์ของแอป"
+  note "Home page: $SITE/"
+  note "Privacy policy: $SITE/privacy.html"
+  note "Terms of service: $SITE/terms.html"
+  step "Authorized domains: 9gotstory.github.io แล้วกด Save ไม่ต้องใส่ logo"
+  step "เปิดเมนู Audience กด Publish app แล้วยืนยัน สถานะต้องเป็น In production"
+  warn "ถ้าสถานะยังเป็น Testing ระบบจะเปิดไฟล์ไม่ได้หลังจาก 7 วัน"
   next
 fi
 
