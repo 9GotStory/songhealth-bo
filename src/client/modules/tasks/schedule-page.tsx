@@ -27,9 +27,10 @@ import {
   scheduleOf,
   showsBirthdays,
   type ScheduleDay,
+  type ScheduleFilters,
 } from './schedule';
 import { useOpenedFrom } from './schedule-address';
-import { Day } from './schedule-day';
+import { Day, type DayContext } from './schedule-day';
 import { ScheduleNavigator } from './schedule-navigator';
 import { useSchedulePlace } from './use-schedule-place';
 
@@ -60,7 +61,10 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
     return count ? `มี ${count} งาน` : undefined;
   };
 
-  const shared = { today, isNarrowed, viewerId };
+  const context: DayContext = { today, isNarrowed, viewerId };
+  // A birthday that is still on its way may be all there is, so it is too soon to say that nothing is.
+  const awaitsBirthdays = directory.isPending && showsBirthdays(filters) && shown.every(isFree);
+  const loaded = awaitsBirthdays ? undefined : schedule.data;
 
   return (
     <>
@@ -89,7 +93,7 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
         />
         <div className="mt-4 min-w-0 xl:col-start-1 xl:row-start-1 xl:mt-0">
           <ListFilters
-            count={schedule.data && `พบ ${countOf(shown)}`}
+            count={loaded && `พบ ${countOf(shown)}`}
             filters={place.choices}
             search={
               <SearchBox
@@ -97,7 +101,7 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
                 label="ค้นหางานในเดือนนี้"
                 hint="ชื่องาน สถานที่ หรือชื่อคน"
                 value={filters.search}
-                onChange={place.search}
+                onChange={place.searchFor}
               />
             }
           />
@@ -113,14 +117,20 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
               </LoadError>
             </div>
           )}
-          {schedule.isPending && <ListSkeleton label="กำลังโหลดตารางงาน" />}
-          {schedule.data && (
+          {!loaded && !schedule.isError && <ListSkeleton label="กำลังโหลดตารางงาน" />}
+          {loaded && (
             <>
-              {schedule.data.isCut && <CutNotice tasks={schedule.data.tasks} />}
+              {loaded.isCut && <CutNotice tasks={loaded.tasks} />}
               {directory.isError && !directory.data && showsBirthdays(filters) && (
-                <Notice tone="attention" title="โหลดวันเกิดไม่สำเร็จ">
-                  รายการด้านล่างมีเฉพาะงาน เปิดหน้านี้อีกครั้งเพื่อดูวันเกิด
-                </Notice>
+                <div className="mb-6">
+                  <LoadError
+                    title="โหลดวันเกิดไม่สำเร็จ"
+                    retryLabel="โหลดวันเกิดอีกครั้ง"
+                    onRetry={() => void directory.refetch()}
+                  >
+                    รายการด้านล่างมีเฉพาะงาน {failureAdvice(directory.error)}
+                  </LoadError>
+                </div>
               )}
               {chosenDay && (
                 <Button
@@ -155,9 +165,9 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
                   </EmptyState>
                 </div>
               ) : chosenDay ? (
-                shown.map((day) => <Day key={day.date} day={day} {...shared} />)
+                shown.map((day) => <Day key={day.date} day={day} {...context} />)
               ) : (
-                <Month month={month} days={days} {...shared} />
+                <Month month={month} days={days} filters={filters} {...context} />
               )}
             </>
           )}
@@ -175,22 +185,20 @@ function CutNotice({ tasks }: Pick<MonthSchedule, 'tasks'>) {
   );
 }
 
-interface MonthProps extends SchedulePageProps {
+interface MonthProps extends DayContext {
   month: string;
   days: ScheduleDay[];
-  today: string;
-  isNarrowed: boolean;
+  filters: ScheduleFilters;
 }
 
-function Month({ month, days, today, isNarrowed, viewerId }: MonthProps) {
+function Month({ month, days, filters, ...context }: MonthProps) {
+  const { today, isNarrowed } = context;
   const isThisMonth = month === monthOf(today);
   const hasPassed = ({ date }: ScheduleDay) => isThisMonth && date < today;
   // Today stands on top even when nothing is on. Any other day needs a reason to be there.
   const shown = days.filter((day) => !hasPassed(day) && (!isFree(day) || day.date === today));
   const past = days.filter((day) => hasPassed(day) && !isFree(day));
-  const renderDay = (day: ScheduleDay) => (
-    <Day key={day.date} day={day} today={today} isNarrowed={isNarrowed} viewerId={viewerId} />
-  );
+  const renderDay = (day: ScheduleDay) => <Day key={day.date} day={day} {...context} />;
 
   return (
     <>
@@ -202,7 +210,12 @@ function Month({ month, days, today, isNarrowed, viewerId }: MonthProps) {
       )}
       {past.length > 0 && (
         <div className="mt-6">
-          <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${countOf(past)})`} open={isNarrowed}>
+          <Disclosure
+            // Whoever folded it by hand did so for the filters before, and what is found now must be seen.
+            key={Object.values(filters).join('|')}
+            summary={`วันที่ผ่านมาในเดือนนี้ (${countOf(past)})`}
+            open={isNarrowed}
+          >
             {past.map(renderDay)}
           </Disclosure>
         </div>

@@ -56,7 +56,7 @@ export function useSchedulePlace(today: string) {
     filters,
     choices,
     isNarrowed: Boolean(filters.search.trim() || filters.view || filters.status),
-    search: (words: string) => filter('q', words),
+    searchFor: (words: string) => filter('q', words),
     /** The month and the day stay. */
     clearFilters: () => change({ q: undefined, show: undefined, status: undefined }),
   };

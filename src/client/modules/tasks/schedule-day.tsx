@@ -11,13 +11,17 @@ import { lengthInDays, type ScheduleDay } from './schedule';
 import { useOpenedFrom } from './schedule-address';
 import { TaskStatusBadge } from './task-status-badge';
 
-interface DayProps {
-  day: ScheduleDay;
+/** What every day is shown by. */
+export interface DayContext {
   today: string;
   /** Whether a search or a filter may have left something out. */
   isNarrowed: boolean;
   /** The Staff who is looking, to mark their own name. */
   viewerId: number;
+}
+
+interface DayProps extends DayContext {
+  day: ScheduleDay;
 }
 
 /** One day of the Schedule with everything on it. */
@@ -66,7 +70,7 @@ const rowClass = 'flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1';
 const timeClass = 'w-16 shrink-0 text-15 font-medium text-brand-dark';
 const wordsClass = 'min-w-0 flex-[1_1_7rem] text-15 wrap-anywhere';
 
-interface TaskRowProps extends Pick<DayProps, 'viewerId'> {
+interface TaskRowProps extends Pick<DayContext, 'viewerId'> {
   task: Task;
   /** The day it stands under, which is one of several for a longer Task. */
   date: string;

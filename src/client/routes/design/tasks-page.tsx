@@ -190,7 +190,7 @@ function Schedule({ tasks, isCut }: { tasks: SampleTask[]; isCut: boolean }) {
       </div>
       <div className="mt-4 min-w-0 xl:col-start-1 xl:row-start-1 xl:mt-0">
         <ListFilters
-          count={countOf(shown)}
+          count={`พบ ${countOf(shown)}`}
           filters={[
             {
               label: 'แสดง',
@@ -268,7 +268,7 @@ const tasksIn = (days: ScheduleDay[]) => new Set(days.flatMap(({ tasks }) => tas
 
 function countOf(days: ScheduleDay[]) {
   const birthdays = days.flatMap((day) => day.birthdays).length;
-  return `พบ ${tasksIn(days)} งาน${birthdays > 0 ? ` และวันเกิด ${birthdays} คน` : ''}`;
+  return `${tasksIn(days)} งาน${birthdays > 0 ? ` และวันเกิด ${birthdays} คน` : ''}`;
 }
 
 function Month({
@@ -301,7 +301,7 @@ function Month({
       ))}
       {past.length > 0 && (
         <div className="mt-6">
-          <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${tasksIn(past)} งาน)`} open={isNarrowed}>
+          <Disclosure summary={`วันที่ผ่านมาในเดือนนี้ (${countOf(past)})`} open={isNarrowed}>
             {past.map((day) => (
               <Day key={day.date} day={day} isNarrowed={isNarrowed} />
             ))}

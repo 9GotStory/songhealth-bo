@@ -608,6 +608,17 @@ describe('filtering', () => {
     expect(await screen.findByText('ผ่านไปแล้ว')).toBeVisible();
   });
 
+  it('opens the days that have passed again when the filters change', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: answerWith([task('ผ่านไปแล้ว', '2026-12-02')]) });
+    open('?status=confirmed');
+    await user.click(await screen.findByText('วันที่ผ่านมาในเดือนนี้ (1 งาน)'));
+    expect(screen.getByText('ผ่านไปแล้ว')).not.toBeVisible();
+
+    await user.type(screen.getByRole('searchbox'), 'ผ่าน');
+    expect(screen.getByText('ผ่านไปแล้ว')).toBeVisible();
+  });
+
   it('shows everything for an address that names no real choice', async () => {
     fakeSchedule({ [DECEMBER]: everyKind() });
     open('?show=leave&status=done');
@@ -735,15 +746,45 @@ describe('birthdays', () => {
     );
   });
 
-  it('do not hold back the tasks when they fail to load, and the page says so', async () => {
-    fakeSchedule({
+  it('do not hold back the tasks when they fail to load, and load again on request', async () => {
+    const user = userEvent.setup();
+    const api = fakeSchedule({
       [DIRECTORY]: noConnection,
       [DECEMBER]: answerWith([task('ยังเห็นงาน', '2026-12-16')]),
     });
     open();
 
     expect(await rowOf('ยังเห็นงาน')).toBeInTheDocument();
-    expect(await screen.findByRole('note')).toHaveTextContent('โหลดวันเกิดไม่สำเร็จ');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('โหลดวันเกิดไม่สำเร็จ');
+    expect(alert).toHaveTextContent('ตรวจสัญญาณอินเทอร์เน็ตแล้วลองอีกครั้ง');
+
+    api[DIRECTORY] = directoryOf(FRIEND);
+    await user.click(screen.getByRole('button', { name: 'โหลดวันเกิดอีกครั้ง' }));
+    expect(await rowOf(FRIEND.name)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['?month=2027-01', 'ไม่มีรายการในเดือนมกราคม 2570'],
+    ['?month=2027-01&q=ตัวแทน', 'ไม่พบงานที่ตรงกับตัวกรอง'],
+  ])('are waited for before %s says that it holds nothing', async (search, nothing) => {
+    let answer: (response: Response) => void = () => {};
+    const waiting = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    fakeSchedule({ [DIRECTORY]: () => waiting, [JANUARY]: answerWith([]) });
+    open(search);
+
+    // Only the birthdays are still on their way.
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+    await expect(
+      screen.findByRole('heading', { name: nothing }, { timeout: 200 }),
+    ).rejects.toThrow();
+    expect(screen.getByText('กำลังโหลดตารางงาน')).toBeInTheDocument();
+
+    answer(Response.json({ staff: [birthdayOf(4, FRIEND.name, '01-05')] }));
+    expect(await rowOf(FRIEND.name)).toBeInTheDocument();
   });
 });
 
