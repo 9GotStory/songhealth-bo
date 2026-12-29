@@ -31,7 +31,7 @@ export function AssigneesField({
   staff,
   error,
 }: AssigneesFieldProps) {
-  const [moved, setMoved] = useState('');
+  const [announcement, setAnnouncement] = useState('');
   const fieldRef = useRef<HTMLFieldSetElement>(null);
   const errorId = useId();
 
@@ -85,11 +85,11 @@ export function AssigneesField({
                     count={assignees.length}
                     onMove={(to) => {
                       setAssignees(assignees.toSpliced(index, 1).toSpliced(to, 0, person));
-                      setMoved(`${person.name} อยู่ลำดับที่ ${to + 1} จาก ${assignees.length}`);
+                      setAnnouncement(`${person.name} อยู่ลำดับที่ ${to + 1} จาก ${assignees.length}`);
                     }}
                     onRemove={() => {
                       setAssignees(assignees.toSpliced(index, 1));
-                      setMoved(`เอา ${person.name} ออกแล้ว`);
+                      setAnnouncement(`เอา ${person.name} ออกแล้ว`);
                       // The row takes its button with it.
                       fieldRef.current?.focus();
                     }}
@@ -99,7 +99,7 @@ export function AssigneesField({
             </div>
           )}
           <p role="status" className="sr-only">
-            {moved}
+            {announcement}
           </p>
           <ul className="grid gap-x-6 sm:grid-cols-2">
             {staff.map(({ id, name: staffName, department }) => (

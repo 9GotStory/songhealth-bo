@@ -6,9 +6,12 @@ export interface OpenedFrom {
   schedule?: string;
 }
 
+/** Pass it on as the `state` of each link that opens a page of a Task, from the Schedule or beyond. */
 export function useOpenedFrom(): OpenedFrom {
-  const { state } = useLocation();
-  return { schedule: (state as OpenedFrom | null)?.schedule };
+  const { pathname, search, state } = useLocation();
+  return {
+    schedule: pathname === '/tasks' ? search : (state as OpenedFrom | null)?.schedule,
+  };
 }
 
 export const scheduleAddress = ({ schedule = '' }: OpenedFrom) => `/tasks${schedule}`;

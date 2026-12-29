@@ -185,6 +185,27 @@ it('opens the form of a new task from the bar on a phone and from the head of th
   }
 });
 
+it('leads back from the form to the month that the bar opened it from', async () => {
+  const user = userEvent.setup();
+  fakeApi({
+    ...signedInAs(ordinaryStaff),
+    'GET /api/tasks?month=2019-03': () => Response.json({ tasks: [], isCut: false }),
+    'GET /api/staff/directory': () => Response.json({ staff: [] }),
+    'GET /api/tasks/locations': () => Response.json({ locations: [] }),
+  });
+  renderWithProviders(<App />, ['/tasks?month=2019-03']);
+  await firstPage();
+
+  const bar = screen.getByRole('navigation', { name: 'เมนูลัด' });
+  await user.click(within(bar).getByRole('link', { name: 'เพิ่มงาน' }));
+  // Pressing it again on the form itself forgets nothing.
+  await user.click(within(bar).getByRole('link', { name: 'เพิ่มงาน' }));
+  expect(await screen.findByRole('link', { name: 'ยกเลิกการเพิ่ม' })).toHaveAttribute(
+    'href',
+    '/tasks?month=2019-03',
+  );
+});
+
 it('leads from a month to a task and back to that month', async () => {
   const user = userEvent.setup();
   const task = {

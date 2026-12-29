@@ -28,6 +28,7 @@ import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
+import { useOpenedFrom } from '@/modules/tasks/schedule-address';
 import { SchedulePage } from '@/modules/tasks/schedule-page';
 import { TaskFormPage } from '@/modules/tasks/task-form-page';
 import { TaskPage } from '@/modules/tasks/task-page';
@@ -146,6 +147,7 @@ const ADMIN_ONLY: (MenuItem & { page: ReactNode })[] = [
 function SignedInOffice({ staff }: { staff: StaffIdentity }) {
   const { pathname } = useLocation();
   const signOut = useSignOut();
+  const openedFrom = useOpenedFrom();
   // A failure belongs to the page it was shown on. A request still under way keeps its answer.
   const dropSignOutFailure = useEffectEvent(() => {
     if (signOut.isError) {
@@ -178,7 +180,7 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
         department: staff.department ?? undefined,
       }}
       menu={menu}
-      action={{ to: '/new-task', label: 'เพิ่มงาน', icon: Plus }}
+      action={{ to: '/new-task', label: 'เพิ่มงาน', icon: Plus, state: openedFrom }}
       onSignOut={() => signOut.mutate()}
       isSigningOut={signOut.isPending}
     >

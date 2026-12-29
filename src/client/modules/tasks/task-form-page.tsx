@@ -159,11 +159,11 @@ function TaskForm({ staff, locations }: TaskFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const suggestions = useId();
   const [values, setValues] = useState(EMPTY);
-  const [missing, setMissing] = useState<Problems>({});
+  const [fieldProblems, setFieldProblems] = useState<Problems>({});
 
   const change = (changes: Partial<FormValues>) =>
     setValues((current) => ({ ...current, ...changes }));
-  const problems = { ...missing, ...problemsFrom(save.error) };
+  const problems = { ...fieldProblems, ...problemsFrom(save.error) };
   const hasProblems = FIELDS.some((field) => problems[field]);
 
   /** Moves focus to the first field that something is wrong with, and tells whether there is one. */
@@ -179,7 +179,7 @@ function TaskForm({ staff, locations }: TaskFormProps) {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const found = problemsIn(values, today);
-    setMissing(found);
+    setFieldProblems(found);
     if (focusFirst(found)) {
       save.reset();
       return;

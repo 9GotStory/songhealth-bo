@@ -2,7 +2,7 @@ import { monthSchema, type MonthSchedule, type Task } from '@shared/schemas/task
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, MapPin, Plus, UsersRound, type LucideIcon } from 'lucide-react';
 import { useId, useRef, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { Disclosure } from '@/components/disclosure';
 import { MonthPicker } from '@/components/month-picker';
 import { Notice } from '@/components/notice';
@@ -19,7 +19,7 @@ import { useThaiToday } from '@/lib/use-thai-today';
 import { cn } from '@/lib/utils';
 import { monthScheduleQueryOptions } from './queries';
 import { countTasks, lengthInDays, scheduleOf, type ScheduleDay } from './schedule';
-import type { OpenedFrom } from './schedule-address';
+import { useOpenedFrom } from './schedule-address';
 import { TaskStatusBadge } from './task-status-badge';
 
 interface SchedulePageProps {
@@ -30,7 +30,7 @@ interface SchedulePageProps {
 export function SchedulePage({ viewerId }: SchedulePageProps) {
   const today = useThaiToday();
   const { params, filter } = useAddressFilters();
-  const openedFrom = useThisSchedule();
+  const openedFrom = useOpenedFrom();
   const monthRef = useRef<HTMLSelectElement>(null);
 
   const thisMonth = monthOf(today);
@@ -94,12 +94,6 @@ export function SchedulePage({ viewerId }: SchedulePageProps) {
       </div>
     </>
   );
-}
-
-/** For a page that opens from here, so that its way back leads to the same month. */
-function useThisSchedule(): OpenedFrom {
-  const { search } = useLocation();
-  return { schedule: search };
 }
 
 interface MonthProps extends SchedulePageProps {
@@ -186,7 +180,7 @@ interface TaskRowProps extends SchedulePageProps {
 
 function TaskRow({ task, date, viewerId }: TaskRowProps) {
   const titleId = useId();
-  const openedFrom = useThisSchedule();
+  const openedFrom = useOpenedFrom();
   const days = lengthInDays(task);
   const people = task.isAllStaff
     ? 'ทุกคน'
