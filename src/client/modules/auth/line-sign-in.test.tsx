@@ -18,6 +18,7 @@ import {
   refusedInLine,
   resetLiff,
   whenLiffStarts,
+  whenPageReloads,
 } from '@/test/liff';
 import { renderWithProviders } from '@/test/render';
 
@@ -58,6 +59,19 @@ function fakeWorker(answer: () => Response | Promise<Response>) {
   };
 }
 
+/** Opens the page at the window's address, and again whenever it loads anew, as a browser does. */
+function openPage() {
+  const open = () =>
+    renderWithProviders(<App />, [window.location.pathname + window.location.search]);
+  let page = open();
+  const reload = () => {
+    page.unmount();
+    page = open();
+  };
+  whenPageReloads(reload);
+  return { reload };
+}
+
 const lineButton = () => screen.findByRole('button', { name: 'เข้าใช้ด้วย LINE' });
 
 describe('opened in the LINE app', () => {
@@ -69,6 +83,24 @@ describe('opened in the LINE app', () => {
     expect(await screen.findByText('EX002')).toBeInTheDocument();
     expect(liff.init).toHaveBeenCalledWith({ liffId: LIFF_ID });
     expect(worker.tokens).toEqual([{ idToken: 'token-1' }]);
+  });
+
+  it.each([
+    ['straight away', () => window.history.replaceState(null, '', '/?liff.state=%2Fdirectory')],
+    [
+      'after LINE has asked who this is',
+      () => backFromLine('token-1', '/', { address: '/?liff.state=%2Fdirectory' }),
+    ],
+  ])('lets LIFF open the page that a link in LINE names, %s', async (_, open) => {
+    open();
+    openedInLine('token-1');
+    const worker = fakeWorker(() => worker.signsIn());
+    worker.api['GET /api/staff/directory'] = () => Response.error();
+    openPage();
+
+    expect(await screen.findByRole('heading', { name: 'ทำเนียบบุคลากร' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/directory');
+    expect(liff.init).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -131,6 +163,97 @@ describe('opened in an ordinary browser', () => {
     await user.click(await lineButton());
     await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
   });
+});
+
+describe('back from LINE with `liff.state` in the address', () => {
+  it.each([
+    ['on the page that was open', '/me?q=test&liff.state=%2Fme%3Fq%3Dtest'],
+    ['on the first page', '/?liff.state=%2Fme%3Fq%3Dtest'],
+  ])('gets in with one press after an approval, %s', async (_, address) => {
+    const user = userEvent.setup();
+    backFromLine('token-1', '/me?q=test');
+    const worker = fakeWorker(() => Response.json({ outcome: 'pending' }));
+    const { reload } = openPage();
+    await screen.findByText('คำขอผูก LINE รออนุมัติ');
+    expect(liff.isLoggedIn()).toBe(false);
+
+    worker.api['POST /api/auth/line/sign-in'] = () => worker.signsIn();
+    await user.click(await lineButton());
+    await vi.waitFor(() =>
+      expect(liff.login).toHaveBeenCalledWith({ redirectUri: 'http://localhost:3000/me?q=test' }),
+    );
+    backFromLine('token-2', '/me?q=test', { address });
+    reload();
+
+    expect(await screen.findByText('EX002')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe('/me?q=test');
+    expect(liff.login).toHaveBeenCalledTimes(1);
+    expect(liff.isLoggedIn()).toBe(false);
+  });
+});
+
+describe('back from LINE without what signing in needs', () => {
+  const expectAdvice = async () => {
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('กลับจาก LINE แล้วยังเข้าใช้ไม่ได้');
+    expect(alert).toHaveTextContent(
+      'กดเข้าใช้ด้วย LINE อีกครั้ง ถ้ายังกลับมาหน้านี้ ให้เปิดระบบจากแอป LINE หรือใช้เบราว์เซอร์อื่น',
+    );
+    expect(alert).toHaveFocus();
+  };
+
+  it('says so when LIFF gets no token, and leaves for LINE only when asked to', async () => {
+    const user = userEvent.setup();
+    backFromLine(null, '/me?q=test');
+    fakeWorker(() => Response.error());
+    openPage();
+
+    await expectAdvice();
+    expect(liff.login).not.toHaveBeenCalled();
+    expect(liff.isLoggedIn()).toBe(false);
+    expect(window.location.search).toBe('?q=test');
+
+    await user.click(await lineButton());
+    await vi.waitFor(() => expect(liff.login).toHaveBeenCalledTimes(1));
+  });
+
+  it('says so once when the page opens anew without an answer from LINE', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('was-signed-in', '1');
+    fakeWorker(() => Response.error());
+    const { reload } = openPage();
+    await user.click(await lineButton());
+    await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
+
+    reload();
+    await expectAdvice();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(await lineButton()).toBeEnabled();
+
+    reload();
+    await lineButton();
+    expect(screen.queryByText('กลับจาก LINE แล้วยังเข้าใช้ไม่ได้')).not.toBeInTheDocument();
+  });
+});
+
+it('forgets the trip to LINE once another tab has signed the person in', async () => {
+  const user = userEvent.setup();
+  const worker = fakeWorker(() => Response.error());
+  const { reload } = openPage();
+  await user.click(await lineButton());
+  await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
+
+  worker.signsIn();
+  reload();
+  await screen.findByText('EX002');
+  worker.api['POST /api/auth/sign-out'] = () => {
+    worker.api['GET /api/auth/session'] = signInRequired;
+    return new Response(null, { status: 204 });
+  };
+  await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+
+  expect(await lineButton()).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 describe('an account that gets no session', () => {
@@ -254,12 +377,18 @@ it('lets someone who refused in LINE try again', async () => {
 it('offers the button again to someone who comes back from LINE with the Back button', async () => {
   const user = userEvent.setup();
   fakeWorker(() => Response.error());
-  renderWithProviders(<App />);
+  const { reload } = openPage();
   await user.click(await lineButton());
   await vi.waitFor(() => expect(liff.login).toHaveBeenCalled());
 
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('ยังไม่ได้อนุญาตใน LINE');
   expect(await lineButton()).toBeEnabled();
+
+  // The trip is over, so a page that opens later has nothing to say about it.
+  reload();
+  expect(await lineButton()).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 describe('in the LINE app, after an earlier session', () => {

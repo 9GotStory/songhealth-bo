@@ -5,6 +5,10 @@ const state = {
   inClient: false,
   /** The ID token that LIFF holds. `null` when it holds none. */
   idToken: null as string | null,
+  /** What LINE gives for the code in the address. `null` when LIFF cannot ask for it. */
+  tokenForCode: null as string | null,
+  /** Loads the page again, at the address that the window has by then. */
+  reload: () => {},
   init: async (): Promise<void> => {},
 };
 
@@ -15,6 +19,16 @@ export const liff = {
   init: vi.fn<(config: { liffId: string }) => Promise<void>>(async () => {
     const query = new URLSearchParams(window.location.search);
     await state.init();
+    if (query.has('code') && state.idToken === null) {
+      state.idToken = state.tokenForCode;
+    }
+    // `init` keeps the token, then loads the page that `liff.state` names, and never ends.
+    const page = query.get('liff.state');
+    if (page !== null) {
+      window.history.replaceState(null, '', new URL(page, window.location.origin));
+      state.reload();
+      await leaves();
+    }
     // In some Android browsers, `init` of someone back from LINE never ends without this parameter.
     if (query.has('liffClientId') && !query.has('liffIsEscapedFromApp')) {
       await leaves();
@@ -42,11 +56,25 @@ export function openedInLine(idToken: string) {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APP);
 }
 
-/** The page is open in an ordinary browser, back from LINE's own sign-in page. */
-export function backFromLine(idToken: string, path = '/') {
-  state.idToken = idToken;
-  const query = 'code=one-time&state=abc&liffClientId=1234567890&liffRedirectUri=https%3A%2F%2Fx';
-  window.history.replaceState(null, '', `${path}${path.includes('?') ? '&' : '?'}${query}`);
+/**
+ * The page is open in an ordinary browser, back from LINE's own sign-in page. `null` when LIFF has lost
+ * what it needs to get the token. `path` is the page that was open before.
+ */
+export function backFromLine(
+  idToken: string | null,
+  path = '/',
+  {
+    address = path,
+  }: { /** Where LINE sends the person, before it adds the answer. */ address?: string } = {},
+) {
+  state.tokenForCode = idToken;
+  const query = new URLSearchParams({
+    code: 'one-time',
+    state: 'abc',
+    liffClientId: '1234567890',
+    liffRedirectUri: window.location.origin + path,
+  });
+  window.history.replaceState(null, '', `${address}${address.includes('?') ? '&' : '?'}${query}`);
 }
 
 /** The page is open in an ordinary browser that still holds the token of whoever used it before. */
@@ -67,8 +95,19 @@ export function whenLiffStarts(init: () => Promise<void>) {
   state.init = init;
 }
 
+/** What a browser does when LIFF loads another page, or the same one again. */
+export function whenPageReloads(reload: () => void) {
+  state.reload = reload;
+}
+
 export function resetLiff() {
-  Object.assign(state, { inClient: false, idToken: null, init: async () => {} });
+  Object.assign(state, {
+    inClient: false,
+    idToken: null,
+    tokenForCode: null,
+    reload: () => {},
+    init: async () => {},
+  });
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/');
 }

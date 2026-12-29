@@ -4,9 +4,12 @@ import { Button } from '@/components/ui/button';
 import { failureAdvice, hasErrorCode } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
 import {
+  forgetTripToLine,
+  hasLeftForLine,
   hasReturnedFromLine,
   isInLineApp,
   LineCancelledError,
+  LineReturnError,
   LineUnavailableError,
 } from '@/lib/line';
 import { cn } from '@/lib/utils';
@@ -26,15 +29,18 @@ export function LineSignIn() {
   const hasStarted = useRef(false);
   /** Set once LINE has said whose account it is and the Worker gave it no session. */
   const [account, setAccount] = useState<(AccountView & { key: string }) | null>(null);
-  const [expiry, setExpiry] = useState<Error | null>(null);
-  const error = signIn.error ?? expiry;
+  /** What went wrong other than in signing in: a trip to LINE without an answer, or an expired token. */
+  const [otherError, setOtherError] = useState<Error | null>(() =>
+    !startsByItself && hasLeftForLine() ? new LineReturnError() : null,
+  );
+  const error = signIn.error ?? otherError;
 
   // A new key each time, so that what follows an answer starts afresh and takes the focus.
   const show = (known: AccountView) => setAccount({ ...known, key: crypto.randomUUID() });
 
   const enter = (renew: boolean) => {
     setAccount(null);
-    setExpiry(null);
+    setOtherError(null);
     withdraw.reset();
     signIn.mutate(
       { renew },
@@ -56,18 +62,23 @@ export function LineSignIn() {
     }
   }, [startsByItself]);
 
+  // Whatever the trip to LINE brought, the next page that opens has nothing to say about it.
+  useEffect(() => {
+    forgetTripToLine();
+  }, []);
+
   const requestProps = account && {
     account,
     onChange: (status: AccountStatus) => show({ idToken: account.idToken, ...status }),
     onExpired: (error: Error) => {
       setAccount(null);
-      setExpiry(error);
+      setOtherError(error);
     },
   };
 
   return (
     <Fragment key={account?.key}>
-      {signIn.isIdle && !startsByItself && <SessionEndedNotice />}
+      {signIn.isIdle && !startsByItself && !error && <SessionEndedNotice />}
       {error && <FailureNotice error={error} />}
       {account && (
         <Notice tone={account.notice.tone} title={account.notice.title} ref={focusOnMount}>
@@ -115,6 +126,13 @@ function FailureNotice({ error }: { error: Error }) {
     return (
       <Notice tone="error" title="ยังไม่ได้อนุญาตใน LINE" ref={focusOnMount}>
         กดเข้าใช้ด้วย LINE อีกครั้ง แล้วเลือกอนุญาตในหน้าของ LINE
+      </Notice>
+    );
+  }
+  if (error instanceof LineReturnError) {
+    return (
+      <Notice tone="error" title="กลับจาก LINE แล้วยังเข้าใช้ไม่ได้" ref={focusOnMount}>
+        กดเข้าใช้ด้วย LINE อีกครั้ง ถ้ายังกลับมาหน้านี้ ให้เปิดระบบจากแอป LINE หรือใช้เบราว์เซอร์อื่น
       </Notice>
     );
   }
