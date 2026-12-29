@@ -193,7 +193,7 @@ finish() {
 
 # ──────────────────────────────────────────────────────────────────────────
 # STAGES: sets up Google Drive for Staging. The System Owner runs it with the
-# Gmail account of the organization; items 91, 134 and 147 of
+# Google account that will hold the files; items 91, 134, 147 and 148 of
 # docs/discovery/decisions.md. It also replaces the values when they stop
 # working or may have leaked: docs/secret-rotation.md.
 # Keep every stage inside run_wizard and the last line as is: bash then parses
@@ -377,7 +377,7 @@ if [[ -n "$had_folder" ]] || confirm "เคยสร้าง project ของ
   has_project=yes
   say "สร้าง client ใหม่ใน project เดิม เพราะ Google แสดง Client secret ครั้งเดียว"
   open_url "$CLIENTS_PAGE"
-  step "มุมขวาบนต้องเป็นบัญชี Gmail ของหน่วยงาน"
+  step "มุมขวาบนต้องเป็นบัญชี Google ที่ใช้สร้าง project ของ Staging"
   step "ช่องเลือก project ด้านบน: เลือก project ของ Staging อันเดิม"
   warn "อย่าสร้าง project ใหม่ แอปของ project ใหม่อาจเปิดไฟล์ที่แนบไว้แล้วไม่ได้"
   step "กด Create client แล้วเลือก Application type: Desktop app"
@@ -387,8 +387,8 @@ else
   say "ขั้นนี้สร้าง project ของ Staging พร้อมแอปชนิด Personal และ client ในหน้าเดียว"
   warn "ชนิด Personal ใช้ได้เฉพาะบัญชีที่สร้าง และเปลี่ยนชนิดภายหลังไม่ได้"
   open_url "https://console.cloud.google.com/auth/overview/personal?clientType=desktop"
-  step "มุมขวาบนต้องเป็นบัญชี Gmail ของหน่วยงาน ถ้าไม่ใช่ ให้สลับบัญชีก่อน"
-  confirm "หน้าจอเป็นบัญชี Gmail ของหน่วยงานแล้วใช่ไหม" || stop "ยังไม่ได้สร้าง project"
+  step "มุมขวาบนต้องเป็นบัญชี Google ที่จะใช้เก็บไฟล์ของ Staging ถ้าไม่ใช่ ให้สลับบัญชีก่อน"
+  confirm "หน้าจอเป็นบัญชีที่จะใช้เก็บไฟล์ของ Staging แล้วใช่ไหม" || stop "ยังไม่ได้สร้าง project"
   step "ถ้ามีช่อง Personal mode project ให้เลือก Create a new project"
   step "ถ้าหน้าจอให้ตั้งชื่อ project หรือ client ใส่ songhealth-bo-staging"
   step "Application type: Desktop app"
@@ -433,7 +433,7 @@ fi
 # ── 5 ─────────────────────────────────────────────────────────────────────
 stage "ขอ refresh token"
 say "หน้าของ Google จะเปิดขึ้นมา"
-step "เลือกบัญชี Gmail ของหน่วยงาน แล้วกดอนุญาต"
+step "เลือกบัญชี Google เดียวกับที่สร้าง project แล้วกดอนุญาต"
 step "เมื่อขึ้นว่าเสร็จแล้ว กลับมาที่หน้าจอนี้"
 note "ถ้า Google แสดงข้อผิดพลาดแทน เปิดที่อยู่ข้างล่างนี้ในเบราว์เซอร์อีกครั้ง สคริปต์รอ 10 นาที"
 try_again authorize
@@ -445,7 +445,7 @@ stage "โฟลเดอร์ของ Staging"
 local account=""
 try_again find_folder
 say "บัญชี Google ที่จะเก็บไฟล์: $account"
-sure "เป็นบัญชี Gmail ของหน่วยงานใช่ไหม" || stop "ใช้บัญชีผิด ยังไม่ได้เปลี่ยนค่าลับของ Worker"
+sure "เป็นบัญชีที่จะใช้เก็บไฟล์ของ Staging ใช่ไหม" || stop "ใช้บัญชีผิด ยังไม่ได้เปลี่ยนค่าลับของ Worker"
 if [[ -n "$folder_id" ]]; then
   ok "ใช้โฟลเดอร์ของ Staging ที่มีอยู่แล้ว"
 else
