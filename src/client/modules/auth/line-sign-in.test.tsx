@@ -175,6 +175,7 @@ describe('back from LINE with `liff.state` in the address', () => {
     const worker = fakeWorker(() => Response.json({ outcome: 'pending' }));
     const { reload } = openPage();
     await screen.findByText('คำขอผูก LINE รออนุมัติ');
+    expect(liff.isLoggedIn()).toBe(false);
 
     worker.api['POST /api/auth/line/sign-in'] = () => worker.signsIn();
     await user.click(await lineButton());
@@ -209,6 +210,7 @@ describe('back from LINE without what signing in needs', () => {
 
     await expectAdvice();
     expect(liff.login).not.toHaveBeenCalled();
+    expect(liff.isLoggedIn()).toBe(false);
     expect(window.location.search).toBe('?q=test');
 
     await user.click(await lineButton());

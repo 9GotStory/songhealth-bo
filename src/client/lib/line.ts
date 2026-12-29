@@ -55,7 +55,10 @@ const isLiffOrder = (name: string) => name.startsWith('liff.');
 
 type Page = { pathname: string; search: string };
 
-/** The page that was open before the person left for LINE. LINE may send them back to another one. */
+/**
+ * The page that was open before the person left for LINE, which may send them back to another one. In the
+ * LINE app, LIFF itself opens the page that a link names.
+ */
 function pageBeforeLine(query: URLSearchParams): Page | null {
   const address = query.get('liffRedirectUri');
   if (address === null || isInLineApp() || !URL.canParse(address)) {
@@ -66,7 +69,7 @@ function pageBeforeLine(query: URLSearchParams): Page | null {
 }
 
 /** The page that an address stands for, without what LINE did to the address. */
-export function withoutLine({ pathname, search }: Page): Page {
+export function pageWithoutLine({ pathname, search }: Page): Page {
   const query = new URLSearchParams(search);
   const isBack = isBackFromLine(query);
   const before = isBack ? pageBeforeLine(query) : null;
@@ -88,13 +91,14 @@ export const hasReturnedFromLine = () =>
   isBackFromLine(new URLSearchParams(window.location.search));
 
 // Remembers in this tab that the page left for LINE, so a page that opens without an answer can say so.
-// It holds no token and no personal data.
+// It holds no token and no personal data. The sign-in page that opens next forgets it, as do the Back
+// button that brings the old page back, and a session from another tab.
 const LEFT_FOR_LINE_KEY = 'left-for-line';
 
 const rememberTripToLine = () => attempt(() => sessionStorage.setItem(LEFT_FOR_LINE_KEY, '1'));
 export const forgetTripToLine = () => attempt(() => sessionStorage.removeItem(LEFT_FOR_LINE_KEY));
 
-/** This tab left an ordinary browser's page for LINE, and the page has opened anew since. */
+/** This tab has left for LINE from an ordinary browser, and no page has dealt with it since. */
 export const hasLeftForLine = () =>
   !isInLineApp() && attempt(() => sessionStorage.getItem(LEFT_FOR_LINE_KEY)) === '1';
 
@@ -105,7 +109,7 @@ function replaceAddress({ pathname, search }: Page) {
 /** Must wait until LIFF has started, which reads these parameters. */
 function cleanAddress() {
   const { pathname, search } = window.location;
-  const clean = withoutLine({ pathname, search });
+  const clean = pageWithoutLine({ pathname, search });
   if (clean.pathname !== pathname || clean.search !== search) {
     replaceAddress(clean);
   }

@@ -8,7 +8,6 @@ const WAS_SIGNED_IN_KEY = 'was-signed-in';
 // Remembers in this tab that the person signed out, so the LINE app does not sign them in again by
 // itself. Opening the system from LINE anew starts without it.
 const SIGNED_OUT_KEY = 'signed-out';
-
 // Without storage, the explanation is lost, and the LINE app signs people in again by itself even after
 // they sign out.
 
