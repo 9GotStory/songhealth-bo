@@ -230,11 +230,26 @@ stop() {
   exit 1
 }
 
+# sure "question" is confirm for the stages where "no" loses the client's values: Enter alone
+# asks again, so one press too many does not end the run.
+sure() {
+  local reply
+  while true; do
+    printf "  %s? %s%s [y/n] " "$YELLOW" "$1" "$RESET"
+    read -r reply || return 1
+    case "$reply" in
+      [Yy]*) return 0 ;;
+      [Nn]*) return 1 ;;
+    esac
+    warn "พิมพ์ y หรือ n"
+  done
+}
+
 # try_again COMMAND... repeats a step that can fail for a while, so that the values already
 # captured are not lost with it.
 try_again() {
   until "$@"; do
-    confirm "ลองอีกครั้งไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker"
+    sure "ลองอีกครั้งไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker"
   done
 }
 
@@ -280,13 +295,18 @@ authorize() {
   return "$status"
 }
 
-look() {
+# find_folder sets $account, and $folder_id when the folder of Staging exists.
+find_folder() {
   local found
-  found=$(google look) || return 1
+  found=$(google find-folder) || return 1
   { IFS= read -r account; IFS= read -r folder_id || true; } <<< "$found"
 }
 
-add_folder() { folder_id=$(google add-folder); }
+# add_folder looks again first: an earlier try may have created the folder without hearing back.
+add_folder() {
+  find_folder || return 1
+  [[ -n "$folder_id" ]] || folder_id=$(google add-folder)
+}
 try_drive() { google try; }
 
 put_secrets() {
@@ -415,7 +435,7 @@ stage "ขอ refresh token"
 say "หน้าของ Google จะเปิดขึ้นมา"
 step "เลือกบัญชี Gmail ของหน่วยงาน แล้วกดอนุญาต"
 step "เมื่อขึ้นว่าเสร็จแล้ว กลับมาที่หน้าจอนี้"
-note "ถ้า Google แสดงข้อผิดพลาดแทน กด Ctrl-C แล้วรันสคริปต์นี้ใหม่"
+note "ถ้า Google แสดงข้อผิดพลาดแทน เปิดที่อยู่ข้างล่างนี้ในเบราว์เซอร์อีกครั้ง สคริปต์รอ 10 นาที"
 try_again authorize
 ok "ได้ refresh token ที่ใช้ได้เฉพาะขอบเขต drive.file"
 next
@@ -423,9 +443,9 @@ next
 # ── 6 ─────────────────────────────────────────────────────────────────────
 stage "โฟลเดอร์ของ Staging"
 local account=""
-try_again look
+try_again find_folder
 say "บัญชี Google ที่จะเก็บไฟล์: $account"
-confirm "เป็นบัญชี Gmail ของหน่วยงานใช่ไหม" || stop "ใช้บัญชีผิด ยังไม่ได้เปลี่ยนค่าลับของ Worker"
+sure "เป็นบัญชี Gmail ของหน่วยงานใช่ไหม" || stop "ใช้บัญชีผิด ยังไม่ได้เปลี่ยนค่าลับของ Worker"
 if [[ -n "$folder_id" ]]; then
   ok "ใช้โฟลเดอร์ของ Staging ที่มีอยู่แล้ว"
 else
@@ -433,7 +453,7 @@ else
     warn "token ใหม่ไม่เห็นโฟลเดอร์ของ Staging ที่ใช้อยู่"
     say "โฟลเดอร์อาจอยู่ในถังขยะ หรือ client นี้อยู่คนละ project กับของเดิม"
     say "ถ้าใช้โฟลเดอร์ใหม่ ไฟล์ที่แนบไว้แล้วอาจเปิดไม่ได้"
-    confirm "สร้างโฟลเดอร์ใหม่แทนเลยไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker ค่าเดิมยังอยู่"
+    sure "สร้างโฟลเดอร์ใหม่แทนเลยไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker ค่าเดิมยังอยู่"
   fi
   try_again add_folder
   ok "สร้างโฟลเดอร์ SongHealth Office Staging แล้ว"
@@ -453,7 +473,7 @@ stage "ค่าลับของ Worker"
 say "ใส่ค่าทั้งสี่ลง $WORKER พร้อมกัน"
 for name in $SECRETS; do step "$name"; done
 [[ -n "$had_folder" ]] && warn "ค่าเดิมใน Worker จะถูกแทน"
-confirm "ใส่เลยไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker"
+sure "ใส่เลยไหม" || stop "ยังไม่ได้เปลี่ยนค่าลับของ Worker"
 try_again put_secrets
 
 finish

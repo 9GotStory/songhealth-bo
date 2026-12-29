@@ -36,9 +36,11 @@ interface Google {
     asked: Record<string, string>;
   };
   driveEnabled: boolean;
-  down: boolean;
   refusesUploads: boolean;
   damagesFiles: boolean;
+  cutsDownloads: boolean;
+  /** Drive does not move a folder to the trash. */
+  keepsFolders: boolean;
   files: Record<string, DriveFile>;
   uploads: Record<string, unknown>;
   requests: string[];
@@ -82,9 +84,10 @@ function createProject({
     refreshToken,
     consent: { allowed: true, forged: false, code: 'example-code', scope, asked: {} },
     driveEnabled: true,
-    down: false,
     refusesUploads: false,
     damagesFiles: false,
+    cutsDownloads: false,
+    keepsFolders: false,
     files: {},
     uploads: {},
     requests: [],
@@ -144,6 +147,15 @@ describe.concurrent('setup-google-drive.sh: first run', () => {
     });
     expect(project.state().calls.at(-1)).toContain('--worker songhealth-bo-staging');
     expect(screen).toContain('Setup complete');
+    expect(status).toBe(0);
+  });
+
+  it('keeps the values when the System Owner presses Enter once too often', async () => {
+    const project = createProject();
+
+    const { status } = await project.run(...toDriveTest, enter, enter, enter, 'y');
+
+    expect(Object.keys(project.workerSecrets())).toHaveLength(4);
     expect(status).toBe(0);
   });
 
@@ -317,6 +329,12 @@ describe.concurrent('setup-google-drive.sh: Google refuses', () => {
       },
     ],
     [
+      'cuts a download short',
+      (google) => {
+        google.cutsDownloads = true;
+      },
+    ],
+    [
       'gives back another content',
       (google) => {
         google.damagesFiles = true;
@@ -325,9 +343,26 @@ describe.concurrent('setup-google-drive.sh: Google refuses', () => {
   ])('keeps the values out of the Worker when Drive %s', async (_, change) => {
     const project = createProject({ google: change });
 
-    expect((await project.run(...toDriveTest, 'n', 'y')).status).toBe(1);
+    const { status, screen } = await project.run(...toDriveTest, 'n', 'y');
+
+    expect(status).toBe(1);
+    expect(screen).not.toContain('Error');
     expect(project.workerSecrets()).toEqual({});
     expect(testFilesOf(project.google())[0]).toMatchObject({ trashed: true });
+  });
+
+  it('does not call the test complete while its folder is still there', async () => {
+    const project = createProject({
+      google: (google) => {
+        google.keepsFolders = true;
+      },
+    });
+
+    const { status, screen } = await project.run(...toDriveTest, 'n', 'y');
+
+    expect(screen).toContain('ลบเองใน Google Drive');
+    expect(status).toBe(1);
+    expect(project.workerSecrets()).toEqual({});
   });
 });
 
@@ -371,6 +406,21 @@ describe.concurrent('setup-google-drive.sh: runs again', () => {
     await project.run(...signIn, 'y', ...toNewFolder.slice(3), 'y');
 
     expect(foldersOf(project.google())).toHaveLength(1);
+  });
+
+  it('does not choose between two folders of Staging', async () => {
+    const project = createProject({
+      workerSecrets: oldValues,
+      google: (google) => {
+        google.files = { 'old-folder-id': stagingFolder, 'restored-folder-id': stagingFolder };
+      },
+    });
+
+    const { status, screen } = await project.run(...toNewFolder, 'n');
+
+    expect(screen).toContain('พบโฟลเดอร์ของ Staging 2 โฟลเดอร์');
+    expect(status).toBe(1);
+    expect(project.workerSecrets()).toEqual(oldValues);
   });
 
   it('keeps the old values when the new token does not see the folder', async () => {

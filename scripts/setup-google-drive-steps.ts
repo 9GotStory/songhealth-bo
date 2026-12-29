@@ -29,9 +29,12 @@ interface Values {
   folderId: string;
 }
 
-async function ask(url: string, init: RequestInit = {}, seconds = 30): Promise<Response> {
+/** Reads the whole answer too, so a connection that drops halfway is also a `Stop`. */
+async function send(url: string, init: RequestInit = {}, seconds = 30): Promise<Response> {
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(seconds * 1000) });
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(seconds * 1000) });
+    const { status, headers } = response;
+    return new Response(await response.arrayBuffer(), { status, headers });
   } catch {
     throw new Stop('Google ไม่ตอบ ตรวจอินเทอร์เน็ตของเครื่องนี้');
   }
@@ -39,7 +42,7 @@ async function ask(url: string, init: RequestInit = {}, seconds = 30): Promise<R
 
 /** Asks Google for tokens. The answer to a refusal never holds a secret, but only its code is shown. */
 async function requestTokens(form: Record<string, string>) {
-  const response = await ask('https://oauth2.googleapis.com/token', {
+  const response = await send('https://oauth2.googleapis.com/token', {
     method: 'POST',
     body: new URLSearchParams(form),
   });
@@ -154,7 +157,7 @@ async function openDrive({ clientId, clientSecret, refreshToken }: Values): Prom
   return async (url, init, seconds) => {
     const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${accessToken}`);
-    const response = await ask(url, { ...init, headers }, seconds);
+    const response = await send(url, { ...init, headers }, seconds);
     if (!response.ok) throw await refusal(response);
     return response;
   };
@@ -182,7 +185,7 @@ async function moveToTrash(drive: DriveRequest, id: string) {
 }
 
 /** Prints the address of the Google account, then the ID of the folder, or an empty line. */
-async function look(values: Values) {
+async function findFolder(values: Values) {
   const drive = await openDrive(values);
   const about = await drive('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)');
   const { user } = (await about.json()) as { user: { emailAddress: string } };
@@ -192,11 +195,15 @@ async function look(values: Values) {
       'trashed=false',
       `appProperties has { key='${FOLDER_MARK.key}' and value='${FOLDER_MARK.value}' }`,
     ].join(' and '),
-    orderBy: 'createdTime',
     fields: 'files(id)',
   });
   const found = await drive(`${FILES}?${query}`);
   const { files } = (await found.json()) as { files: { id: string }[] };
+  if (files.length > 1) {
+    throw new Stop(
+      `พบโฟลเดอร์ของ Staging ${files.length} โฟลเดอร์ เก็บอันที่มีไฟล์แนบ แล้วย้ายอันอื่นลงถังขยะใน Google Drive`,
+    );
+  }
   console.log(user.emailAddress);
   console.log(files[0]?.id ?? '');
 }
@@ -237,6 +244,14 @@ async function tryDrive(values: Values) {
   const drive = await openDrive(values);
   done('ใช้ refresh token ขอ access token ได้');
   const folder = await createFolder(drive, { name: folderName, parents: [values.folderId] });
+  const cleanUp = async () => {
+    try {
+      await moveToTrash(drive, folder);
+    } catch (error) {
+      console.error(`  ⚠ ย้ายโฟลเดอร์ "${folderName}" ลงถังขยะไม่ได้ ลบเองใน Google Drive`);
+      throw error;
+    }
+  };
   try {
     done('สร้างโฟลเดอร์ย่อยได้');
     const file = await uploadTestFile(drive, folder, content);
@@ -247,12 +262,13 @@ async function tryDrive(values: Values) {
     }
     done('อ่านไฟล์กลับมาได้ครบและตรงกัน');
     await moveToTrash(drive, file);
-    done('ย้ายไฟล์ทดสอบลงถังขยะได้');
-  } finally {
-    await moveToTrash(drive, folder).catch(() => {
-      console.error(`  ⚠ ย้ายโฟลเดอร์ "${folderName}" ลงถังขยะไม่ได้ ลบเองใน Google Drive`);
-    });
+  } catch (error) {
+    // The first problem is the one to report.
+    await cleanUp().catch(() => {});
+    throw error;
   }
+  await cleanUp();
+  done('ย้ายไฟล์ทดสอบและโฟลเดอร์ย่อยลงถังขยะได้');
 }
 
 /** Prints the request that changes the four secrets together, so the Worker never has half of them. */
@@ -272,7 +288,7 @@ function printSecrets({ clientId, clientSecret, refreshToken, folderId }: Values
 
 const steps: Record<string, (values: Values) => void | Promise<void>> = {
   authorize,
-  look,
+  'find-folder': findFolder,
   'add-folder': addFolder,
   try: tryDrive,
   'print-secrets': printSecrets,

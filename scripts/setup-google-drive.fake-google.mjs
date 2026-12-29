@@ -81,10 +81,16 @@ async function drive(state, method, url, request) {
   if (url.pathname.endsWith('/about')) return json({ user: { emailAddress: state.email } });
   if (method === 'POST') return json({ id: addFile(state, await request.json()) });
   if (method === 'PATCH') {
+    if (state.keepsFolders && state.files[id].mimeType) return refused(500, 'backendError');
     Object.assign(state.files[id], await request.json());
     return json({ id, trashed: state.files[id].trashed });
   }
-  if (method === 'GET' && id) return new Response(fs.readFileSync(contentOf(id)));
+  if (method === 'GET' && id) {
+    const content = fs.readFileSync(contentOf(id));
+    if (!state.cutsDownloads) return new Response(content);
+    const cut = (controller) => controller.error(new TypeError('terminated'));
+    return new Response(new ReadableStream({ pull: cut }));
+  }
   if (method === 'GET') {
     const terms = url.searchParams.get('q').split(' and appProperties has ');
     const [, key, value] = /^\{ key='(.+)' and value='(.+)' \}$/.exec(terms[1]);
@@ -103,7 +109,6 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname === '127.0.0.1') return realFetch(request);
 
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  if (state.down) throw new TypeError('fetch failed');
   const answer =
     request.url === 'https://oauth2.googleapis.com/token'
       ? token(state, new URLSearchParams(await request.text()))
