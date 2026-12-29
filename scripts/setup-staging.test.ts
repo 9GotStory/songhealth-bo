@@ -1,17 +1,13 @@
 // @vitest-environment node
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { text } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { filesOf, installWizard, removeWizards, scriptsDir } from './wizard.fixture.ts';
 
 // Every call to a fake tool starts Node. Two wizards at a time keep this file quick
 // without starving the page tests that run beside it.
 vi.setConfig({ testTimeout: 60_000, maxConcurrency: 2 });
 
-const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const accountId = 'a'.repeat(32);
 const databaseId = '11111111-2222-4333-8444-555555555555';
 
@@ -55,31 +51,7 @@ interface State {
   main: Record<string, string>;
 }
 
-const tempDirs: string[] = [];
-
 function createProject(change: (state: State) => void = () => {}, config = emptyConfig) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-staging-test-'));
-  tempDirs.push(dir);
-  const bin = path.join(dir, 'bin');
-  const project = path.join(dir, 'project');
-  fs.mkdirSync(bin);
-  fs.mkdirSync(path.join(project, 'scripts'), { recursive: true });
-  fs.mkdirSync(path.join(project, 'node_modules'));
-  fs.copyFileSync(
-    path.join(scriptsDir, 'setup-staging.sh'),
-    path.join(project, 'scripts', 'setup-staging.sh'),
-  );
-  fs.writeFileSync(path.join(project, 'cloudflare.config.ts'), config);
-
-  fs.copyFileSync(
-    path.join(scriptsDir, 'setup-staging.fake-tools.mjs'),
-    path.join(bin, 'fake.mjs'),
-  );
-  for (const tool of ['pnpm', 'gh', 'git', 'curl', 'sleep', 'wslview']) {
-    const run = `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'fake.mjs')}" ${tool} "$@"\n`;
-    fs.writeFileSync(path.join(bin, tool), run, { mode: 0o755 });
-  }
-
   const state: State = {
     calls: [],
     cloudflare: {
@@ -102,29 +74,16 @@ function createProject(change: (state: State) => void = () => {}, config = empty
     main: {},
   };
   change(state);
-  const stateFile = path.join(bin, 'state.json');
-  fs.writeFileSync(stateFile, JSON.stringify(state));
-
+  const fakes = 'setup-staging.fake-tools.mjs';
+  const project = installWizard({
+    scripts: ['setup-staging.sh'],
+    files: { 'cloudflare.config.ts': config },
+    tools: { pnpm: fakes, gh: fakes, git: fakes, curl: fakes, sleep: fakes, wslview: fakes },
+    state,
+  });
   return {
-    dir: project,
-    state: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')) as State,
-    config: () => fs.readFileSync(path.join(project, 'cloudflare.config.ts'), 'utf8'),
-    // Each answer is one line that the System Owner types. The wizard stops when they run out.
-    run: async (...answers: string[]) => {
-      const wizard = spawn('bash', [path.join(project, 'scripts', 'setup-staging.sh')], {
-        cwd: os.tmpdir(),
-        env: {
-          PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
-          HOME: dir,
-        },
-      });
-      const status = new Promise<number | null>((resolve) => wizard.on('close', resolve));
-      // The wizard can stop before it reads every answer.
-      wizard.stdin.on('error', () => {});
-      wizard.stdin.end(answers.map((answer) => `${answer}\n`).join(''));
-      const [stdout, stderr] = await Promise.all([text(wizard.stdout), text(wizard.stderr)]);
-      return { status: await status, screen: stdout + stderr };
-    },
+    ...project,
+    config: () => fs.readFileSync(path.join(project.dir, 'cloudflare.config.ts'), 'utf8'),
   };
 }
 
@@ -142,11 +101,7 @@ function callsOf(project: Project, start: string) {
   return project.state().calls.filter((call) => call.startsWith(start));
 }
 
-afterAll(() => {
-  while (tempDirs.length > 0) {
-    fs.rmSync(tempDirs.pop() ?? '', { recursive: true, force: true });
-  }
-});
+afterAll(removeWizards);
 
 const enter = '';
 const signIn = [enter, 'y'];
@@ -254,15 +209,6 @@ function deployed(state: State) {
   mainReady(state);
   state.github.variables['repository/ENABLE_CLOUDFLARE_DEPLOY'] = 'true';
   state.worker.deployed = true;
-}
-
-/** Every place inside the project where the wizard could have left a value. */
-function filesOf(project: Project): string {
-  return fs
-    .readdirSync(project.dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8'))
-    .join('\n');
 }
 
 describe.concurrent('setup-staging.sh: GitHub Environment', () => {

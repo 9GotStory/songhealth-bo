@@ -13,7 +13,7 @@ Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making archite
 - `src/shared/` — Runtime-agnostic Zod schemas and shared types (no React, DOM, or Worker imports).
 - `migrations/` — D1 SQL migrations (`0001_*.sql`), applied with `cf d1 migrations apply`.
 - `cloudflare.config.ts` — Worker configuration for every environment, selected with `--mode` (`docs/adr/0004-cloudflare-config-and-cf-cli.md`).
-- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), the wizard that the System Owner runs to set up Staging (`setup-staging.sh`; never run it yourself), the command that sets the first admin or recovers access (`set-admin.ts`; run it yourself with `local` only), and project rename script (`init-project.mjs`, already used; see `README.md`).
+- `scripts/` — Local seed SQL (`seed.sql`), `Deployment Preflight` script (`deployment-preflight.mjs`), the wizards that the System Owner runs to set up Staging (`setup-staging.sh`) and its Google Drive (`setup-google-drive.sh`; never run either yourself), the command that sets the first admin or recovers access (`set-admin.ts`; run it yourself with `local` only), and project rename script (`init-project.mjs`, already used; see `README.md`).
 - `DESIGN.md` — The look, page patterns, Thai wording and accessibility criteria; read it before any web page work. Its values live in `src/client/index.css`, and `pnpm dev` shows samples at `/design`.
 - `docs/adr/` — Architecture Decision Records.
 - `docs/agents/` — Repository Matt Pocock agent configuration (issue tracker, triage labels, domain docs).
