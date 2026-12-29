@@ -1,11 +1,14 @@
+import type { StaffDirectoryEntry } from '@shared/schemas/staff';
 import type { MonthSchedule, Task } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { useLocation } from 'react-router';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { Link, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { openFilters } from '@/test/filters';
 import { renderWithProviders } from '@/test/render';
+import { scheduleAddress, useOpenedFrom } from './schedule-address';
 import { SchedulePage } from './schedule-page';
 
 // Still Tuesday 15 December in UTC, and already Wednesday the 16th in Thailand.
@@ -49,6 +52,26 @@ const answerWith =
   () =>
     Response.json({ tasks, isCut });
 
+const birthdayOf = (id: number, name: string, birthday: string | null): StaffDirectoryEntry => ({
+  id,
+  name,
+  departmentId: null,
+  department: null,
+  position: 'นักวิชาการสาธารณสุข',
+  assignedPositions: [],
+  birthday,
+});
+
+const DIRECTORY = 'GET /api/staff/directory';
+const directoryOf =
+  (...staff: StaffDirectoryEntry[]) =>
+  () =>
+    Response.json({ staff });
+
+/** Nobody has a birthday unless the test says so. */
+const fakeSchedule = (answers: Parameters<typeof fakeApi>[0]) =>
+  fakeApi({ [DIRECTORY]: directoryOf(), ...answers });
+
 const DECEMBER = 'GET /api/tasks?month=2026-12';
 const JANUARY = 'GET /api/tasks?month=2027-01';
 
@@ -57,10 +80,18 @@ function Address() {
   return <output aria-label="ที่อยู่">{pathname + search}</output>;
 }
 
+/** Stands in for the page of a Task, which leads back the same way. */
+function OpenedTask() {
+  return <Link to={scheduleAddress(useOpenedFrom())}>กลับ</Link>;
+}
+
 const open = (search = '') =>
   renderWithProviders(
     <>
-      <SchedulePage viewerId={ME.id} />
+      <Routes>
+        <Route path="/tasks" element={<SchedulePage viewerId={ME.id} />} />
+        <Route path="/tasks/:id" element={<OpenedTask />} />
+      </Routes>
       <Address />
     </>,
     [`/tasks${search}`],
@@ -76,7 +107,7 @@ const month = () => screen.getByRole('combobox', { name: 'เดือน' });
 
 describe('the Schedule of this month', () => {
   it('starts with today in Thailand, then the days ahead that hold something', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('วันนี้มีงาน', '2026-12-16'),
         task('พรุ่งนี้มีงาน', '2026-12-17'),
@@ -92,7 +123,7 @@ describe('the Schedule of this month', () => {
   });
 
   it('keeps today on top when nothing is on', async () => {
-    fakeApi({ [DECEMBER]: answerWith([task('อีกหลายวัน', '2026-12-21')]) });
+    fakeSchedule({ [DECEMBER]: answerWith([task('อีกหลายวัน', '2026-12-21')]) });
     open();
 
     expect(await day(TODAY)).toHaveTextContent('วันนี้ไม่มีงาน');
@@ -101,7 +132,7 @@ describe('the Schedule of this month', () => {
 
   it('folds the days that have passed, and shows them on request', async () => {
     const user = userEvent.setup();
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('ผ่านไปแล้ว', '2026-12-02'),
         task('คาบเกี่ยววันนี้', '2026-12-14', { endDate: '2026-12-16' }),
@@ -122,7 +153,7 @@ describe('the Schedule of this month', () => {
   });
 
   it('has nothing to fold when no day that has passed holds a task', async () => {
-    fakeApi({ [DECEMBER]: answerWith([]) });
+    fakeSchedule({ [DECEMBER]: answerWith([]) });
     open();
 
     await day(TODAY);
@@ -132,7 +163,7 @@ describe('the Schedule of this month', () => {
 
 describe('a day', () => {
   it('goes by start time, then whole days, and by title when those are the same', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('ข ทั้งวัน', '2026-12-16'),
         task('ก ทั้งวัน', '2026-12-16'),
@@ -157,7 +188,7 @@ describe('a day', () => {
   });
 
   it('repeats a task of several days on each of them, and says which day it is', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([task('ตั้งจุดบริการ', '2026-12-30', { endDate: '2027-01-02' })]),
       [JANUARY]: answerWith([task('ตั้งจุดบริการ', '2026-12-30', { endDate: '2027-01-02' })]),
     });
@@ -175,7 +206,7 @@ describe('a day', () => {
 
 describe('a task', () => {
   it('shows its hours, or that it takes the whole day', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('มีเวลาสิ้นสุด', '2026-12-16', { startTime: '09:00', endTime: '12:00' }),
         task('มีแค่เวลาเริ่ม', '2026-12-16', { startTime: '13:30' }),
@@ -191,7 +222,7 @@ describe('a task', () => {
   });
 
   it('names its assignees in the order given and marks the one who is looking', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('มีรายชื่อ', '2026-12-16', { assignees: [COLLEAGUE, ME], location: 'ศาลาตัวอย่าง' }),
         task('ของทุกคน', '2026-12-16', { isAllStaff: true }),
@@ -206,7 +237,7 @@ describe('a task', () => {
   });
 
   it('says in words that it is a draft or cancelled, and nothing when confirmed', async () => {
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([
         task('ยังไม่ยืนยัน', '2026-12-16', { status: 'draft' }),
         task('ไม่จัดแล้ว', '2026-12-16', { status: 'cancelled' }),
@@ -229,7 +260,7 @@ describe('opening a task', () => {
       task('มีเวลา', '2026-12-16', { startTime: '09:00' }),
       task('ไม่จัดแล้ว', '2026-12-16', { status: 'cancelled' }),
     ];
-    fakeApi({ [DECEMBER]: answerWith([timed, cancelled]) });
+    fakeSchedule({ [DECEMBER]: answerWith([timed, cancelled]) });
     open();
 
     for (const { id, title } of [timed, cancelled]) {
@@ -244,7 +275,7 @@ describe('opening a task', () => {
 describe('moving between months', () => {
   it('keeps the month in the address, shows every day of it, and leads back to today', async () => {
     const user = userEvent.setup();
-    fakeApi({
+    fakeSchedule({
       [DECEMBER]: answerWith([]),
       'GET /api/tasks?month=2026-11': answerWith([task('เดือนก่อน', '2026-11-03')]),
       'GET /api/tasks?month=2026-10': answerWith([]),
@@ -273,7 +304,7 @@ describe('moving between months', () => {
 
   it('opens the month in the address, however far away, and goes on from there', async () => {
     const user = userEvent.setup();
-    fakeApi({
+    fakeSchedule({
       'GET /api/tasks?month=2019-01': answerWith([task('นานมาแล้ว', '2019-01-08')]),
       'GET /api/tasks?month=2019-02': answerWith([task('เดือนถัดมา', '2019-02-01')]),
     });
@@ -286,10 +317,433 @@ describe('moving between months', () => {
   });
 
   it('opens this month for an address that names no real one', async () => {
-    fakeApi({ [DECEMBER]: answerWith([]) });
+    fakeSchedule({ [DECEMBER]: answerWith([]) });
     open('?month=2026-13');
 
     expect(await day(TODAY)).toBeInTheDocument();
+  });
+});
+
+describe('choosing a day', () => {
+  const calendarButton = () => screen.getByRole('button', { name: 'เลือกวันจากปฏิทิน' });
+  const calendar = (name = 'ธันวาคม 2569') => within(screen.getByRole('grid', { name }));
+  const MONDAY = 'จันทร์ 21 ธันวาคม 2569';
+
+  it('says in words which days hold a task, and shows only the day pressed', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({
+      [DECEMBER]: answerWith([
+        task('วันนี้มีงาน', '2026-12-16'),
+        task('เช้าวันจันทร์', '2026-12-21'),
+        task('คาบเกี่ยววันจันทร์', '2026-12-20', { endDate: '2026-12-22' }),
+      ]),
+    });
+    open();
+    await day(TODAY);
+
+    expect(calendarButton()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(calendarButton());
+    expect(calendarButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(calendar().getByRole('button', { name: /^พุธ 16 / })).toHaveAttribute(
+      'aria-current',
+      'date',
+    );
+    expect(calendar().getByRole('button', { name: /^พุธ 23 / })).toHaveAccessibleName(
+      'พุธ 23 ธันวาคม 2569',
+    );
+    await user.click(calendar().getByRole('button', { name: `${MONDAY} มี 2 งาน` }));
+
+    expect(dayNames()).toEqual([MONDAY]);
+    expect(address()).toBe('/tasks?day=2026-12-21');
+    // The calendar no longer stands between the button and the list.
+    expect(calendarButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(calendarButton()).toHaveFocus();
+  });
+
+  it('leads back to the whole month, and to today', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({
+      [DECEMBER]: answerWith([]),
+      [JANUARY]: answerWith([task('ปีใหม่', '2027-01-05'), task('อีกวัน', '2027-01-20')]),
+    });
+    open('?day=2027-01-05');
+
+    expect(await day('อังคาร 5 มกราคม 2570')).toHaveTextContent('ปีใหม่');
+    expect(dayNames()).toHaveLength(1);
+    expect(month()).toHaveDisplayValue('มกราคม 2570');
+
+    await user.click(screen.getByRole('button', { name: 'ดูทั้งเดือน' }));
+    expect(dayNames()).toHaveLength(2);
+    expect(address()).toBe('/tasks?month=2027-01');
+    expect(month()).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'ดูทั้งเดือน' })).not.toBeInTheDocument();
+
+    await user.click(calendarButton());
+    await user.click(calendar('มกราคม 2570').getByRole('button', { name: /^พุธ 20 / }));
+    expect(address()).toBe('/tasks?day=2027-01-20');
+    await user.click(screen.getByRole('button', { name: 'กลับไปวันนี้' }));
+    expect(await day(TODAY)).toBeInTheDocument();
+    expect(address()).toBe('/tasks');
+    expect(month()).toHaveFocus();
+  });
+
+  it('offers the way to today for another day of this month, and not for today', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: answerWith([]) });
+    open();
+    await day(TODAY);
+    await user.click(calendarButton());
+    await user.click(calendar().getByRole('button', { name: /^อังคาร 22 / }));
+
+    expect(await day('อังคาร 22 ธันวาคม 2569')).toHaveTextContent('ไม่มีงานในวันที่ 22 ธันวาคม 2569');
+    expect(screen.getByRole('button', { name: 'กลับไปวันนี้' })).toBeInTheDocument();
+
+    await user.click(calendarButton());
+    await user.click(calendar().getByRole('button', { name: /^พุธ 16 / }));
+    expect(await day(TODAY)).toHaveTextContent('วันนี้ไม่มีงาน');
+    expect(screen.queryByRole('button', { name: 'กลับไปวันนี้' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ดูทั้งเดือน' })).toBeInTheDocument();
+  });
+
+  it('works with the keyboard alone, and Escape folds the calendar', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: answerWith([]) });
+    open();
+    await day(TODAY);
+
+    calendarButton().focus();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    expect(calendar().getByRole('button', { name: /^พุธ 16 / })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(calendarButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(calendarButton()).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await user.tab();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(address()).toBe('/tasks?day=2026-12-23');
+  });
+
+  it('leaves the day behind when another month is chosen', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: answerWith([]), [JANUARY]: answerWith([]) });
+    open('?day=2026-12-21');
+    await day(MONDAY);
+
+    await user.click(screen.getByRole('button', { name: 'เดือนถัดไป' }));
+    expect(address()).toBe('/tasks?month=2027-01');
+  });
+
+  it('shows the month for an address that names no real day', async () => {
+    fakeSchedule({ [DECEMBER]: answerWith([]) });
+    open('?day=2026-12-32');
+
+    expect(await day(TODAY)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ดูทั้งเดือน' })).not.toBeInTheDocument();
+  });
+});
+
+describe('searching', () => {
+  const search = () => screen.getByRole('searchbox', { name: 'ค้นหางานในเดือนนี้' });
+  const titles = () =>
+    screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+
+  it.each([
+    ['its title', 'covid'],
+    ['its location', 'ศาลา'],
+    ['the name of an assignee', 'ใจเย็น'],
+    ['its description', 'เอกสาร'],
+  ])('finds a task by %s, in either case', async (_, words) => {
+    const user = userEvent.setup();
+    fakeSchedule({
+      [DECEMBER]: answerWith([
+        task('ตรวจ COVID', '2026-12-16', {
+          location: 'ศาลาตัวอย่าง',
+          assignees: [COLLEAGUE],
+          description: 'เตรียมเอกสารให้ครบ',
+        }),
+        task('อย่างอื่น', '2026-12-16'),
+      ]),
+    });
+    open();
+    await day(TODAY);
+    await user.type(search(), words);
+
+    expect(titles()).toEqual(['ตรวจ COVID']);
+    expect(screen.getByText('พบ 1 งาน')).toHaveAttribute('role', 'status');
+    expect(address()).toBe(`/tasks?q=${encodeURIComponent(words)}`);
+  });
+
+  it('counts a task of several days once', async () => {
+    fakeSchedule({
+      [DECEMBER]: answerWith([
+        task('หลายวัน', '2026-12-16', { endDate: '2026-12-18' }),
+        task('วันเดียว', '2026-12-16'),
+      ]),
+    });
+    open();
+
+    expect(await screen.findByText('พบ 2 งาน')).toBeInTheDocument();
+  });
+
+  it('opens the days that have passed, and folds them again without words', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: answerWith([task('ประชุมกองทุน', '2026-12-02')]) });
+    open();
+    expect(await screen.findByText('ประชุมกองทุน')).not.toBeVisible();
+
+    await user.type(search(), 'กองทุน');
+    expect(screen.getByText('ประชุมกองทุน')).toBeVisible();
+    expect(await day(TODAY)).toHaveTextContent('วันนี้ไม่มีงานที่ตรงกับตัวกรอง');
+
+    await user.clear(search());
+    expect(screen.getByText('ประชุมกองทุน')).not.toBeVisible();
+  });
+
+  it('marks only the days with something found in the calendar', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({
+      [DECEMBER]: answerWith([task('ประชุม', '2026-12-21'), task('อบรม', '2026-12-22')]),
+    });
+    open('?q=ประชุม');
+    await day(TODAY);
+    await user.click(screen.getByRole('button', { name: 'เลือกวันจากปฏิทิน' }));
+
+    const names = screen
+      .getAllByRole('button', { name: /มี \d+ งาน/ })
+      .map((button) => button.getAttribute('aria-label'));
+    expect(names).toEqual(['จันทร์ 21 ธันวาคม 2569 มี 1 งาน']);
+  });
+
+  it('offers to clear what finds nothing, and keeps the month and the day', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [JANUARY]: answerWith([task('ปีใหม่', '2027-01-05')]) });
+    open('?day=2027-01-05&q=ไม่มีงานนี้');
+
+    expect(await screen.findByRole('heading', { name: 'ไม่พบงานที่ตรงกับตัวกรอง' })).toBeInTheDocument();
+    expect(screen.getByText('พบ 0 งาน')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+
+    expect(titles()).toEqual(['ปีใหม่']);
+    expect(address()).toBe('/tasks?day=2027-01-05');
+    expect(search()).toHaveValue('');
+    expect(search()).toHaveFocus();
+  });
+});
+
+describe('filtering', () => {
+  const choose = async (user: UserEvent, filter: string, to: string) =>
+    user.selectOptions(screen.getByRole('combobox', { name: filter }), to);
+  const choicesOf = (filter: string) =>
+    within(screen.getByRole('combobox', { name: filter }))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+  const everyKind = () =>
+    answerWith([
+      task('ฉันรับผิดชอบ', '2026-12-16', { assignees: [COLLEAGUE, ME] }),
+      task('ของทุกคน', '2026-12-16', { isAllStaff: true, status: 'cancelled' }),
+      task('ฉันสร้าง', '2026-12-16', { creator: ME }),
+      task('ร่างที่ฉันสร้าง', '2026-12-16', { creator: ME, status: 'draft' }),
+      task('ของคนอื่น', '2026-12-16', { assignees: [COLLEAGUE] }),
+      task('นำเข้า', '2026-12-16', { creator: null }),
+    ]);
+
+  it('offers what to show and which status, with everything shown at first', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: everyKind() });
+    open();
+    await openFilters(user);
+
+    expect(choicesOf('แสดง')).toEqual(['ทุกรายการ', 'เฉพาะงาน', 'งานของฉัน', 'งานที่ฉันสร้าง']);
+    expect(choicesOf('สถานะ')).toEqual(['ทุกสถานะ', 'ร่าง', 'ยืนยันแล้ว', 'ยกเลิก']);
+    expect(await screen.findByText('พบ 6 งาน')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['แสดง', 'เฉพาะงาน', 'show=tasks', 6, undefined],
+    ['แสดง', 'งานของฉัน', 'show=mine', 2, ['ของทุกคน', 'ฉันรับผิดชอบ']],
+    ['แสดง', 'งานที่ฉันสร้าง', 'show=created', 2, ['ฉันสร้าง', 'ร่างที่ฉันสร้าง']],
+    ['สถานะ', 'ร่าง', 'status=draft', 1, ['ร่างที่ฉันสร้าง']],
+    ['สถานะ', 'ยกเลิก', 'status=cancelled', 1, ['ของทุกคน']],
+    ['สถานะ', 'ยืนยันแล้ว', 'status=confirmed', 4, undefined],
+  ])('narrows %s to %s', async (filter, choice, inAddress, count, titles) => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: everyKind() });
+    open();
+    await day(TODAY);
+    await openFilters(user);
+    await choose(user, filter, choice);
+
+    expect(screen.getByText(`พบ ${count} งาน`)).toBeInTheDocument();
+    expect(address()).toBe(`/tasks?${inAddress}`);
+    const found = screen.getAllByRole('heading', { level: 3 }).map((title) => title.textContent);
+    expect(found).toHaveLength(count);
+    if (titles) {
+      expect(found).toEqual(titles);
+    }
+  });
+
+  it('combines the search with both filters, and clears them together', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DECEMBER]: everyKind() });
+    open('?q=ฉัน&show=created&status=draft');
+
+    expect(await screen.findByText('พบ 1 งาน')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'กรอง (2)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'เลิกกรอง งานที่ฉันสร้าง' }));
+    expect(address()).toBe(`/tasks?q=${encodeURIComponent('ฉัน')}&status=draft`);
+
+    await user.type(screen.getByRole('searchbox'), 'ไม่มี');
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+    expect(address()).toBe('/tasks');
+    expect(screen.getByText('พบ 6 งาน')).toBeInTheDocument();
+  });
+
+  it('opens the days that have passed', async () => {
+    fakeSchedule({ [DECEMBER]: answerWith([task('ผ่านไปแล้ว', '2026-12-02')]) });
+    open('?status=confirmed');
+
+    expect(await screen.findByText('ผ่านไปแล้ว')).toBeVisible();
+  });
+
+  it('shows everything for an address that names no real choice', async () => {
+    fakeSchedule({ [DECEMBER]: everyKind() });
+    open('?show=leave&status=done');
+
+    expect(await screen.findByText('พบ 6 งาน')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'กรอง' })).toBeInTheDocument();
+  });
+
+  it('keeps the filters in another month, and on the way to a task', async () => {
+    const user = userEvent.setup();
+    const mine = task('ปีใหม่', '2027-01-05', { creator: ME });
+    fakeSchedule({ [DECEMBER]: everyKind(), [JANUARY]: answerWith([mine]) });
+    open('?q=ปี&show=created');
+    await user.click(await screen.findByRole('button', { name: 'เดือนถัดไป' }));
+    await user.click(await screen.findByRole('link', { name: 'ปีใหม่' }));
+
+    expect(screen.getByRole('link', { name: 'กลับ' })).toHaveAttribute(
+      'href',
+      `/tasks?q=${encodeURIComponent('ปี')}&show=created&month=2027-01`,
+    );
+  });
+});
+
+describe('birthdays', () => {
+  const FRIEND = birthdayOf(4, 'นางตัวแทน ช่วยเหลือ', '12-16');
+
+  it('stand last in their day, are no link, and are counted by themselves', async () => {
+    fakeSchedule({
+      [DIRECTORY]: directoryOf(FRIEND, birthdayOf(5, 'นายไม่บอก วันเกิด', null)),
+      [DECEMBER]: answerWith([task('ทั้งวัน', '2026-12-16')]),
+    });
+    open();
+
+    const row = await rowOf(FRIEND.name);
+    expect(row).toHaveTextContent('วันเกิดนางตัวแทน ช่วยเหลือ');
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+    const titles = within(await day(TODAY)).getAllByRole('heading', { level: 3 });
+    expect(titles.map((title) => title.textContent)).toEqual(['ทั้งวัน', FRIEND.name]);
+    expect(screen.getByText('พบ 1 งาน และวันเกิด 1 คน')).toBeInTheDocument();
+    expect(screen.queryByText('นายไม่บอก วันเกิด')).not.toBeInTheDocument();
+  });
+
+  it('give a day its place without a word about tasks, except today', async () => {
+    fakeSchedule({
+      [DIRECTORY]: directoryOf(FRIEND, birthdayOf(5, 'นายทดลอง ใจเย็น', '12-24')),
+      [DECEMBER]: answerWith([]),
+    });
+    open();
+
+    const christmasEve = await day('พฤหัสบดี 24 ธันวาคม 2569');
+    expect(christmasEve).toHaveTextContent('นายทดลอง ใจเย็น');
+    expect(christmasEve).not.toHaveTextContent('ไม่มีงาน');
+    expect(await day(TODAY)).toHaveTextContent('วันนี้ไม่มีงาน');
+    expect(await day(TODAY)).toHaveTextContent(FRIEND.name);
+  });
+
+  it('come back every year, and are named with the days that have passed', async () => {
+    fakeSchedule({
+      [DIRECTORY]: directoryOf(birthdayOf(5, 'นายทดลอง ใจเย็น', '12-02')),
+      [DECEMBER]: answerWith([]),
+      'GET /api/tasks?month=2031-12': answerWith([]),
+    });
+    const { unmount } = open();
+    expect(await screen.findByText('วันที่ผ่านมาในเดือนนี้ (0 งาน และวันเกิด 1 คน)')).toBeInTheDocument();
+    unmount();
+
+    open('?month=2031-12');
+    expect(await day('อังคาร 2 ธันวาคม 2574')).toHaveTextContent('นายทดลอง ใจเย็น');
+  });
+
+  it('of 29 February fall on the 28th in a year without one', async () => {
+    fakeSchedule({
+      [DIRECTORY]: directoryOf(birthdayOf(5, 'นายตัวอย่าง นำทาง', '02-29')),
+      'GET /api/tasks?month=2027-02': answerWith([]),
+      'GET /api/tasks?month=2028-02': answerWith([]),
+    });
+    const { unmount } = open('?month=2027-02');
+    expect(await day('อาทิตย์ 28 กุมภาพันธ์ 2570')).toHaveTextContent('นายตัวอย่าง นำทาง');
+    unmount();
+
+    open('?month=2028-02');
+    expect(await day('อังคาร 29 กุมภาพันธ์ 2571')).toHaveTextContent('นายตัวอย่าง นำทาง');
+    expect(dayNames()).toHaveLength(1);
+  });
+
+  it.each(['show=tasks', 'show=mine', 'show=created', 'status=confirmed'])(
+    'are left out with %s',
+    async (filter) => {
+      const mine = task('งานของฉันเอง', '2026-12-16', { assignees: [ME], creator: ME });
+      fakeSchedule({ [DIRECTORY]: directoryOf(FRIEND), [DECEMBER]: answerWith([mine]) });
+      open();
+      await rowOf(FRIEND.name);
+      cleanup();
+
+      open(`?${filter}`);
+      expect(await screen.findByText('พบ 1 งาน')).toBeInTheDocument();
+      expect(screen.queryByText(FRIEND.name)).not.toBeInTheDocument();
+    },
+  );
+
+  it('are searched by name', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({
+      [DIRECTORY]: directoryOf(FRIEND, birthdayOf(5, 'นายทดลอง ใจเย็น', '12-16')),
+      [DECEMBER]: answerWith([task('ประชุม', '2026-12-16')]),
+    });
+    open();
+    await rowOf(FRIEND.name);
+    await user.type(screen.getByRole('searchbox'), 'ตัวแทน');
+
+    expect(screen.getByText('พบ 0 งาน และวันเกิด 1 คน')).toBeInTheDocument();
+    expect(screen.queryByText('นายทดลอง ใจเย็น')).not.toBeInTheDocument();
+    expect(screen.queryByText('ไม่พบงานที่ตรงกับตัวกรอง')).not.toBeInTheDocument();
+  });
+
+  it('put no mark in the calendar, which tells of tasks', async () => {
+    const user = userEvent.setup();
+    fakeSchedule({ [DIRECTORY]: directoryOf(FRIEND), [DECEMBER]: answerWith([]) });
+    open();
+    await rowOf(FRIEND.name);
+    await user.click(screen.getByRole('button', { name: 'เลือกวันจากปฏิทิน' }));
+
+    expect(screen.getByRole('button', { name: /^พุธ 16 / })).toHaveAccessibleName(
+      'พุธ 16 ธันวาคม 2569',
+    );
+  });
+
+  it('do not hold back the tasks when they fail to load, and the page says so', async () => {
+    fakeSchedule({
+      [DIRECTORY]: noConnection,
+      [DECEMBER]: answerWith([task('ยังเห็นงาน', '2026-12-16')]),
+    });
+    open();
+
+    expect(await rowOf('ยังเห็นงาน')).toBeInTheDocument();
+    expect(await screen.findByRole('note')).toHaveTextContent('โหลดวันเกิดไม่สำเร็จ');
   });
 });
 
@@ -300,7 +754,7 @@ describe('staying up to date', () => {
   };
 
   it('loads again when someone comes back to the tab, with no button for it', async () => {
-    const api = fakeApi({ [DECEMBER]: answerWith([task('เดิม', '2026-12-16')]) });
+    const api = fakeSchedule({ [DECEMBER]: answerWith([task('เดิม', '2026-12-16')]) });
     open();
     await rowOf('เดิม');
     expect(screen.queryByRole('button', { name: /อัปเดต|โหลด/ })).not.toBeInTheDocument();
@@ -314,7 +768,7 @@ describe('staying up to date', () => {
 
   it('keeps the Schedule and says that it may be old when loading again fails', async () => {
     const user = userEvent.setup();
-    const api = fakeApi({ [DECEMBER]: answerWith([task('เดิม', '2026-12-16')]) });
+    const api = fakeSchedule({ [DECEMBER]: answerWith([task('เดิม', '2026-12-16')]) });
     open();
     await rowOf('เดิม');
 
@@ -331,7 +785,7 @@ describe('staying up to date', () => {
   });
 
   it('moves on to the new day when the tab was left open overnight', async () => {
-    fakeApi({ [DECEMBER]: answerWith([task('วันที่สิบเจ็ด', '2026-12-17')]) });
+    fakeSchedule({ [DECEMBER]: answerWith([task('วันที่สิบเจ็ด', '2026-12-17')]) });
     open();
     expect(await day(TOMORROW)).toBeInTheDocument();
 
@@ -345,18 +799,19 @@ describe('staying up to date', () => {
 
 describe('when there is something to say about the whole month', () => {
   it('says that it holds more than it can show', async () => {
-    fakeApi({ [DECEMBER]: answerWith([task('งานแรก', '2026-12-16')], { isCut: true }) });
+    fakeSchedule({ [DECEMBER]: answerWith([task('งานแรก', '2026-12-16')], { isCut: true }) });
     open();
 
     const note = await screen.findByRole('note');
     expect(note).toHaveTextContent('เดือนนี้มีงานมากจนแสดงไม่ครบ');
+    expect(note).toHaveTextContent('ค้นหาหรือกรองไม่พบ');
     // An admin sees no more than this either.
     expect(note).not.toHaveTextContent('admin');
   });
 
   it('announces loading, and lets another month be chosen meanwhile', async () => {
     const user = userEvent.setup();
-    fakeApi({ [DECEMBER]: () => new Promise(() => {}), [JANUARY]: answerWith([]) });
+    fakeSchedule({ [DECEMBER]: () => new Promise(() => {}), [JANUARY]: answerWith([]) });
     open();
 
     expect(screen.getByText('กำลังโหลดตารางงาน')).toBeInTheDocument();
@@ -371,7 +826,7 @@ describe('when there is something to say about the whole month', () => {
     ['the server fails', errorAnswer(500, 'INTERNAL_SERVER_ERROR'), 'ถ้ายังไม่ได้ ให้แจ้ง admin'],
   ])('says why nothing loaded when %s, and loads again on request', async (_, failure, advice) => {
     const user = userEvent.setup();
-    const api = fakeApi({ [DECEMBER]: failure });
+    const api = fakeSchedule({ [DECEMBER]: failure });
     open();
 
     const alert = await screen.findByRole('alert');

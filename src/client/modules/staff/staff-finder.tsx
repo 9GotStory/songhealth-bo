@@ -1,11 +1,11 @@
 import type { Category, StaffListEntry } from '@shared/schemas/staff';
-import { Search } from 'lucide-react';
 import { Fragment, useRef, type ReactNode } from 'react';
 import { ListFilters, type ListFilter } from '@/components/list-filters';
+import { SearchBox } from '@/components/search-box';
 import { EmptyState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { matchesSearch } from '@/lib/search';
 import { useAddressFilters } from '@/lib/use-address-filters';
 
 /** Stands in the address for people who belong to none. */
@@ -43,11 +43,10 @@ export function StaffFinder<Person extends Pick<StaffListEntry, 'id' | 'departme
   const search = params.get('q') ?? '';
   const department = params.get('department') ?? '';
 
-  const words = search.trim().toLowerCase();
   const found = staff.filter(
     (person) =>
       (department === '' || String(person.departmentId ?? NO_DEPARTMENT) === department) &&
-      searched(person).some((text) => text.toLowerCase().includes(words)),
+      matchesSearch(search, searched(person)),
   );
 
   const departmentChoices = [
@@ -74,22 +73,13 @@ export function StaffFinder<Person extends Pick<StaffListEntry, 'id' | 'departme
           ...moreFilters,
         ]}
         search={
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-brand-dark"
-            />
-            <Input
-              ref={searchRef}
-              type="search"
-              aria-label="ค้นหาบุคลากร"
-              placeholder={searchHint}
-              autoComplete="off"
-              className="pl-11"
-              value={search}
-              onChange={(event) => filter('q', event.target.value)}
-            />
-          </div>
+          <SearchBox
+            ref={searchRef}
+            label="ค้นหาบุคลากร"
+            hint={searchHint}
+            value={search}
+            onChange={(value) => filter('q', value)}
+          />
         }
       />
       {found.length > 0 ? (

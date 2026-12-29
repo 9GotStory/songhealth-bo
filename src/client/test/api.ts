@@ -55,4 +55,6 @@ export const signedInAs = (staff: StaffIdentity): Record<string, Answer> => ({
   // The first page. Nothing is on this month.
   [`GET /api/tasks?month=${monthOf(thaiToday())}`]: () =>
     Response.json({ tasks: [], isCut: false }),
+  // It asks for birthdays.
+  'GET /api/staff/directory': () => Response.json({ staff: [] }),
 });
