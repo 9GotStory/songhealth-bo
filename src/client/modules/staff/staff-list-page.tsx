@@ -26,6 +26,8 @@ const STATUS_CHOICES = [
 
 type StatusChoice = (typeof STATUS_CHOICES)[number]['value'];
 
+const USUAL_STATUS: StatusChoice = 'active';
+
 export function StaffListPage() {
   const saved = useJustSaved();
   const staff = useQuery(staffListQueryOptions);
@@ -73,7 +75,7 @@ function StaffList({ staff, departments }: StaffListProps) {
   const { search: filters } = useLocation();
   const { params, filter } = useAddressFilters();
   const status: StatusChoice =
-    STATUS_CHOICES.find(({ value }) => value === params.get('status'))?.value ?? 'active';
+    STATUS_CHOICES.find(({ value }) => value === params.get('status'))?.value ?? USUAL_STATUS;
 
   const [onlyAdmin, secondAdmin] = activeAdmins(staff);
 
@@ -93,9 +95,9 @@ function StaffList({ staff, departments }: StaffListProps) {
           {
             label: 'สถานะ',
             value: status,
-            usual: 'active',
+            usual: USUAL_STATUS,
             choices: STATUS_CHOICES,
-            onChange: (value) => filter('status', value, 'active'),
+            onChange: (value) => filter('status', value, USUAL_STATUS),
           },
         ]}
         counted={status === 'active' ? 'คนที่ปฏิบัติงานอยู่' : 'คน'}

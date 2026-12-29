@@ -1,5 +1,5 @@
 import type { Category, StaffListEntry, StaffRecord } from '@shared/schemas/staff';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -133,6 +133,19 @@ describe('the list', () => {
     await user.click(button);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it('keeps the search when Escape folds the filters', async () => {
+    const user = userEvent.setup();
+    fakeApi(answers());
+    open('?q=นาย');
+
+    await openFilters(user);
+    // A browser empties a search box on Escape unless told not to, which `false` says here.
+    expect(fireEvent.keyDown(await searchBox(), { key: 'Escape' })).toBe(false);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    // With nothing left to fold, Escape is the browser's own again.
+    expect(fireEvent.keyDown(await searchBox(), { key: 'Escape' })).toBe(true);
   });
 
   it('is narrowed by department and status', async () => {

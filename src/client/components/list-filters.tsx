@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { FormField } from '@/components/form-field';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
 import { cn } from '@/lib/utils';
@@ -30,7 +31,7 @@ export function ListFilters({ filters, search, count, ref }: ListFiltersProps) {
   const ownRef = useRef<HTMLButtonElement>(null);
   const buttonRef = ref ?? ownRef;
   const panelId = useId();
-  const set = filters.filter(({ value, usual = '' }) => value !== usual);
+  const inUse = filters.filter(({ value, usual = '' }) => value !== usual);
 
   useEffect(() => {
     if (!open) {
@@ -38,6 +39,8 @@ export function ListFilters({ filters, search, count, ref }: ListFiltersProps) {
     }
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Or the browser would empty the search box as well.
+        event.preventDefault();
         setOpen(false);
         buttonRef.current?.focus();
       }
@@ -47,25 +50,24 @@ export function ListFilters({ filters, search, count, ref }: ListFiltersProps) {
   }, [open, buttonRef]);
 
   const button = (
-    <button
+    <Button
       ref={buttonRef}
       type="button"
+      variant="ghost"
+      size="sm"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
-      className={cn(
-        'inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-14 px-3 text-15 font-semibold text-brand-dark hover:bg-surface-soft motion-safe:transition-colors',
-        search ? 'min-h-13' : 'min-h-11',
-        open && 'bg-surface-soft',
-      )}
+      // As tall as the search box that it stands beside.
+      className={cn('shrink-0 px-3', search && 'min-h-13', open && 'bg-surface-soft')}
       onClick={(event) => {
         setOpen(!open);
         // Safari leaves focus where it was when a button is pressed.
         event.currentTarget.focus();
       }}
     >
-      <SlidersHorizontal aria-hidden="true" className="size-5 shrink-0" />
-      กรอง{set.length > 0 && ` (${set.length})`}
-    </button>
+      <SlidersHorizontal aria-hidden="true" />
+      กรอง{inUse.length > 0 && ` (${inUse.length})`}
+    </Button>
   );
 
   return (
@@ -83,7 +85,7 @@ export function ListFilters({ filters, search, count, ref }: ListFiltersProps) {
         {!search && button}
       </div>
       {open ? (
-        <Card id={panelId} className="mb-4 grid gap-4 p-5 md:grid-cols-2">
+        <Card id={panelId} className="mb-4 grid gap-4 p-5 sm:p-7 md:grid-cols-2">
           {filters.map(({ label, value, choices, onChange }) => (
             <FormField key={label} label={label}>
               {(control) => (
@@ -103,9 +105,9 @@ export function ListFilters({ filters, search, count, ref }: ListFiltersProps) {
           ))}
         </Card>
       ) : (
-        set.length > 0 && (
+        inUse.length > 0 && (
           <div className="mb-4 flex flex-wrap gap-2">
-            {set.map(({ label, value, usual = '', choices, onChange }) => {
+            {inUse.map(({ label, value, usual = '', choices, onChange }) => {
               const chosen = choices.find((choice) => choice.value === value)?.label;
               return (
                 <button
