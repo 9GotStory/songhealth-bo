@@ -18,7 +18,7 @@ import { OverviewPage } from './overview-page';
 import { ProfilePage } from './profile-page';
 import { SignInPage } from './sign-in-page';
 import { StaffFormPage } from './staff-form-page';
-import { StaffListPage } from './staff-list-page';
+import { PrototypeHistoryPage, PrototypeStaffPage } from './prototype-filters';
 import { TasksPage } from './tasks-page';
 
 const MENU: MenuSection[] = [
@@ -83,8 +83,9 @@ export function DesignSample() {
         <Route index element={<OverviewPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="me" element={<ProfilePage />} />
-        <Route path="staff" element={<StaffListPage />} />
+        <Route path="staff" element={<PrototypeStaffPage />} />
         <Route path="staff/:code" element={<StaffFormPage />} />
+        <Route path="history" element={<PrototypeHistoryPage />} />
         <Route path="*" element={<NoSamplePage />} />
       </Route>
     </Routes>
