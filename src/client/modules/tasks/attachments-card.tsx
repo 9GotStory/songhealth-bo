@@ -1,8 +1,6 @@
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_TASK,
-  FILE_TYPES,
-  fileTypeOfName,
   kindOfMimeType,
   type Attachment,
   type FileKind,
@@ -26,6 +24,7 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
+import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFile } from './picture-file';
 import {
   addressOfAttachment,
   isMissingInDrive,
@@ -42,8 +41,6 @@ const ICONS: Record<FileKind, LucideIcon> = {
   powerpoint: Presentation,
 };
 
-const ACCEPTED = FILE_TYPES.flatMap(({ endings }) => endings.map((ending) => `.${ending}`)).join();
-
 const FULL = `งานนี้มีไฟล์ครบ ${ATTACHMENTS_PER_TASK} ไฟล์แล้ว`;
 const MOST_MB = ATTACHMENT_MAX_BYTES / 1024 / 1024;
 const TOO_LARGE = `ไฟล์ใหญ่เกิน ${MOST_MB} MB`;
@@ -52,6 +49,7 @@ const TOO_LARGE = `ไฟล์ใหญ่เกิน ${MOST_MB} MB`;
 const REFUSALS: Partial<Record<string, string>> = {
   TOO_MANY_ATTACHMENTS: FULL,
   PAYLOAD_TOO_LARGE: TOO_LARGE,
+  HEIC_NOT_READABLE: 'เบราว์เซอร์นี้แปลงรูป HEIC ไม่ได้ บันทึกรูปเป็น JPEG แล้วแนบใหม่',
   // The name was right, or the file would not have been sent.
   FILE_TYPE_NOT_ACCEPTED: 'เนื้อไฟล์ไม่ตรงกับนามสกุลของไฟล์',
   VALIDATION_ERROR: 'ระบบไม่รับชื่อไฟล์นี้ เปลี่ยนชื่อไฟล์แล้วแนบใหม่',
@@ -102,11 +100,14 @@ export function AttachmentsCard({
 
   const send = async ({ id, file }: OutgoingFile) => {
     try {
-      await mutateAsync(file);
+      const { fileName } = await mutateAsync(file);
       setOutgoing((current) => current.filter((other) => other.id !== id));
-      say({ tone: 'success', title: `แนบ ${file.name} แล้ว`, takesFocus: false });
+      say({ tone: 'success', title: `แนบ ${fileName} แล้ว`, takesFocus: false });
     } catch (error) {
-      const refusal = error instanceof ApiError ? REFUSALS[error.code] : undefined;
+      const refusal =
+        error instanceof ApiError || error instanceof UnsendableFile
+          ? REFUSALS[error.code]
+          : undefined;
       setOutgoing((current) =>
         current.map((other) =>
           other.id === id
@@ -128,9 +129,11 @@ export function AttachmentsCard({
   const add = (files: File[]) => {
     let room = ATTACHMENTS_PER_TASK - taken;
     const added = files.map((file): OutgoingFile => {
-      const reason = !fileTypeOfName(file.name)
+      const kind = kindOfChosen(file.name);
+      // The size of a picture counts once it is shrunk.
+      const reason = !kind
         ? 'ระบบไม่รับไฟล์ชนิดนี้'
-        : file.size > ATTACHMENT_MAX_BYTES
+        : kind !== 'image' && isTooLarge(file)
           ? TOO_LARGE
           : file.size === 0
             ? 'ไฟล์นี้ไม่มีเนื้อหา'
@@ -264,8 +267,8 @@ export function AttachmentsCard({
                 }}
               />
               <p className="mt-2 max-w-[65ch] text-14 text-text-secondary">
-                รูป JPEG PNG หรือ WebP ไฟล์ PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน {MOST_MB}&nbsp;MB
-                รวมไม่เกิน {ATTACHMENTS_PER_TASK} ไฟล์ ไฟล์บันทึกทันทีที่ส่งเสร็จ
+                รูป JPEG PNG WebP หรือ HEIC ไฟล์ PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน {MOST_MB}
+                &nbsp;MB รวมไม่เกิน {ATTACHMENTS_PER_TASK} ไฟล์ รูปใหญ่ถูกย่อให้ก่อนส่ง ไฟล์บันทึกทันทีที่ส่งเสร็จ
               </p>
             </div>
           ) : (
@@ -470,7 +473,7 @@ function OutgoingRow({ outgoing, onSendAgain, onDrop }: OutgoingRowProps) {
 
   return (
     <FileRow
-      kind={fileTypeOfName(name)?.kind}
+      kind={kindOfChosen(name)}
       sizeBytes={size}
       name={<p className="flex min-h-11 items-center font-medium">{name}</p>}
       isProblem={state !== 'sending'}

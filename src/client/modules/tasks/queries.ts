@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
 import { staffDirectoryQueryOptions } from '../staff';
+import { readyToSend } from './picture-file';
 
 /** The Schedule of one month, as in `2026-12`. */
 export const monthScheduleQueryOptions = (month: string) =>
@@ -203,7 +204,7 @@ export function useSendFile(taskId: number) {
 
   return useMutation({
     scope: { id: `attachments of ${taskId}` },
-    mutationFn: (file: File) => sendFile(taskId, file),
+    mutationFn: async (file: File) => sendFile(taskId, await readyToSend(file)),
     onSuccess: (attachment) => {
       queryClient.setQueryData(
         queryKey,
