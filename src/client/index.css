@@ -113,6 +113,13 @@
     scroll-padding-block: 1rem calc(7rem + env(safe-area-inset-bottom));
   }
 
+  /* A finger on a modal must not move the page behind it. A mouse may, as hiding its scrollbar would. */
+  @media (pointer: coarse) {
+    html:has(dialog:modal) {
+      overflow: hidden;
+    }
+  }
+
   body {
     @apply bg-bg-page font-sans text-copy text-text-primary antialiased;
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);

@@ -11,6 +11,7 @@ import { useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAc
 import { useSearchParams } from 'react-router';
 import { ConfirmStep } from '@/components/confirm-step';
 import { Notice } from '@/components/notice';
+import { PictureDialog } from '@/components/picture-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -50,10 +51,23 @@ function kindOf(name: string): FileKind | undefined {
 const sizeOf = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-// A drawing that stands in for a photo, so that the samples ask no server for one.
-const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><rect width="640" height="400" fill="#eaf5f0"/><rect x="220" y="40" width="200" height="36" rx="8" fill="#123c33"/><g fill="#9ccdb9"><rect x="120" y="130" width="400" height="44" rx="10"/><rect x="120" y="210" width="400" height="44" rx="10"/><rect x="120" y="290" width="400" height="44" rx="10"/></g></svg>',
-)}`;
+// Drawings that stand in for photos, so that the samples ask no server for one.
+const drawing = (width: number, height: number, shapes: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapes}</svg>`,
+  )}`;
+
+const SEATING_PLAN = drawing(
+  1920,
+  1200,
+  '<rect width="1920" height="1200" fill="#fbfaf5"/><rect x="60" y="60" width="1800" height="1080" fill="none" stroke="#123c33" stroke-width="10"/><rect x="660" y="120" width="600" height="110" rx="20" fill="#123c33"/><g fill="#9ccdb9"><rect x="360" y="380" width="1200" height="130" rx="24"/><rect x="360" y="630" width="1200" height="130" rx="24"/><rect x="360" y="880" width="1200" height="130" rx="24"/></g><path d="M1700 1140v-160" stroke="#fbfaf5" stroke-width="14"/>',
+);
+
+const VILLAGE_MAP = drawing(
+  1440,
+  1920,
+  '<rect width="1440" height="1920" fill="#f3efe0"/><path d="M-20 1500C300 1400 420 1640 760 1540S1200 1300 1460 1380V1940H-20z" fill="#dbe7f7"/><g fill="none" stroke="#fff" stroke-width="70"><path d="M720-20V1480"/><path d="M-20 560H1460"/><path d="M720 1060H1460"/></g><g fill="#9ccdb9"><rect x="120" y="120" width="440" height="300" rx="30"/><rect x="900" y="700" width="400" height="230" rx="30"/></g><g fill="#0b6b57"><rect x="180" y="720" width="150" height="120"/><rect x="420" y="760" width="150" height="120"/><rect x="230" y="1000" width="150" height="120"/><rect x="880" y="160" width="150" height="120"/><rect x="1120" y="260" width="150" height="120"/><rect x="920" y="1190" width="150" height="120"/></g><circle cx="720" cy="560" r="60" fill="#b42318"/>',
+);
 
 // How long the samples pretend that sending takes.
 const SENDING_MS = 1500;
@@ -292,7 +306,7 @@ const openClass =
   'inline-flex min-h-11 cursor-pointer items-center text-left font-medium text-brand-dark underline decoration-brand-dark/30 decoration-2 underline-offset-4 hover:decoration-brand-dark';
 
 function AttachedFile({
-  file: { name, kind, bytes, isMissing },
+  file: { name, kind, bytes, isPortrait, isMissing },
   onUnreachable,
   mayRemove,
   onRemove,
@@ -304,7 +318,6 @@ function AttachedFile({
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const pictureId = useId();
 
   return (
     <FileRow
@@ -320,10 +333,9 @@ function AttachedFile({
         ) : kind === 'image' ? (
           <button
             type="button"
-            aria-expanded={isOpen}
-            aria-controls={isOpen ? pictureId : undefined}
+            aria-haspopup="dialog"
             className={openClass}
-            onClick={() => setIsOpen(!isOpen)}
+            onClick={() => setIsOpen(true)}
           >
             {name}
           </button>
@@ -367,11 +379,10 @@ function AttachedFile({
       }
     >
       {isOpen && (
-        <img
-          id={pictureId}
-          src={SAMPLE_PICTURE}
-          alt={name}
-          className="mt-3 h-auto max-h-[70dvh] w-full rounded-14 bg-surface-soft object-contain"
+        <PictureDialog
+          name={name}
+          src={isPortrait ? VILLAGE_MAP : SEATING_PLAN}
+          onClose={() => setIsOpen(false)}
         />
       )}
     </FileRow>

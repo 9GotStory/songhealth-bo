@@ -1,8 +1,8 @@
 import type { Attachment } from '@shared/schemas/attachments';
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { Route, Routes, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shrinkPicture } from '@/lib/shrink-picture';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
@@ -58,6 +58,14 @@ const openingOf = ({ id }: Attachment) => `GET /api/tasks/7/attachments/${id}`;
 const removalOf = ({ id }: Attachment) => `DELETE /api/tasks/7/attachments/${id}`;
 const driveDown = errorAnswer(503, 'DRIVE_UNAVAILABLE');
 
+/** Stands in for the button of the browser or the phone, which a modal does not cover. */
+function WayBack() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)}>ย้อนกลับ</button>;
+}
+// Without moving the focus, as the real one.
+const goBack = () => fireEvent.click(screen.getByText('ย้อนกลับ'));
+
 /** Opens the page of the task. What the fake API answers can be changed through `api` and `task`. */
 async function open(
   values: Partial<TaskDetails> = {},
@@ -66,10 +74,14 @@ async function open(
   const task = { ...TASK, ...values };
   const api = fakeApi({ [TASK_PATH]: () => Response.json({ task }), ...answers });
   renderWithProviders(
-    <Routes>
-      <Route path="/tasks/:id" element={<TaskPage showsHistory={false} />} />
-    </Routes>,
-    ['/tasks/7'],
+    <>
+      <WayBack />
+      <Routes>
+        <Route path="/tasks" element="หน้าก่อนนี้" />
+        <Route path="/tasks/:id" element={<TaskPage showsHistory={false} />} />
+      </Routes>
+    </>,
+    ['/tasks?month=2027-03', { pathname: '/tasks/7', state: { schedule: '?month=2027-03' } }],
   );
   await screen.findByRole('heading', { level: 1, name: task.title });
   return { user: userEvent.setup(), api, task };
@@ -366,20 +378,67 @@ describe('attaching a picture', () => {
 });
 
 describe('opening a file', () => {
-  it('unfolds a picture under its row, and folds it again', async () => {
+  it('shows a picture over the page, by its name, and says so until it is there', async () => {
     const { user } = await open({ attachments: [PICTURE], actions: [], status: 'cancelled' });
-    const name = screen.getByRole('button', { name: 'ผังห้อง.png' });
-    await user.click(name);
+    await user.click(screen.getByRole('button', { name: 'ผังห้อง.png' }));
 
-    const picture = within(rowOf('ผังห้อง.png')).getByRole('img', { name: 'ผังห้อง.png' });
+    const dialog = screen.getByRole('dialog', { name: 'ผังห้อง.png' });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(within(dialog).getByRole('status')).toHaveTextContent('กำลังเปิดไฟล์…');
+    const picture = within(dialog).getByAltText('ผังห้อง.png');
     expect(picture).toHaveAttribute('src', '/api/tasks/7/attachments/11');
-    expect(name).toHaveAttribute('aria-expanded', 'true');
-    expect(rowOf('ผังห้อง.png')).toHaveTextContent('กำลังเปิดไฟล์…');
-    fireEvent.load(picture);
-    expect(rowOf('ผังห้อง.png')).not.toHaveTextContent('กำลังเปิดไฟล์…');
+    expect(picture).not.toBeVisible();
 
+    fireEvent.load(picture);
+    expect(picture).toBeVisible();
+    expect(dialog).not.toHaveTextContent('กำลังเปิดไฟล์…');
+  });
+
+  it.each<[string, (user: UserEvent) => Promise<void>]>([
+    ['its button', (user) => user.click(screen.getByRole('button', { name: 'ปิดรูป' }))],
+    ['a tap beside the picture', (user) => user.click(screen.getByRole('dialog'))],
+    ['Escape', (user) => user.keyboard('{Escape}')],
+    ['the way back of the browser', async () => void goBack()],
+  ])('closes the picture with %s, and goes back to its name', async (_way, close) => {
+    const { user } = await open({ attachments: [AGENDA, PICTURE] });
+    const name = screen.getByRole('button', { name: PICTURE.fileName });
     await user.click(name);
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    const picture = screen.getByAltText(PICTURE.fileName);
+    fireEvent.load(picture);
+    await user.click(picture);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await close(user);
+    await waitFor(() => expect(screen.queryByAltText(PICTURE.fileName)).not.toBeInTheDocument());
+    expect(name).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: TASK.title })).toBeInTheDocument();
+  });
+
+  it('leaves the page on the way back once the picture is closed, and keeps where it was opened from', async () => {
+    const { user } = await open({ attachments: [PICTURE] });
+    const wayBack = () => screen.getByRole('link', { name: 'ตารางงาน' });
+    expect(wayBack()).toHaveAttribute('href', '/tasks?month=2027-03');
+    await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
+    expect(wayBack()).toHaveAttribute('href', '/tasks?month=2027-03');
+    // As an impatient person does.
+    await user.dblClick(screen.getByRole('button', { name: 'ปิดรูป' }));
+    await waitFor(() => expect(screen.queryByAltText(PICTURE.fileName)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: TASK.title })).toBeInTheDocument();
+
+    goBack();
+    expect(await screen.findByText('หน้าก่อนนี้')).toBeInTheDocument();
+  });
+
+  it('stays on the page when the picture fails just as it is closed', async () => {
+    const { user } = await open({ attachments: [PICTURE] }, { [openingOf(PICTURE)]: driveDown });
+    await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
+    const picture = screen.getByAltText(PICTURE.fileName);
+    fireEvent.click(screen.getByRole('button', { name: 'ปิดรูป' }));
+    fireEvent.error(picture);
+
+    await waitFor(() => expect(picture).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: TASK.title })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('downloads anything else by its own name', async () => {
@@ -412,10 +471,10 @@ describe('opening a file', () => {
     expect(download).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
-    fireEvent.error(screen.getByRole('img'));
+    fireEvent.error(screen.getByAltText(PICTURE.fileName));
     await waitFor(() => expect(first).not.toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveFocus();
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -430,7 +489,7 @@ describe('opening a file', () => {
       );
       expect(rowOf(file.fileName)).not.toHaveTextContent('ไม่พบไฟล์นี้');
       await user.click(opener());
-      const picture = screen.queryByRole('img');
+      const picture = screen.queryByAltText(file.fileName);
       if (picture) {
         fireEvent.error(picture);
       }

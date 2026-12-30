@@ -18,6 +18,7 @@ import {
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ConfirmStep } from '@/components/confirm-step';
 import { Notice } from '@/components/notice';
+import { PictureDialog } from '@/components/picture-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -32,6 +33,7 @@ import {
   useSendFile,
   useTakeOutFile,
 } from './queries';
+import { useOpenPicture } from './use-open-picture';
 
 const ICONS: Record<FileKind, LucideIcon> = {
   image: FileImage,
@@ -360,8 +362,7 @@ function AttachedFile({
   const { fileName, mimeType, sizeBytes, isRemovable } = attachment;
   const kind = kindOfMimeType(mimeType);
   const address = addressOfAttachment(taskId, attachment);
-  const [picture, setPicture] = useState<'folded' | 'loading' | 'shown'>('folded');
-  const pictureId = useId();
+  const { openPictureId, openPicture, closePicture } = useOpenPicture();
   const check = useCheckAttachment(taskId);
   // Known only once someone has tried. The row says it, so the card does not.
   const isMissing = isMissingInDrive(check.error);
@@ -382,7 +383,7 @@ function AttachedFile({
             <Badge variant="error">ไม่พบไฟล์นี้ใน Google Drive</Badge> ไฟล์ถูกลบจาก Google Drive โดยตรง
           </>
         ) : (
-          (check.isPending || picture === 'loading') && 'กำลังเปิดไฟล์…'
+          check.isPending && 'กำลังเปิดไฟล์…'
         )
       }
       actions={
@@ -412,10 +413,9 @@ function AttachedFile({
         ) : kind === 'image' ? (
           <button
             type="button"
-            aria-expanded={picture !== 'folded'}
-            aria-controls={picture === 'folded' ? undefined : pictureId}
+            aria-haspopup="dialog"
             className={openClass}
-            onClick={() => setPicture(picture === 'folded' ? 'loading' : 'folded')}
+            onClick={() => openPicture(attachment.id)}
           >
             {fileName}
           </button>
@@ -439,21 +439,18 @@ function AttachedFile({
         )
       }
     >
-      {picture !== 'folded' && (
-        <img
-          id={pictureId}
+      {openPictureId === attachment.id && (
+        <PictureDialog
+          name={fileName}
           src={address}
-          alt={fileName}
-          className="mt-3 h-auto max-h-[70dvh] w-full rounded-14 bg-surface-soft object-contain"
-          onLoad={() => setPicture('shown')}
-          onError={() => {
-            setPicture('folded');
+          onClose={closePicture}
+          onError={() =>
             check.mutate(attachment, {
               // It opens, so the picture itself is broken or the connection was for a moment.
               onSuccess: () => onFailure(undefined),
               onError: failed,
-            });
-          }}
+            })
+          }
         />
       )}
     </FileRow>

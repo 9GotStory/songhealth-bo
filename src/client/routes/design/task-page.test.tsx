@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -146,13 +146,15 @@ describe('sample attachments', () => {
     expect(file('ผังที่นั่งห้องประชุม.jpg')).toHaveTextContent('รูป · 1.2 MB');
   });
 
-  it('opens a picture in the page', async () => {
+  it('opens a picture over the page, and closes it', async () => {
     const user = await openTask('2', 'ลงพื้นที่ควบคุมโรคไข้เลือดออก');
 
-    const open = screen.getByRole('button', { name: 'แผนที่หมู่บ้าน.jpg' });
-    await user.click(open);
-    expect(open).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('img', { name: 'แผนที่หมู่บ้าน.jpg' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'แผนที่หมู่บ้าน.jpg' }));
+    const dialog = screen.getByRole('dialog', { name: 'แผนที่หมู่บ้าน.jpg' });
+    expect(within(dialog).getByAltText('แผนที่หมู่บ้าน.jpg')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'ปิดรูป' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   it('lets the Creator remove only what they attached, after naming it', async () => {
