@@ -1,4 +1,6 @@
-import type { Change, ChangedType } from '@shared/schemas/audit';
+import { kindOfMimeType, type AttachmentValues } from '@shared/schemas/attachments';
+import type { Change, ChangedType, ChangeFilter } from '@shared/schemas/audit';
+import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { accountName } from '@/lib/line-account';
 import { IMPORTED_LABEL, TASK_STATUS_LABELS } from '@/lib/task-status';
 import { formatThaiDate } from '@/lib/thai-date';
@@ -12,13 +14,14 @@ export interface Names {
 }
 
 /** What the screen calls each kind of item. */
-export const TYPE_LABELS: Record<ChangedType, string> = {
+export const TYPE_LABELS: Record<ChangeFilter, string> = {
   staff: 'บุคลากร',
   line_binding: 'การผูก LINE',
   role_grant: 'สิทธิ์เสริม',
   department: CATEGORY_NOUNS.departments,
   employment_type: CATEGORY_NOUNS['employment-types'],
   task: 'งาน',
+  attachment: 'ไฟล์แนบ',
 };
 
 /** A value in words. `before` is missing for something new, and `after` for something gone. */
@@ -36,8 +39,13 @@ interface ChangeInWords {
   values: ChangedValue[];
 }
 
+type AttachmentChange = Extract<Change, { action: 'attachment.create' }>;
+
+/** A change of the Task itself, which is also what the history of its files is under. */
+type TaskChange = Exclude<Extract<Change, { entityType: 'task' }>, AttachmentChange>;
+
 type ValuesOf<Type extends ChangedType> = NonNullable<
-  Extract<Change, { entityType: Type }>['before']
+  Extract<Exclude<Change, AttachmentChange>, { entityType: Type }>['before']
 >;
 
 /** A label for each value that the history keeps, and how to say it, in the order they are shown. */
@@ -102,6 +110,12 @@ const taskFields = (names: Names): Fields<Required<ValuesOf<'task'>>> => ({
   },
 });
 
+/** The name of the file is in the title. */
+const FILE_FIELDS: Fields<Omit<AttachmentValues, 'fileName'>> = {
+  mimeType: { label: 'ชนิดไฟล์', say: (type) => FILE_KIND_LABELS[kindOfMimeType(type)] },
+  sizeBytes: { label: 'ขนาด', say: sizeInWords },
+};
+
 function changedValues<Values extends object>(
   fields: Fields<Required<Values>>,
   before: Values | null,
@@ -147,6 +161,9 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
         )
       );
     case 'task':
+      if (change.action === 'attachment.create') {
+        return false;
+      }
       return [change.before, change.after].some(
         (values) =>
           isMissing(names.staff, values?.creatorId) ||
@@ -161,7 +178,7 @@ const REVIEWS: Record<Extract<Change, { entityType: 'line_binding' }>['action'],
   'line_binding.revoke': 'ถอนการผูก LINE',
 };
 
-const TASK_VERBS: Record<Extract<Change, { entityType: 'task' }>['action'], string> = {
+const TASK_VERBS: Record<TaskChange['action'], string> = {
   'task.create': 'เพิ่ม',
   'task.update': 'แก้ไข',
   'task.confirm': 'ยืนยัน',
@@ -209,6 +226,19 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
       };
     }
     case 'task': {
+      if (change.action === 'attachment.create') {
+        const attached = `แนบไฟล์ ${change.after?.fileName ?? ''}`;
+        return {
+          // The name of the file in Drive starts with this number too.
+          title: `${attached} ในงานเลขที่ ${change.entityId}`,
+          titleOnItemPage: attached,
+          values: changedValues<Omit<AttachmentValues, 'fileName'>>(
+            FILE_FIELDS,
+            change.before,
+            change.after,
+          ),
+        };
+      }
       // The history keeps the title, because the Task itself may be gone.
       const title = (change.after ?? change.before)?.title ?? `(เลขที่ ${change.entityId})`;
       const action = `${TASK_VERBS[change.action]}${TYPE_LABELS.task}`;

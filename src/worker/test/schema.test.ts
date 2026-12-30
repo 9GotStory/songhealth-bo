@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { addAttachment } from './attachments';
 import { addStaff } from './staff';
 import { addTask } from './tasks';
 
@@ -293,6 +294,58 @@ describe('task_assignees', () => {
     await expect(run('DELETE FROM staff WHERE id = ?1', staffId)).resolves.toMatchObject({
       success: true,
     });
+  });
+});
+
+describe('task_attachments', () => {
+  const MOST_BYTES = 10 * 1024 * 1024;
+  const attach = async (values: Partial<Parameters<typeof addAttachment>[0]> = {}) =>
+    addAttachment({
+      taskId: await addTask({ startDate: '2027-03-10' }),
+      uploadedBy: await addStaff(),
+      ...values,
+    });
+
+  it.each([
+    ['a file on its way', { status: 'uploading' as const }],
+    ['the longest name and the largest file', { fileName: 'ก'.repeat(255), sizeBytes: MOST_BYTES }],
+    ['a file taken out of a task that is gone', { taskId: null, removedAt: '2027-03-11' }],
+  ])('accepts %s', async (_name, values) => {
+    await expect(attach(values)).resolves.toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['a blank name', { fileName: '  ' }],
+    ['a name of 256 characters', { fileName: 'ก'.repeat(256) }],
+    ['a blank type', { mimeType: ' ' }],
+    ['an empty file', { sizeBytes: 0 }],
+    ['a file over 10 MB', { sizeBytes: MOST_BYTES + 1 }],
+    ['an unknown status', { status: 'lost' as 'stored' }],
+    ['a task that does not exist', { taskId: 999_999 }],
+    ['someone who does not exist', { uploadedBy: 999_999 }],
+    ['a file in use that belongs to no task', { taskId: null }],
+  ])('rejects %s', async (_name, values) => {
+    await expect(attach(values)).rejects.toThrow(/constraint/i);
+  });
+
+  it('stands for one file in Drive each', async () => {
+    await attach({ driveFileId: 'same-file' });
+    await expect(attach({ driveFileId: 'same-file' })).rejects.toThrow(/UNIQUE/);
+  });
+
+  it('keep their task from being deleted until each is taken out, and outlive it then', async () => {
+    const taskId = await addTask({ startDate: '2027-03-10' });
+    const id = await attach({ taskId });
+    const deleteTask = () => run('DELETE FROM tasks WHERE id = ?1', taskId);
+    await expect(deleteTask()).rejects.toThrow(/CHECK/);
+
+    await run("UPDATE task_attachments SET removed_at = '2027-03-11' WHERE id = ?1", id);
+    await deleteTask();
+    const kept = await db
+      .prepare('SELECT task_id, drive_file_id FROM task_attachments WHERE id = ?1')
+      .bind(id)
+      .first();
+    expect(kept).toEqual({ task_id: null, drive_file_id: expect.any(String) as string });
   });
 });
 

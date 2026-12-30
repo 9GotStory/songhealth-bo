@@ -90,3 +90,13 @@ FROM (VALUES
   ('sample-7', 'EX004', 1),
   ('sample-8', 'EX003', 0)
 );
+
+-- `src/worker/lib/local-drive.ts` has the content of these two.
+INSERT OR IGNORE INTO task_attachments
+  (task_id, drive_file_id, file_name, mime_type, size_bytes, status, uploaded_by_staff_id)
+SELECT (SELECT id FROM tasks WHERE public_id = 'sample-1'), column1, column2, column3, column4,
+       'stored', (SELECT id FROM staff WHERE staff_code = 'EX002')
+FROM (VALUES
+  ('sample-picture', 'ผังห้องประชุม.png', 'image/png', 584),
+  ('sample-document', 'ระเบียบวาระการประชุม.pdf', 'application/pdf', 306)
+);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { thaiToday } from '../thai-time';
+import { attachmentSchema } from './attachments';
 
 export const taskStatusSchema = z.enum(['draft', 'confirmed', 'cancelled']);
 
@@ -43,12 +44,20 @@ export const taskSchema = z.object({
 
 export type Task = z.infer<typeof taskSchema>;
 
+/** One Task in the Schedule. */
+export const scheduledTaskSchema = taskSchema.extend({
+  /** How many files it has. */
+  attachmentCount: z.number().int().nonnegative(),
+});
+
+export type ScheduledTask = z.infer<typeof scheduledTaskSchema>;
+
 /** The most Tasks that one month of the Schedule shows. */
 export const TASKS_PER_MONTH = 500;
 
 export const monthScheduleResponseSchema = z.object({
   /** Every Task with a day in the month, by the day it starts. */
-  tasks: z.array(taskSchema),
+  tasks: z.array(scheduledTaskSchema),
   /** The month holds more than `TASKS_PER_MONTH`, and the last ones are left out. */
   isCut: z.boolean(),
 });
@@ -56,11 +65,19 @@ export const monthScheduleResponseSchema = z.object({
 export type MonthSchedule = z.infer<typeof monthScheduleResponseSchema>;
 
 /** What can be done with one Task. */
-export const taskActionSchema = z.enum(['edit', 'confirm', 'cancel', 'restore', 'delete']);
+export const taskActionSchema = z.enum([
+  'edit',
+  'confirm',
+  'cancel',
+  'restore',
+  'delete',
+  /** To add an Attachment. */
+  'attach',
+]);
 
 export type TaskAction = z.infer<typeof taskActionSchema>;
 
-export type StatusAction = Exclude<TaskAction, 'edit' | 'delete'>;
+export type StatusAction = Exclude<TaskAction, 'edit' | 'delete' | 'attach'>;
 
 /** The status that each action leads to. */
 export const STATUS_AFTER = {
@@ -77,7 +94,12 @@ export const taskDetailsSchema = taskSchema.extend({
       isActive: z.boolean(),
     }),
   ),
-  /** In UTC. It is also the version of the Task: no two of its changes have the same one. */
+  /** In the order they were attached. */
+  attachments: z.array(attachmentSchema),
+  /**
+   * In UTC. It is also the version of the Task: no two of its changes have the same one. A new
+   * Attachment is none of them.
+   */
   updatedAt: z.iso.datetime(),
   /** What the one who asks may do with it as it is now. */
   actions: z.array(taskActionSchema),

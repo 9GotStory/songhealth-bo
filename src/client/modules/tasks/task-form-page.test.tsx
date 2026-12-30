@@ -53,6 +53,7 @@ const SAVED_TASK: TaskDetails = {
   isAllStaff: false,
   assignees: [],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
+  attachments: [],
   updatedAt: '2026-12-15T17:30:00.000Z',
   actions: ['edit', 'cancel'],
 };

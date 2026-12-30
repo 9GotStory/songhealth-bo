@@ -81,6 +81,7 @@ describe('the Schedule of a month', () => {
           { id: first, name: 'นายคนแรก ทดสอบ' },
         ],
         creator: { id: creator, name: 'นายผู้สร้าง ทดสอบ' },
+        attachmentCount: 0,
       },
     ]);
   });
@@ -184,15 +185,15 @@ describe('one task', () => {
     const manager = await addStaff({ roles: ['schedule_manager'] });
     const task = { startDate: '2027-06-20', createdBy: creator, assignees: [assignee] };
 
-    for (const [status, actions] of [
-      ['draft', ['edit', 'confirm', 'delete']],
-      ['confirmed', ['edit', 'cancel']],
-      ['cancelled', ['restore']],
+    for (const [status, ofCreator, ofManager] of [
+      ['draft', ['edit', 'confirm', 'delete', 'attach'], ['edit', 'confirm', 'delete', 'attach']],
+      // Once confirmed, only a schedule manager can delete it.
+      ['confirmed', ['edit', 'cancel', 'attach'], ['edit', 'cancel', 'delete', 'attach']],
+      ['cancelled', ['restore'], ['restore', 'delete']],
     ] as const) {
       const id = await addTask({ ...task, status });
-      expect((await taskFor(creator, id)).actions).toEqual(actions);
-      // Once confirmed, only a schedule manager can delete it.
-      expect((await taskFor(manager, id)).actions).toEqual([...new Set([...actions, 'delete'])]);
+      expect((await taskFor(creator, id)).actions).toEqual(ofCreator);
+      expect((await taskFor(manager, id)).actions).toEqual(ofManager);
     }
     const id = await addTask(task);
     for (const other of [assignee, await addStaff(), await addStaff({ roles: ['admin'] })]) {
@@ -318,6 +319,7 @@ describe('adding a task', () => {
       isAllStaff: false,
       assignees: [],
       creator: { id: me, name: 'นายผู้เพิ่ม ทดสอบ' },
+      attachments: [],
       actions: [],
     });
     expect(Math.abs(Date.parse(updatedAt) - started)).toBeLessThan(60_000);

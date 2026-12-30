@@ -1,5 +1,5 @@
 import type { StaffDirectoryEntry } from '@shared/schemas/staff';
-import type { MonthSchedule, Task } from '@shared/schemas/tasks';
+import type { MonthSchedule, ScheduledTask } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -31,7 +31,11 @@ const ME = { id: 2, name: 'นางสาวสมมติ ตั้งใจ�
 const COLLEAGUE = { id: 3, name: 'นายทดลอง ใจเย็น' };
 
 let ids = 0;
-const task = (title: string, startDate: string, values: Partial<Task> = {}): Task => ({
+const task = (
+  title: string,
+  startDate: string,
+  values: Partial<ScheduledTask> = {},
+): ScheduledTask => ({
   id: (ids += 1),
   title,
   startDate,
@@ -44,11 +48,12 @@ const task = (title: string, startDate: string, values: Partial<Task> = {}): Tas
   isAllStaff: false,
   assignees: [],
   creator: COLLEAGUE,
+  attachmentCount: 0,
   ...values,
 });
 
 const answerWith =
-  (tasks: Task[], { isCut = false }: Partial<MonthSchedule> = {}) =>
+  (tasks: ScheduledTask[], { isCut = false }: Partial<MonthSchedule> = {}) =>
   () =>
     Response.json({ tasks, isCut });
 
@@ -234,6 +239,19 @@ describe('a task', () => {
     expect(named).toHaveTextContent('นายทดลอง ใจเย็น, นางสาวสมมติ ตั้งใจงาน · ฉัน');
     expect(named).toHaveTextContent('ศาลาตัวอย่าง');
     expect(within(await rowOf('ของทุกคน')).getByText('ทุกคน')).toBeInTheDocument();
+  });
+
+  it('tells how many files it has, and nothing when there are none', async () => {
+    fakeSchedule({
+      [DECEMBER]: answerWith([
+        task('มีไฟล์', '2026-12-16', { attachmentCount: 3 }),
+        task('ไม่มีไฟล์', '2026-12-16'),
+      ]),
+    });
+    open();
+
+    expect(await rowOf('มีไฟล์')).toHaveTextContent('ไฟล์แนบ 3 ไฟล์');
+    expect(await rowOf('ไม่มีไฟล์')).not.toHaveTextContent('ไฟล์แนบ');
   });
 
   it('says in words that it is a draft or cancelled, and nothing when confirmed', async () => {

@@ -1,4 +1,10 @@
 import { zValidator } from '@hono/zod-validator';
+import {
+  ATTACHMENT_MAX_BYTES,
+  kindOfMimeType,
+  newAttachmentQuerySchema,
+  type AttachmentMimeType,
+} from '@shared/schemas/attachments';
 import { idParamSchema } from '@shared/schemas/staff';
 import {
   monthQuerySchema,
@@ -10,6 +16,7 @@ import {
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../../lib/app-env';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
+import { attachFile, openAttachment } from './attachments';
 import { listLocations } from './repository';
 import { changeTaskStatus, createTask, editTask, readMonth, readTask, removeTask } from './service';
 
@@ -18,14 +25,35 @@ const REFUSALS = {
   ASSIGNEE_UNAVAILABLE: { status: 409, message: 'An assignee no longer works here' },
   FORBIDDEN: { status: 403, message: 'Not allowed for this staff' },
   CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this task first' },
-  TASK_CANCELLED: { status: 409, message: 'A cancelled task must be restored before it is edited' },
+  TASK_CANCELLED: { status: 409, message: 'A cancelled task must be restored first' },
   STATUS_CHANGE_NOT_ALLOWED: { status: 409, message: 'The task cannot go to this status' },
+  ATTACHMENT_NOT_FOUND: { status: 404, message: 'No such file in this task' },
+  TOO_MANY_ATTACHMENTS: { status: 409, message: 'The task has as many files as it can' },
+  LENGTH_REQUIRED: { status: 411, message: 'The size of the file must be declared' },
+  PAYLOAD_TOO_LARGE: {
+    status: 413,
+    message: `A file must not exceed ${ATTACHMENT_MAX_BYTES} bytes`,
+  },
+  FILE_TYPE_NOT_ACCEPTED: { status: 415, message: 'The task takes no file of this type' },
+  DRIVE_UNAVAILABLE: { status: 503, message: 'The files cannot be reached for now' },
 } as const;
 
 function refuse(c: Context<AppEnv>, code: keyof typeof REFUSALS) {
   const { status, message } = REFUSALS[code];
   return c.json({ error: { code, message } }, status);
 }
+
+const attachmentParamSchema = idParamSchema.extend({ attachmentId: idParamSchema.shape.id });
+
+/** Anything but a picture is only ever downloaded. */
+const isShownInPage = (mimeType: AttachmentMimeType) => kindOfMimeType(mimeType) === 'image';
+
+/** What `encodeURIComponent` leaves alone and the header does not allow (RFC 8187). */
+const encodeFileName = (name: string) =>
+  encodeURIComponent(name).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 
 export const tasksRoutes = new Hono<AppEnv>()
   .get('/', zValidator('query', monthQuerySchema, rejectInvalid), async (c) =>
@@ -76,5 +104,49 @@ export const tasksRoutes = new Hono<AppEnv>()
       const { id } = c.req.valid('param');
       const result = await changeTaskStatus(c.env.DB, id, c.req.valid('json'), c.get('staff'));
       return 'task' in result ? c.json(result) : refuse(c, result.refusal);
+    },
+  )
+  .post(
+    '/:id/attachments',
+    // The only route that takes more than `app.ts` lets through. The body is the file itself, so its
+    // size is known before any of it is read.
+    async (c, next) => {
+      const size = c.req.header('content-length');
+      if (size === undefined || !/^\d+$/.test(size) || c.req.header('transfer-encoding')) {
+        return refuse(c, 'LENGTH_REQUIRED');
+      }
+      return Number(size) > ATTACHMENT_MAX_BYTES ? refuse(c, 'PAYLOAD_TOO_LARGE') : next();
+    },
+    zValidator('param', idParamSchema, rejectInvalid),
+    zValidator('query', newAttachmentQuerySchema, rejectInvalid),
+    async (c) => {
+      const { body } = c.req.raw;
+      const file = {
+        fileName: c.req.valid('query').fileName,
+        sizeBytes: Number(c.req.header('content-length')),
+        // Without a body, an empty file.
+        content: body ?? new Blob().stream(),
+      };
+      const result = await attachFile(c.env, c.req.valid('param').id, file, c.get('staff'));
+      return 'attachment' in result ? c.json(result, 201) : refuse(c, result.refusal);
+    },
+  )
+  .get(
+    '/:id/attachments/:attachmentId',
+    zValidator('param', attachmentParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, attachmentId } = c.req.valid('param');
+      const result = await openAttachment(c.env, id, attachmentId, c.get('staff'));
+      if ('refusal' in result) {
+        return refuse(c, result.refusal);
+      }
+      const { fileName, mimeType } = result.attachment;
+      return c.body(result.content, 200, {
+        'content-type': mimeType,
+        'content-disposition': `${isShownInPage(mimeType) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeFileName(fileName)}`,
+        // For whoever asked, and no longer than they look at it.
+        'cache-control': 'private, no-store',
+        'content-security-policy': "default-src 'none'; sandbox",
+      });
     },
   );

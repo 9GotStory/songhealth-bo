@@ -1,7 +1,7 @@
 # ร่าง schema
 
 ร่างสำหรับทบทวน 8 ตารางของ spec ฉบับที่ 1 เป็น migration จริงแล้วใน `migrations/0001_staff_sign_in_audit.sql`
-และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` (`task_attachments` สร้างในงานย่อยของไฟล์แนบ)
+และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` และ `task_attachments` ใน `0010_task_attachments.sql`
 ส่วนที่เหลือยังเป็นร่าง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
@@ -191,6 +191,7 @@ CREATE TABLE task_attachments (       -- รายการไฟล์แนบ
   file_name            TEXT    NOT NULL CHECK (length(trim(file_name)) BETWEEN 1 AND 255),
   mime_type            TEXT    NOT NULL CHECK (length(trim(mime_type)) > 0),
   size_bytes           INTEGER NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  status               TEXT    NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'stored')),
   uploaded_by_staff_id INTEGER NOT NULL REFERENCES staff(id),
   created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   removed_at           TEXT,                                              -- NULL = ยังใช้อยู่
@@ -246,8 +247,8 @@ LIMIT 2001;   -- เพดาน 2,000 งานต่อคำขอ (ข้อ
 
 ### ข้อที่ขึ้นกับเรื่องที่ยังไม่ได้ทดลอง
 
-- `task_attachments` เขียนโดยถือว่าแถวถูกเพิ่มหลัง Drive ยืนยันว่ารับไฟล์แล้ว
-  ข้อ 127 เลือกให้ไฟล์ผ่าน Worker และแถวถูกเพิ่มพร้อมรหัสไฟล์ก่อนอัปโหลด ตารางจริงจึงต้องมีสถานะ "กำลังอัปโหลด"
+- `task_attachments` ได้แถวพร้อมรหัสไฟล์ก่อนส่งไฟล์ไป Drive (ข้อ 127) จึงมีสถานะ `uploading` กับ `stored`
+  แถวที่ค้าง `uploading` เกิน 1 ชั่วโมงคือไฟล์ที่ส่งไม่สำเร็จ (ข้อ 139) ไม่แสดงและไม่นับในเพดาน
 - ค่าเริ่มต้นแบบสุ่มของ `public_id` ผ่านบน D1 แบบ local ด้วยชุดทดสอบของ Worker แล้ว (`src/worker/test/schema.test.ts`)
   ยังต้องยืนยันบน D1 จริงเมื่อขึ้น Staging
 

@@ -1,14 +1,33 @@
 import { bindings, defineConfig } from 'cf/config';
 
-// Every mode shares this configuration except for its name, APP_ENV, database, LINE channel and
-// sign-in limiter. Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values of
-// `staging`.
+// `scripts/setup-google-drive.sh` puts the values on the Worker, and a deploy keeps them. One that was
+// never set stops the deploy (docs/secret-rotation.md).
+const googleDrive = {
+  GOOGLE_CLIENT_ID: bindings.secret(),
+  GOOGLE_CLIENT_SECRET: bindings.secret(),
+  GOOGLE_REFRESH_TOKEN: bindings.secret(),
+  GOOGLE_DRIVE_FOLDER_ID: bindings.secret(),
+};
+
+// A developer's machine keeps Attachments in memory (src/worker/lib/local-drive.ts). These stand in
+// for the secrets there, so that nothing asks for them.
+const noGoogleDrive = {
+  GOOGLE_CLIENT_ID: bindings.text('not-used-locally'),
+  GOOGLE_CLIENT_SECRET: bindings.text('not-used-locally'),
+  GOOGLE_REFRESH_TOKEN: bindings.text('not-used-locally'),
+  GOOGLE_DRIVE_FOLDER_ID: bindings.text('not-used-locally'),
+};
+
+// Every mode shares this configuration except for its name, APP_ENV, database, LINE channel, sign-in
+// limiter and Google Drive. Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values
+// of `staging`.
 function worker(
   name: string,
   appEnv: string,
   database: { name: string; id: string },
   line: { channelId: string; liffId: string },
   signInLimiter: { namespace: string },
+  drive: typeof googleDrive | typeof noGoogleDrive,
 ) {
   return {
     worker: {
@@ -33,6 +52,7 @@ function worker(
           namespace: signInLimiter.namespace,
           simple: { limit: 30, period: 60 },
         }),
+        ...drive,
       },
     },
   };
@@ -50,6 +70,7 @@ export default defineConfig((ctx) => {
           liffId: '2013469838-BIP0DnJG',
         },
         { namespace: '2701' },
+        googleDrive,
       );
     // Named `prod` because Vite builds default to `production`, which must stay local.
     case 'prod':
@@ -63,6 +84,7 @@ export default defineConfig((ctx) => {
           liffId: 'REPLACE_WITH_PRODUCTION_LIFF_ID',
         },
         { namespace: '2702' },
+        googleDrive,
       );
     case undefined: // cf workers types
     case 'development': // vite dev
@@ -75,6 +97,7 @@ export default defineConfig((ctx) => {
         // LINE sign-in does not run on a developer's machine.
         { channelId: 'not-used-locally', liffId: 'not-used-locally' },
         { namespace: '2700' },
+        noGoogleDrive,
       );
     default:
       throw new Error(

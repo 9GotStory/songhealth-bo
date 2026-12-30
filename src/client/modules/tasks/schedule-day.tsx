@@ -1,5 +1,5 @@
-import type { Task } from '@shared/schemas/tasks';
-import { Cake, ChevronRight, MapPin, UsersRound, type LucideIcon } from 'lucide-react';
+import type { ScheduledTask } from '@shared/schemas/tasks';
+import { Cake, ChevronRight, MapPin, Paperclip, UsersRound, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
@@ -71,7 +71,7 @@ const timeClass = 'w-16 shrink-0 text-15 font-medium text-brand-dark';
 const wordsClass = 'min-w-0 flex-[1_1_7rem] text-15 wrap-anywhere';
 
 interface TaskRowProps extends Pick<DayContext, 'viewerId'> {
-  task: Task;
+  task: ScheduledTask;
   /** The day it stands under, which is one of several for a longer Task. */
   date: string;
 }
@@ -116,6 +116,9 @@ function TaskRow({ task, date, viewerId }: TaskRowProps) {
             )}
             {task.location && <RowFact icon={MapPin}>{task.location}</RowFact>}
             {people && <RowFact icon={UsersRound}>{people}</RowFact>}
+            {task.attachmentCount > 0 && (
+              <RowFact icon={Paperclip}>ไฟล์แนบ {task.attachmentCount} ไฟล์</RowFact>
+            )}
           </div>
         </div>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-brand-primary" />

@@ -21,6 +21,7 @@ import {
   addTask,
   deleteTask,
   findTask,
+  listAttachments,
   listTasksOfMonth,
   saveTask,
   valuesOf,
@@ -29,7 +30,7 @@ import {
   type VersionedTaskRecord,
 } from './repository';
 
-const draftReader = (staff: StaffIdentity): DraftReader => ({
+export const draftReader = (staff: StaffIdentity): DraftReader => ({
   staffId: staff.id,
   readsEveryDraft: can(staff, 'readEveryDraft', { type: 'schedule' }),
 });
@@ -49,6 +50,7 @@ function actionsFor(staff: StaffIdentity, { status, creatorId }: TaskRecord): Ta
     ...(can(staff, 'edit', task) && status !== 'cancelled' ? (['edit'] as const) : []),
     ...(can(staff, 'changeStatus', task) ? [ACTION_FROM[status]] : []),
     ...(can(staff, 'delete', task) ? (['delete'] as const) : []),
+    ...(can(staff, 'attach', task) && status !== 'cancelled' ? (['attach'] as const) : []),
   ];
 }
 
@@ -83,11 +85,15 @@ export async function readTask(
     return null;
   }
   const { assigneeIds, creatorId, ...task } = found;
-  const personOf = await peopleIn(db, [found]);
+  const [personOf, attachments] = await Promise.all([
+    peopleIn(db, [found]),
+    listAttachments(db, id),
+  ]);
   return {
     ...task,
     assignees: assigneeIds.map(personOf),
     creator: creatorId === null ? null : { id: creatorId, name: personOf(creatorId).name },
+    attachments,
     actions: actionsFor(staff, found),
   };
 }

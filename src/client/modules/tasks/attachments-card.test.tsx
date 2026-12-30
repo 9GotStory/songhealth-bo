@@ -1,0 +1,330 @@
+import type { Attachment } from '@shared/schemas/attachments';
+import type { TaskDetails } from '@shared/schemas/tasks';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { errorAnswer, fakeApi, noConnection } from '@/test/api';
+import { renderWithProviders } from '@/test/render';
+import { TaskPage } from './task-page';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const PICTURE: Attachment = {
+  id: 11,
+  fileName: 'ผังห้อง.png',
+  mimeType: 'image/png',
+  sizeBytes: 1.25 * 1024 * 1024,
+};
+const AGENDA: Attachment = {
+  id: 12,
+  fileName: 'วาระการประชุม.pdf',
+  mimeType: 'application/pdf',
+  sizeBytes: 2049,
+};
+const TASK: TaskDetails = {
+  id: 7,
+  title: 'ประชุมประจำเดือน',
+  startDate: '2026-12-16',
+  endDate: '2026-12-16',
+  startTime: null,
+  endTime: null,
+  location: '',
+  description: '',
+  status: 'confirmed',
+  isAllStaff: true,
+  assignees: [],
+  creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
+  attachments: [],
+  updatedAt: '2026-12-14T03:20:00.000Z',
+  actions: ['attach'],
+};
+
+const TASK_PATH = 'GET /api/tasks/7';
+const uploadOf = (fileName: string) =>
+  `POST /api/tasks/7/attachments?${new URLSearchParams({ fileName })}`;
+const openingOf = ({ id }: Attachment) => `GET /api/tasks/7/attachments/${id}`;
+const driveDown = errorAnswer(503, 'DRIVE_UNAVAILABLE');
+
+/** Opens the page of the task. What the fake API answers can be changed through `api` and `task`. */
+async function open(
+  values: Partial<TaskDetails> = {},
+  answers: Parameters<typeof fakeApi>[0] = {},
+) {
+  const task = { ...TASK, ...values };
+  const api = fakeApi({ [TASK_PATH]: () => Response.json({ task }), ...answers });
+  renderWithProviders(
+    <Routes>
+      <Route path="/tasks/:id" element={<TaskPage showsHistory={false} />} />
+    </Routes>,
+    ['/tasks/7'],
+  );
+  await screen.findByRole('heading', { level: 1, name: task.title });
+  return { user: userEvent.setup(), api, task };
+}
+
+const card = () => screen.getByRole('region', { name: 'ไฟล์แนบ' });
+const rowOf = (name: string) =>
+  within(card())
+    .getAllByRole('listitem')
+    .find((row) => row.textContent.includes(name))!;
+const chooser = () => screen.getByLabelText<HTMLInputElement>('เลือกไฟล์ที่จะแนบ');
+const attachButton = () => within(card()).queryByRole('button', { name: 'แนบไฟล์' });
+const fileOf = (name: string, size?: number) => {
+  const file = new File(['x'], name);
+  if (size !== undefined) {
+    Object.defineProperty(file, 'size', { value: size });
+  }
+  return file;
+};
+/** The bodies that were sent, in order. */
+const sentFiles = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.map(([, init]) => init?.body)
+    .filter((body) => body instanceof File);
+
+describe('the files of a task', () => {
+  it('are listed by name, type and size, with no picture until one is opened', async () => {
+    await open({ attachments: [PICTURE, AGENDA] });
+    expect(card()).toHaveTextContent('2 จาก 10 ไฟล์');
+    expect(rowOf('ผังห้อง.png')).toHaveTextContent('รูป · 1.3 MB');
+    expect(rowOf('วาระการประชุม.pdf')).toHaveTextContent('PDF · 3 KB');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('come after what the task says and before cancelling it', async () => {
+    await open({ actions: ['edit', 'cancel', 'attach'] });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)).toEqual([
+      'ข้อมูลงาน',
+      'ไฟล์แนบ',
+      'ยกเลิกงานนี้',
+    ]);
+  });
+
+  it('say so when there are none, and offer nothing to those who may not attach', async () => {
+    await open({ actions: [] });
+    expect(card()).toHaveTextContent('ยังไม่มีไฟล์แนบ');
+    expect(attachButton()).not.toBeInTheDocument();
+  });
+
+  it('say that the task is full in place of the button', async () => {
+    const attachments = Array.from({ length: 10 }, (_, id) => ({ ...AGENDA, id: id + 1 }));
+    await open({ attachments });
+    expect(card()).toHaveTextContent('10 จาก 10 ไฟล์');
+    expect(card()).toHaveTextContent('งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว');
+    expect(attachButton()).not.toBeInTheDocument();
+  });
+});
+
+describe('attaching', () => {
+  it('sends each file by itself, and shows it in the task once it is there', async () => {
+    let finish: (answer: Response) => void = () => {};
+    const { user, task } = await open(
+      { attachments: [PICTURE] },
+      {
+        [uploadOf(AGENDA.fileName)]: () => new Promise<Response>((resolve) => (finish = resolve)),
+      },
+    );
+    expect(chooser().multiple).toBe(true);
+    const file = fileOf(AGENDA.fileName);
+    await user.upload(chooser(), file);
+
+    expect(rowOf(AGENDA.fileName)).toHaveTextContent('กำลังส่ง…');
+    expect(card()).toHaveTextContent('2 จาก 10 ไฟล์');
+    expect(sentFiles()).toEqual([file]);
+
+    task.attachments = [PICTURE, AGENDA];
+    finish(Response.json({ attachment: AGENDA }, { status: 201 }));
+    expect(await screen.findByText('แนบ วาระการประชุม.pdf แล้ว')).toBeInTheDocument();
+    expect(within(rowOf(AGENDA.fileName)).getByRole('link')).toBeInTheDocument();
+    expect(within(card()).getAllByRole('listitem')).toHaveLength(2);
+    expect(card()).toHaveTextContent('2 จาก 10 ไฟล์');
+  });
+
+  it('sends several files one after another', async () => {
+    const finish: Record<string, () => void> = {};
+    const names = ['หนึ่ง.pdf', 'สอง.pdf'];
+    const { user } = await open(
+      {},
+      Object.fromEntries(
+        names.map((fileName, index) => [
+          uploadOf(fileName),
+          () =>
+            new Promise<Response>((resolve) => {
+              const attachment = { ...AGENDA, id: 20 + index, fileName };
+              finish[fileName] = () => resolve(Response.json({ attachment }, { status: 201 }));
+            }),
+        ]),
+      ),
+    );
+    await user.upload(
+      chooser(),
+      names.map((name) => fileOf(name)),
+    );
+    for (const name of names) {
+      expect(rowOf(name)).toHaveTextContent('กำลังส่ง…');
+    }
+    expect(sentFiles().map(({ name }) => name)).toEqual(['หนึ่ง.pdf']);
+    finish['หนึ่ง.pdf']?.();
+    await waitFor(() =>
+      expect(sentFiles().map(({ name }) => name)).toEqual(['หนึ่ง.pdf', 'สอง.pdf']),
+    );
+  });
+
+  it('says before sending why a file cannot be attached, and sends the others', async () => {
+    const eight = Array.from({ length: 8 }, (_, id) => ({ ...AGENDA, id: id + 1 }));
+    const pending = () => new Promise<Response>(() => {});
+    const { user } = await open(
+      { attachments: eight },
+      { [uploadOf('พอดี.jpg')]: pending, [uploadOf('แผน.docx')]: pending },
+    );
+    // The chooser of the browser would leave out a type that is not accepted, but a person can turn that off.
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(chooser(), [
+        fileOf('รวม.zip'),
+        fileOf('จากไอโฟน.heic'),
+        fileOf('ใหญ่.jpg', 10 * 1024 * 1024 + 1),
+        fileOf('ว่าง.pdf', 0),
+        fileOf('พอดี.jpg', 10 * 1024 * 1024),
+        fileOf('แผน.docx'),
+        fileOf('เกิน.pdf'),
+      ]);
+
+    for (const [name, reason] of [
+      ['รวม.zip', 'ระบบไม่รับไฟล์ชนิดนี้'],
+      ['จากไอโฟน.heic', 'ระบบไม่รับไฟล์ชนิดนี้'],
+      ['ใหญ่.jpg', 'ไฟล์ใหญ่เกิน 10 MB'],
+      ['ว่าง.pdf', 'ไฟล์นี้ไม่มีเนื้อหา'],
+      ['เกิน.pdf', 'งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว'],
+    ] as const) {
+      expect(rowOf(name)).toHaveTextContent(`แนบไม่ได้ ${reason}`);
+      expect(within(rowOf(name)).queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+    }
+    for (const name of ['พอดี.jpg', 'แผน.docx']) {
+      expect(rowOf(name)).toHaveTextContent('กำลังส่ง…');
+    }
+    expect(sentFiles().map(({ name }) => name)).toEqual(['พอดี.jpg']);
+
+    await user.click(screen.getByRole('button', { name: 'ปิดรายการ รวม.zip' }));
+    expect(card()).not.toHaveTextContent('รวม.zip');
+    expect(screen.getByRole('heading', { name: 'ไฟล์แนบ' })).toHaveFocus();
+  });
+
+  it('says why a file was not sent, and sends it again', async () => {
+    const path = uploadOf(AGENDA.fileName);
+    const { user, api } = await open({}, { [path]: noConnection });
+    await user.upload(chooser(), fileOf(AGENDA.fileName));
+
+    await waitFor(() => expect(rowOf(AGENDA.fileName)).toHaveTextContent('ส่งไม่สำเร็จ'));
+    expect(rowOf(AGENDA.fileName)).toHaveTextContent('เชื่อมต่อระบบไม่ได้');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    api[path] = () => Response.json({ attachment: AGENDA }, { status: 201 });
+    await user.click(screen.getByRole('button', { name: 'ส่งอีกครั้ง วาระการประชุม.pdf' }));
+    expect(await screen.findByText('แนบ วาระการประชุม.pdf แล้ว')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['FILE_TYPE_NOT_ACCEPTED', 415, 'เนื้อไฟล์ไม่ตรงกับนามสกุลของไฟล์'],
+    ['TOO_MANY_ATTACHMENTS', 409, 'งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว'],
+  ])('offers no second try for what would be refused again: %s', async (code, status, reason) => {
+    const { user } = await open({}, { [uploadOf(AGENDA.fileName)]: errorAnswer(status, code) });
+    await user.upload(chooser(), fileOf(AGENDA.fileName));
+    await waitFor(() => expect(rowOf(AGENDA.fileName)).toHaveTextContent(`แนบไม่ได้ ${reason}`));
+    expect(screen.queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+  });
+
+  it('takes the button away when the task was cancelled in the meantime', async () => {
+    const { user, task } = await open(
+      {},
+      { [uploadOf(AGENDA.fileName)]: errorAnswer(409, 'TASK_CANCELLED') },
+    );
+    Object.assign(task, { status: 'cancelled', actions: [] });
+    await user.upload(chooser(), fileOf(AGENDA.fileName));
+
+    await waitFor(() => expect(attachButton()).not.toBeInTheDocument());
+    expect(rowOf(AGENDA.fileName)).toHaveTextContent('งานนี้ถูกยกเลิกแล้ว');
+    expect(screen.queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+  });
+
+  it('says to tell the admin when Google Drive cannot be reached, and lets people try again', async () => {
+    const { user } = await open({}, { [uploadOf(AGENDA.fileName)]: driveDown });
+    await user.upload(chooser(), fileOf(AGENDA.fileName));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('แนบและเปิดไฟล์ไม่ได้ในขณะนี้');
+    expect(notice).toHaveTextContent('แจ้ง admin');
+    expect(rowOf(AGENDA.fileName)).toHaveTextContent('ส่งไม่สำเร็จ ติดต่อ Google Drive ไม่ได้');
+    expect(attachButton()).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^ส่งอีกครั้ง/ })).toBeEnabled();
+  });
+});
+
+describe('opening a file', () => {
+  it('unfolds a picture under its row, and folds it again', async () => {
+    const { user } = await open({ attachments: [PICTURE], actions: [], status: 'cancelled' });
+    const name = screen.getByRole('button', { name: 'ผังห้อง.png' });
+    await user.click(name);
+
+    const picture = within(rowOf('ผังห้อง.png')).getByRole('img', { name: 'ผังห้อง.png' });
+    expect(picture).toHaveAttribute('src', '/api/tasks/7/attachments/11');
+    expect(name).toHaveAttribute('aria-expanded', 'true');
+    expect(rowOf('ผังห้อง.png')).toHaveTextContent('กำลังเปิดไฟล์…');
+    fireEvent.load(picture);
+    expect(rowOf('ผังห้อง.png')).not.toHaveTextContent('กำลังเปิดไฟล์…');
+
+    await user.click(name);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('downloads anything else by its own name', async () => {
+    const downloaded: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloaded.push(`${this.getAttribute('href')} ${this.download}`);
+    });
+    const { user } = await open(
+      { attachments: [AGENDA] },
+      { [openingOf(AGENDA)]: () => new Response('%PDF-') },
+    );
+    await user.click(screen.getByRole('link', { name: AGENDA.fileName }));
+    await waitFor(() =>
+      expect(downloaded).toEqual(['/api/tasks/7/attachments/12 วาระการประชุม.pdf']),
+    );
+  });
+
+  it('says what is wrong each time that Google Drive cannot be reached', async () => {
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+    const { user } = await open(
+      { attachments: [PICTURE, AGENDA] },
+      { [openingOf(PICTURE)]: driveDown, [openingOf(AGENDA)]: driveDown },
+    );
+    await user.click(screen.getByRole('link', { name: AGENDA.fileName }));
+    const first = await screen.findByRole('alert');
+    expect(first).toHaveTextContent('แนบและเปิดไฟล์ไม่ได้ในขณะนี้');
+    expect(first).toHaveFocus();
+    expect(download).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
+    fireEvent.error(screen.getByRole('img'));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveFocus();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('names the file that is not there any more', async () => {
+    const { user } = await open(
+      { attachments: [AGENDA] },
+      { [openingOf(AGENDA)]: errorAnswer(404, 'ATTACHMENT_NOT_FOUND') },
+    );
+    await user.click(screen.getByRole('link', { name: AGENDA.fileName }));
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('เปิด วาระการประชุม.pdf ไม่ได้');
+    expect(notice).toHaveTextContent('ไม่พบไฟล์นี้แล้ว');
+  });
+});

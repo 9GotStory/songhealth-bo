@@ -18,6 +18,7 @@ import { useJustSaved } from '@/lib/use-just-saved';
 import { cn } from '@/lib/utils';
 import { HISTORY_KEY, TaskHistory } from '../audit';
 import { STATUS_LABELS } from '../staff';
+import { AttachmentsCard } from './attachments-card';
 import { isStaleRefusal, taskQueryOptions, useActOnTask, type PageAction } from './queries';
 import { lengthInDays } from './schedule';
 import { scheduleAddress, useOpenedFrom } from './schedule-address';
@@ -188,6 +189,7 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
               </Link>
             </Button>
           </TaskFacts>
+          <AttachmentsCard task={task} />
           {(may('cancel') || may('delete')) && (
             <CardSection
               title={may('cancel') ? (may('delete') ? 'ยกเลิกหรือลบงาน' : 'ยกเลิกงานนี้') : 'ลบงานนี้'}

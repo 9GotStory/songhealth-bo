@@ -31,6 +31,7 @@ const TASK: TaskDetails = {
     { id: 3, name: 'นายทดลอง ใจเย็น', isActive: true },
   ],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
+  attachments: [],
   updatedAt: '2026-12-14T03:20:00.000Z',
   actions: [],
 };
@@ -296,7 +297,11 @@ describe('deleting a task', () => {
     const api = open(
       {
         [PATH]: answerWith(values),
-        [MONTH]: () => Response.json({ tasks, isCut: false }),
+        [MONTH]: () =>
+          Response.json({
+            tasks: tasks.map((task) => ({ ...task, attachmentCount: 0 })),
+            isCut: false,
+          }),
         [DELETE]: () => {
           deleted.push(TASK.updatedAt);
           tasks = [OTHER];

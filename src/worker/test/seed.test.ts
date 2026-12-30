@@ -1,5 +1,9 @@
 import { localStaffResponseSchema } from '@shared/schemas/auth';
-import { monthScheduleResponseSchema, type Task } from '@shared/schemas/tasks';
+import {
+  monthScheduleResponseSchema,
+  taskResponseSchema,
+  type ScheduledTask,
+} from '@shared/schemas/tasks';
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
 import { get, sendJson, signInAs } from './client';
@@ -43,13 +47,13 @@ it('gives a developer a task of every kind, around today', async () => {
   const months = [-1, 0, 1].map((step) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + step)).toISOString().slice(0, 7),
   );
-  const tasks: Task[] = [];
+  const tasks: ScheduledTask[] = [];
   for (const month of months) {
     const response = await get(`/api/tasks?month=${month}`, cookie);
     tasks.push(...monthScheduleResponseSchema.parse(await response.json()).tasks);
   }
 
-  const kinds: Record<string, (task: Task) => boolean> = {
+  const kinds: Record<string, (task: ScheduledTask) => boolean> = {
     draft: ({ status }) => status === 'draft',
     confirmed: ({ status }) => status === 'confirmed',
     cancelled: ({ status }) => status === 'cancelled',
@@ -59,17 +63,36 @@ it('gives a developer a task of every kind, around today', async () => {
     'for everyone': ({ isAllStaff }) => isAllStaff,
     'several assignees': ({ assignees }) => assignees.length > 1,
     'without a creator': ({ creator }) => creator === null,
+    'with files': ({ attachmentCount }) => attachmentCount > 0,
     today: ({ startDate }) => startDate === today,
   };
   const missing = Object.keys(kinds).filter((kind) => !tasks.some(kinds[kind]!));
   expect(missing).toEqual([]);
 });
 
+it('gives a developer files that open, each of the size that its task says', async () => {
+  await runSeed();
+  const taskId = await numberFrom("SELECT id AS value FROM tasks WHERE public_id = 'sample-1'");
+  const cookie = await signInAs(
+    (await numberFrom("SELECT id AS value FROM staff WHERE staff_code = 'EX002'")) ?? 0,
+  );
+  const response = await get(`/api/tasks/${taskId}`, cookie);
+  const { attachments } = taskResponseSchema.parse(await response.json()).task;
+
+  expect(attachments.map(({ mimeType }) => mimeType)).toEqual(['image/png', 'application/pdf']);
+  for (const { id, sizeBytes } of attachments) {
+    const file = await get(`/api/tasks/${taskId}/attachments/${id}`, cookie);
+    expect(file.status).toBe(200);
+    expect((await file.arrayBuffer()).byteLength).toBe(sizeBytes);
+  }
+});
+
 it('adds nothing when it runs again', async () => {
   const total = `SELECT (SELECT count(*) FROM staff) + (SELECT count(*) FROM departments)
     + (SELECT count(*) FROM employment_types) + (SELECT count(*) FROM role_grants)
     + (SELECT count(*) FROM staff_assigned_positions)
-    + (SELECT count(*) FROM tasks) + (SELECT count(*) FROM task_assignees) AS value`;
+    + (SELECT count(*) FROM tasks) + (SELECT count(*) FROM task_assignees)
+    + (SELECT count(*) FROM task_attachments) AS value`;
   await runSeed();
   const before = await numberFrom(total);
   await runSeed();

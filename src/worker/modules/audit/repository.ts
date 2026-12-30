@@ -6,6 +6,12 @@ import {
   type ChangeQuery,
 } from '@shared/schemas/audit';
 
+/** The kind of item is the first half of the action, except that a file belongs to the history of its Task. */
+function entityTypeOf(action: Change['action']) {
+  const [kind] = action.split('.');
+  return kind === 'attachment' ? 'task' : kind;
+}
+
 /** One change that a Staff is making. Each action takes the values that reading it back expects. */
 type NewChange = NewChangeOf<Change>;
 
@@ -40,8 +46,7 @@ export function recordChange(db: D1Database, change: NewChange): D1PreparedState
     .bind(
       change.actorStaffId,
       change.action,
-      // The first half of the action.
-      change.action.split('.')[0],
+      entityTypeOf(change.action),
       // As text: D1 sends a JavaScript number as a decimal, which would be stored as `5.0`.
       change.entityId?.toString() ?? null,
       change.before ? JSON.stringify(change.before) : null,
@@ -90,15 +95,17 @@ function selectChanges(
   limit: number,
 ): D1PreparedStatement {
   const actorStaffId = actor === 'owner' ? null : actor;
+  // The files are in the history of their Tasks, where only the action tells them apart.
+  const [entityType, actions] = type === 'attachment' ? ['task', 'attachment.*'] : [type, '*'];
   if (type !== undefined && actor !== undefined) {
     return db
       .prepare(
         `SELECT * FROM audit_log
           WHERE id < ?1 AND actor_staff_id IS ?3 AND (?3 IS NOT NULL OR actor_kind = 'owner')
-            AND entity_type = ?4
+            AND entity_type = ?4 AND action GLOB ?5
           ORDER BY id DESC LIMIT ?2`,
       )
-      .bind(before, limit, actorStaffId, type);
+      .bind(before, limit, actorStaffId, entityType, actions);
   }
   if (actor !== undefined) {
     return db
@@ -112,9 +119,11 @@ function selectChanges(
   if (type !== undefined) {
     return db
       .prepare(
-        `SELECT * FROM audit_log WHERE id < ?1 AND entity_type = ?3 ORDER BY id DESC LIMIT ?2`,
+        `SELECT * FROM audit_log
+          WHERE id < ?1 AND entity_type = ?3 AND action GLOB ?4
+          ORDER BY id DESC LIMIT ?2`,
       )
-      .bind(before, limit, type);
+      .bind(before, limit, entityType, actions);
   }
   return db
     .prepare(`SELECT * FROM audit_log WHERE id < ?1 ORDER BY id DESC LIMIT ?2`)

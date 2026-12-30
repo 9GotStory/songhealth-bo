@@ -43,6 +43,7 @@ const RULES = {
     edit: isCreatorOrScheduleManager,
     changeStatus: isCreatorOrScheduleManager,
     delete: isCreatorOfDraftOrScheduleManager,
+    attach: isCreatorOrScheduleManager,
   },
 } satisfies Record<string, Record<string, Rule<never>>>;
 
