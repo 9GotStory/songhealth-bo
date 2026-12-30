@@ -90,7 +90,7 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
     if (task) {
       setDone(undefined);
       change.mutate(
-        { action, updatedAt: task.updatedAt },
+        { action, task },
         {
           onSuccess: (changed) => {
             const message = ACTIONS[action].success((changed ?? task).title);

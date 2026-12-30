@@ -104,8 +104,8 @@ async function expectRefusal(response: Response, status: number, code: string) {
 async function deleteTask(staffId: number, taskId: number, bindings = env) {
   const cookie = await signInAs(staffId);
   const seen = await get(`/api/tasks/${taskId}`, cookie);
-  const { updatedAt } = taskResponseSchema.parse(await seen.json()).task;
-  const version = new URLSearchParams({ updatedAt });
+  const { updatedAt, attachments } = taskResponseSchema.parse(await seen.json()).task;
+  const version = new URLSearchParams({ updatedAt, fileCount: String(attachments.length) });
   return sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, { cookie, bindings });
 }
 
@@ -926,11 +926,21 @@ describe('a task with files', () => {
   it('is not deleted together with a file that came after the person confirmed', async () => {
     const manager = await addStaff({ roles: ['schedule_manager'] });
     const taskId = await addTask({ startDate: '2027-01-05' });
+    const cookie = await signInAs(manager);
+    const seen = await get(`/api/tasks/${taskId}`, cookie);
+    const { updatedAt } = taskResponseSchema.parse(await seen.json()).task;
     await attached(await attach(manager, taskId));
     const bindings = envWithOverlap(async () => {
       await attached(await attach(manager, taskId));
     });
     await expectRefusal(await deleteTask(manager, taskId, bindings), 409, 'CHANGED_MEANWHILE');
+
+    // From a page that was open before there was any file, or that does not say how many it shows.
+    for (const count of ['&fileCount=0', '&fileCount=1', '']) {
+      const path = `/api/tasks/${taskId}?updatedAt=${updatedAt}${count}`;
+      const response = await sendJson('DELETE', path, undefined, { cookie });
+      await expectRefusal(response, 409, 'CHANGED_MEANWHILE');
+    }
     expect(await filesOf(manager, taskId)).toHaveLength(2);
   });
 
@@ -945,6 +955,19 @@ describe('a task with files', () => {
     });
     await expectRefusal(refused, 409, 'CHANGED_MEANWHILE');
     expect(await filesOf(manager, taskId)).toHaveLength(1);
+  });
+
+  it('is not deleted with a copy that names a file someone just took out', async () => {
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const taskId = await addTask({ startDate: '2027-01-05' });
+    const { id } = await attached(await attach(manager, taskId));
+    const bindings = envWithOverlap(async () => {
+      await expectTakenOut(await takeOut(manager, taskId, id));
+    });
+    await expectRefusal(await deleteTask(manager, taskId, bindings), 409, 'CHANGED_MEANWHILE');
+
+    await expectTakenOut(await deleteTask(manager, taskId));
+    expect((await historyOf('task', taskId)).at(-1)).toMatchObject({ before: { fileNames: [] } });
   });
 
   it('has them in its history, which a schedule manager can narrow to files', async () => {

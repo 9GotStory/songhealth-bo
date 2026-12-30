@@ -94,8 +94,7 @@ export const tasksRoutes = new Hono<AppEnv>()
     zValidator('query', taskDeletionQuerySchema, rejectInvalid),
     async (c) => {
       const { id } = c.req.valid('param');
-      const { updatedAt } = c.req.valid('query');
-      const result = await removeTask(c.env, id, updatedAt, c.get('staff'));
+      const result = await removeTask(c.env, id, c.req.valid('query'), c.get('staff'));
       return 'refusal' in result ? refuse(c, result.refusal) : c.body(null, 204);
     },
   )

@@ -8,6 +8,7 @@ import {
   type NewTask,
   type StatusAction,
   type TaskAction,
+  type TaskDeletion,
   type TaskDetails,
   type TaskEdit,
   type TaskStatus,
@@ -177,7 +178,7 @@ export async function changeTaskStatus(
 export async function removeTask(
   env: Cloudflare.Env,
   id: number,
-  updatedAt: string,
+  { updatedAt, fileCount }: TaskDeletion,
   staff: StaffIdentity,
 ): Promise<{ isDeleted: true } | Refused> {
   const found = await findToChange(env.DB, id, updatedAt, staff, 'delete');
@@ -185,7 +186,8 @@ export async function removeTask(
     return found;
   }
   const files = await listAttachments(env.DB, id);
-  const takenOut = await deleteTask(env.DB, found.before, files, staff.id);
+  const takenOut =
+    files.length === fileCount && (await deleteTask(env.DB, found.before, files, staff.id));
   if (!takenOut) {
     return { refusal: 'CHANGED_MEANWHILE' };
   }

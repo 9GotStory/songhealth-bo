@@ -156,6 +156,11 @@ export interface AttachmentRecord extends AttachmentValues {
   uploaderId: number;
 }
 
+/** One that can be opened, with what must never leave the Worker. */
+export interface StoredAttachmentRecord extends AttachmentRecord {
+  driveFileId: string;
+}
+
 /** A file that nobody sees any more, and that Drive may still have. */
 export interface TakenOutFile {
   id: number;
@@ -250,16 +255,17 @@ export async function deleteTask(
          RETURNING id, drive_file_id AS driveFileId, status`,
       )
       .bind(before.id, before.updatedAt, JSON.stringify(files.map(({ id }) => id))),
-    // The database refuses to delete a Task while a file of it is in use. Its rows in `task_assignees`
-    // go with it.
+    // When the files are not those that were read, the write before this one took out none (`changes()`):
+    // either one is still in use, or the last one is already gone. Its rows in `task_assignees` go with it.
     db
       .prepare(
         `DELETE FROM tasks
           WHERE id = ?1 AND updated_at = ?2
+            AND (?3 = 0 OR changes() > 0)
             AND NOT EXISTS (SELECT 1 FROM task_attachments WHERE task_id = ?1 AND removed_at IS NULL)
          RETURNING id`,
       )
-      .bind(before.id, before.updatedAt),
+      .bind(before.id, before.updatedAt, files.length),
     recordChange(db, {
       actorStaffId,
       action: 'task.delete',
@@ -306,7 +312,7 @@ export const findAttachment = (db: D1Database, taskId: number, id: number) =>
         WHERE id = ?1 AND task_id = ?2 AND removed_at IS NULL AND status = 'stored'`,
     )
     .bind(id, taskId)
-    .first<AttachmentRecord & { driveFileId: string }>();
+    .first<StoredAttachmentRecord>();
 
 /** How many of the places for files are taken. One on its way takes a place for an hour at most. */
 export async function countAttachments(db: D1Database, taskId: number): Promise<number> {
@@ -406,7 +412,7 @@ export async function removeAttachment(
 }
 
 /** Hides a file that did not get all the way. Its row stays, so that what Drive has is not forgotten. */
-export async function takeOutAttachment(db: D1Database, id: number): Promise<void> {
+export async function hideFailedUpload(db: D1Database, id: number): Promise<void> {
   await db
     .prepare(
       `UPDATE task_attachments

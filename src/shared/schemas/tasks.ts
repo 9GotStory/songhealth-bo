@@ -236,8 +236,14 @@ export type NewTask = z.output<typeof newTaskSchema>;
 /** The `updatedAt` of the Task that the person had before them. */
 const seenVersion = { updatedAt: z.iso.datetime() };
 
-/** From the address: which version of the Task to delete. */
-export const taskDeletionQuerySchema = z.object(seenVersion);
+/** From the address: the Task to delete as the person saw it. Its version does not tell of its files. */
+export const taskDeletionQuerySchema = z.object({
+  ...seenVersion,
+  /** How many files they were told would go to the trash with it. */
+  fileCount: z.coerce.number().int().nonnegative().default(0),
+});
+
+export type TaskDeletion = z.output<typeof taskDeletionQuerySchema>;
 
 /**
  * Every field again, so that none is emptied by being forgotten. What is wrong with the days depends on

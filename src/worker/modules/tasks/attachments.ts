@@ -18,8 +18,8 @@ import {
   removeAttachment,
   reserveAttachment,
   storeAttachment,
-  takeOutAttachment,
-  type AttachmentRecord,
+  hideFailedUpload,
+  type StoredAttachmentRecord,
 } from './repository';
 import { draftReader } from './service';
 
@@ -128,7 +128,7 @@ function driveRefusal(error: unknown): { refusal: 'DRIVE_UNAVAILABLE' } {
 /** Takes out a file that did not get all the way. Its row stays until Drive surely has it in the trash. */
 async function discard(env: Cloudflare.Env, id: number, driveFileId: string) {
   try {
-    await takeOutAttachment(env.DB, id);
+    await hideFailedUpload(env.DB, id);
     await moveToTrash(env, [{ id, driveFileId, wasStored: false }]);
   } catch (error) {
     console.error(`Attachment ${id} is left for a later clean-up`, error);
@@ -171,7 +171,7 @@ async function findToRemove(
   taskId: number,
   id: number,
   staff: StaffIdentity,
-): Promise<{ found: AttachmentRecord & { driveFileId: string } } | { refusal: RemovalRefusal }> {
+): Promise<{ found: StoredAttachmentRecord } | { refusal: RemovalRefusal }> {
   const task = await findTask(db, taskId, draftReader(staff));
   if (!task) {
     return { refusal: 'TASK_NOT_FOUND' };

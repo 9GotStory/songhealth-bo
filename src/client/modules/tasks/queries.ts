@@ -127,7 +127,7 @@ export function useSaveTask(current?: TaskDetails) {
 /** Everything done with a Task from its own page. */
 export type PageAction = StatusAction | 'delete';
 
-async function changeTaskStatus(id: number, action: StatusAction, updatedAt: string) {
+async function changeTaskStatus({ id, updatedAt }: TaskDetails, action: StatusAction) {
   const response = await apiClient.api.tasks[':id'].status.$put({
     param: { id: String(id) },
     json: { status: STATUS_AFTER[action], updatedAt },
@@ -138,10 +138,10 @@ async function changeTaskStatus(id: number, action: StatusAction, updatedAt: str
   return readTask(await response.json());
 }
 
-async function deleteTask(id: number, updatedAt: string) {
+async function deleteTask({ id, updatedAt, attachments }: TaskDetails) {
   const response = await apiClient.api.tasks[':id'].$delete({
     param: { id: String(id) },
-    query: { updatedAt },
+    query: { updatedAt, fileCount: String(attachments.length) },
   });
   if (!response.ok) {
     throw await apiErrorFrom(response);
@@ -153,8 +153,8 @@ export function useActOnTask(id: number) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ action, updatedAt }: { action: PageAction; updatedAt: string }) =>
-      action === 'delete' ? deleteTask(id, updatedAt) : changeTaskStatus(id, action, updatedAt),
+    mutationFn: async ({ action, task }: { action: PageAction; task: TaskDetails }) =>
+      action === 'delete' ? deleteTask(task) : changeTaskStatus(task, action),
     onSuccess: (task) => {
       if (task) {
         loadAgain(queryClient, task);
