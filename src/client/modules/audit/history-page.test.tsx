@@ -389,6 +389,7 @@ describe('filters', () => {
       'กลุ่มงาน',
       'ประเภทบุคลากร',
       'งาน',
+      'ไฟล์แนบ',
     ]);
     await user.selectOptions(type, 'สิทธิ์เสริม');
     await vi.waitFor(() => expect(titles()).toHaveLength(1));
@@ -494,9 +495,41 @@ describe('for a schedule manager who is not an admin', () => {
     expect(await rowOf('เพิ่มงาน ประชุมทีม')).toHaveTextContent('โดย นางตัวแทน ช่วยเหลือ');
     await openFilters(user);
     const type = screen.getByRole('combobox', { name: 'ประเภทรายการ' });
-    expect([...type.children].map((option) => option.textContent)).toEqual(['ทุกประเภท', 'งาน']);
+    expect([...type.children].map((option) => option.textContent)).toEqual([
+      'ทุกประเภท',
+      'งาน',
+      'ไฟล์แนบ',
+    ]);
     await user.selectOptions(type, 'งาน');
     expect(address()).toBe('/history?type=task');
+  });
+
+  it('tells which file was attached to which task, and narrows the list to files', async () => {
+    const user = userEvent.setup();
+    const attached: Change = {
+      ...common,
+      id: 21,
+      entityType: 'task',
+      action: 'attachment.create',
+      entityId: 31,
+      before: null,
+      after: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: 1536 },
+    };
+    fakeApi({
+      ...forManager,
+      'GET /api/audit': answerWith([attached, addedTask]),
+      'GET /api/audit?type=attachment': answerWith([attached]),
+    });
+    open('', false);
+
+    const row = await rowOf('แนบไฟล์ แผนงาน.pdf ในงานเลขที่ 31');
+    await user.click(within(row).getByText('ดูค่าที่บันทึก'));
+    expect(valuesIn(row)).toEqual(['ชนิดไฟล์: PDF', 'ขนาด: 2 KB']);
+
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'ประเภทรายการ' }), 'ไฟล์แนบ');
+    expect(address()).toBe('/history?type=attachment');
+    await vi.waitFor(() => expect(titles()).toHaveLength(1));
   });
 
   it('leaves out a kind in the address that they may not see', async () => {

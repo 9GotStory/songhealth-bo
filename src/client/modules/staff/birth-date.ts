@@ -1,5 +1,5 @@
 import { birthDateSchema } from '@shared/schemas/staff';
-import { ERA_DIFFERENCE } from '@/lib/thai-date';
+import { ERA_DIFFERENCE } from '@shared/thai-time';
 
 /** What was typed or chosen. The month counts from 1 and the year is in the Buddhist Era. */
 export interface BirthDateParts {

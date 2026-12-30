@@ -1,4 +1,4 @@
-import { changedTypeSchema, changeQuerySchema, type ChangedType } from '@shared/schemas/audit';
+import { changeFilterSchema, changeQuerySchema, type ChangeFilter } from '@shared/schemas/audit';
 import { useRef } from 'react';
 import { ClipboardDrawing } from '@/components/illustrations';
 import { ListFilters } from '@/components/list-filters';
@@ -19,7 +19,7 @@ interface HistoryPageProps {
 export function HistoryPage({ readsEverything }: HistoryPageProps) {
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const { params, filter, clear } = useAddressFilters();
-  const types = readsEverything ? changedTypeSchema.options : TYPES_FOR_SCHEDULE_MANAGER;
+  const types = readsEverything ? changeFilterSchema.options : TYPES_FOR_SCHEDULE_MANAGER;
   const filters = readFilters(params, types);
   const isFiltered = filters.type !== undefined || filters.actor !== undefined;
   const { loaded, names, error, retry } = useHistory({ ...filters, readsEverything });
@@ -91,10 +91,10 @@ export function HistoryPage({ readsEverything }: HistoryPageProps) {
   );
 }
 
-const TYPES_FOR_SCHEDULE_MANAGER: ChangedType[] = ['task'];
+const TYPES_FOR_SCHEDULE_MANAGER: ChangeFilter[] = ['task', 'attachment'];
 
 /** What makes no sense in the address, or is not for this person, filters nothing. */
-function readFilters(params: URLSearchParams, types: ChangedType[]): ChangeFilters {
+function readFilters(params: URLSearchParams, types: ChangeFilter[]): ChangeFilters {
   const { actor } = changeQuerySchema.shape;
   return {
     type: types.find((type) => type === params.get('type')),

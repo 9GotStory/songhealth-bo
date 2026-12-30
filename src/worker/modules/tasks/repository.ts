@@ -1,4 +1,9 @@
 import {
+  ATTACHMENTS_PER_TASK,
+  type Attachment,
+  type AttachmentValues,
+} from '@shared/schemas/attachments';
+import {
   deletedTaskSchema,
   TASKS_PER_MONTH,
   taskValuesSchema,
@@ -13,6 +18,11 @@ import { recordChange } from '../audit';
 export interface TaskRecord extends Omit<Task, 'assignees' | 'creator'> {
   assigneeIds: number[];
   creatorId: number | null;
+}
+
+/** One in the Schedule, with how many files it has. */
+export interface ScheduledTaskRecord extends TaskRecord {
+  attachmentCount: number;
 }
 
 /** One as it was at a certain moment, which `updatedAt` tells. */
@@ -45,7 +55,7 @@ export async function listTasksOfMonth(
   db: D1Database,
   month: string,
   { staffId, readsEveryDraft }: DraftReader,
-): Promise<TaskRecord[]> {
+): Promise<ScheduledTaskRecord[]> {
   const { results } = await db
     .prepare(
       `SELECT id, title,
@@ -55,7 +65,10 @@ export async function listTasksOfMonth(
               is_all_staff AS isAllStaff,
               created_by_staff_id AS creatorId,
               (SELECT json_group_array(staff_id ORDER BY sort_order, staff_id)
-                 FROM task_assignees WHERE task_id = tasks.id) AS assigneeIds
+                 FROM task_assignees WHERE task_id = tasks.id) AS assigneeIds,
+              (SELECT count(*) FROM task_attachments
+                WHERE task_id = tasks.id AND removed_at IS NULL
+                  AND task_attachments.status = 'stored') AS attachmentCount
          FROM tasks
         WHERE end_date >= ?1 || '-01' AND start_date <= ?1 || '-31'
           AND (status <> 'draft' OR created_by_staff_id = ?3 OR ?4 = 1)
@@ -63,7 +76,7 @@ export async function listTasksOfMonth(
         LIMIT ?2`,
     )
     .bind(month, TASKS_PER_MONTH + 1, staffId, readsEveryDraft ? 1 : 0)
-    .all<RowOf<TaskRecord>>();
+    .all<RowOf<ScheduledTaskRecord>>();
 
   return results.map(readRow);
 }
@@ -211,7 +224,15 @@ export async function deleteTask(
   before: VersionedTaskRecord,
   actorStaffId: number,
 ): Promise<boolean> {
-  const [deleted] = await db.batch([
+  const [, deleted] = await db.batch([
+    // The database refuses to delete a Task while a file of it is in use.
+    db
+      .prepare(
+        `UPDATE task_attachments SET removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE task_id = ?1 AND removed_at IS NULL
+            AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND updated_at = ?2)`,
+      )
+      .bind(before.id, before.updatedAt),
     // Its rows in `task_assignees` go with it.
     db
       .prepare('DELETE FROM tasks WHERE id = ?1 AND updated_at = ?2 RETURNING id')
@@ -224,4 +245,117 @@ export async function deleteTask(
     }),
   ]);
   return (deleted?.results.length ?? 0) > 0;
+}
+
+/** The files of a Task in the order they were attached. One that is still on its way is not shown. */
+export async function listAttachments(db: D1Database, taskId: number): Promise<Attachment[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes
+         FROM task_attachments
+        WHERE task_id = ?1 AND removed_at IS NULL AND status = 'stored'
+        ORDER BY id
+        LIMIT ?2`,
+    )
+    .bind(taskId, ATTACHMENTS_PER_TASK)
+    .all<Attachment>();
+  return results;
+}
+
+export const findAttachment = (db: D1Database, taskId: number, id: number) =>
+  db
+    .prepare(
+      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes,
+              drive_file_id AS driveFileId
+         FROM task_attachments
+        WHERE id = ?1 AND task_id = ?2 AND removed_at IS NULL AND status = 'stored'`,
+    )
+    .bind(id, taskId)
+    .first<Attachment & { driveFileId: string }>();
+
+/** How many of the places for files are taken. One on its way takes a place for an hour at most. */
+export async function countAttachments(db: D1Database, taskId: number): Promise<number> {
+  const count = await db
+    .prepare(
+      `SELECT count(*) AS taken FROM task_attachments
+        WHERE task_id = ?1 AND removed_at IS NULL
+          AND (status = 'stored' OR created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour'))`,
+    )
+    .bind(taskId)
+    .first<number>('taken');
+  return count ?? 0;
+}
+
+/**
+ * Adds the row of a file that is about to be sent, and returns its id. Returns `null` when the Task has
+ * no place left, is cancelled or is gone, which two requests at once can only find out here. It counts
+ * places as `countAttachments` does.
+ */
+export const reserveAttachment = (
+  db: D1Database,
+  taskId: number,
+  { fileName, mimeType, sizeBytes, driveFileId }: AttachmentValues & { driveFileId: string },
+  staffId: number,
+): Promise<number | null> =>
+  db
+    .prepare(
+      `INSERT INTO task_attachments
+         (task_id, drive_file_id, file_name, mime_type, size_bytes, uploaded_by_staff_id)
+       SELECT id, ?2, ?3, ?4, ?5, ?6 FROM tasks
+        WHERE id = ?1 AND status <> 'cancelled'
+          AND (SELECT count(*) FROM task_attachments
+                WHERE task_id = ?1 AND removed_at IS NULL
+                  AND (status = 'stored'
+                       OR created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour'))) < ?7
+       RETURNING id`,
+    )
+    .bind(taskId, driveFileId, fileName, mimeType, sizeBytes, staffId, ATTACHMENTS_PER_TASK)
+    .first<number>('id');
+
+/**
+ * Shows a file that Drive now has, and records it under its Task. Returns whether it did. It does not
+ * when the Task was cancelled or deleted while the file was on its way, or when that took so long that
+ * the file has lost its place. The version of the Task stays as it is.
+ */
+export async function storeAttachment(
+  db: D1Database,
+  id: number,
+  taskId: number,
+  after: AttachmentValues,
+  actorStaffId: number,
+): Promise<boolean> {
+  const [stored] = await db.batch([
+    db
+      .prepare(
+        `UPDATE task_attachments SET status = 'stored'
+          WHERE id = ?1 AND status = 'uploading' AND removed_at IS NULL
+            AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
+            AND EXISTS (SELECT 1 FROM tasks
+                         WHERE tasks.id = task_id AND tasks.status <> 'cancelled')
+         RETURNING id`,
+      )
+      .bind(id),
+    recordChange(db, { actorStaffId, action: 'attachment.create', entityId: taskId, after }),
+  ]);
+  return (stored?.results.length ?? 0) > 0;
+}
+
+/** Hides a file at once. Its row stays, so that the file in Drive is not forgotten. */
+export async function takeOutAttachment(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE task_attachments
+          SET removed_at = coalesce(removed_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        WHERE id = ?1`,
+    )
+    .bind(id)
+    .run();
+}
+
+/** For a file that was taken out, once Drive has it in the trash. */
+export async function forgetAttachment(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare('DELETE FROM task_attachments WHERE id = ?1 AND removed_at IS NOT NULL')
+    .bind(id)
+    .run();
 }

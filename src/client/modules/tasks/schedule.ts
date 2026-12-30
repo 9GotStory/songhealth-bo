@@ -1,5 +1,5 @@
 import type { StaffDirectoryEntry } from '@shared/schemas/staff';
-import type { Task, TaskStatus } from '@shared/schemas/tasks';
+import type { ScheduledTask, Task, TaskStatus } from '@shared/schemas/tasks';
 import { datesOf, daysBetween } from '@/lib/calendar-date';
 import { matchesSearch } from '@/lib/search';
 
@@ -15,17 +15,17 @@ export interface ScheduleFilters {
 
 export interface ScheduleDay {
   date: string;
-  tasks: Task[];
+  tasks: ScheduledTask[];
   /** Whose birthday it is. */
   birthdays: StaffDirectoryEntry[];
 }
 
 /** The Tasks that every filter lets through. */
 export function findTasks(
-  tasks: Task[],
+  tasks: ScheduledTask[],
   { search, view, status }: ScheduleFilters,
   viewerId: number,
-): Task[] {
+): ScheduledTask[] {
   return tasks.filter((task) => {
     const { title, location, description, assignees } = task;
     return (
@@ -52,7 +52,7 @@ export const findBirthdays = (staff: StaffDirectoryEntry[], filters: ScheduleFil
  */
 export function scheduleOf(
   month: string,
-  tasks: Task[],
+  tasks: ScheduledTask[],
   staff: StaffDirectoryEntry[],
 ): ScheduleDay[] {
   const inOrder = tasks.toSorted(

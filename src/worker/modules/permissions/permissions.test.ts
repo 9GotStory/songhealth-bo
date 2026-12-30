@@ -78,6 +78,7 @@ describe('reading the drafts of every Staff', () => {
 describe.each([
   ['editing a task', 'edit'],
   ['confirming, cancelling and restoring a task', 'changeStatus'],
+  ['attaching a file to a task', 'attach'],
 ] as const)('%s', (_what, action) => {
   const isAllowed = (actor: Actor, creatorId: number | null) =>
     can(actor, action, { type: 'task', creatorId, status: 'confirmed' });

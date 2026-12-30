@@ -25,7 +25,7 @@ Concise engineering standards enforced across this repository (used by contribut
 - **No floating promises** (enforced by ESLint): await or return every promise, or pass it to `c.executionCtx.waitUntil()`; the runtime can cancel anything else once the response is sent.
 - **No request state in module scope**: one Worker instance serves many requests, so keep per-request data in the Hono context.
 - **Closed by default**: every `/api/*` route needs a session unless `PUBLIC_ROUTES` in `src/worker/app.ts` lists it, and a request that changes data must come from the app's own origin.
-- **Uniform JSON error envelope**: every `/api/*` error (400, 401, 403, 404, 409, 413, 429, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
+- **Uniform JSON error envelope**: every `/api/*` error (400, 401, 403, 404, 409, 411, 413, 415, 429, 500, 503) must return `{ error: { code: string, message: string, details?: unknown } }`.
 - **Keep `/api/*` isolated from SPA fallback**: never remove `runWorkerFirst: ['/api/*']` in `cloudflare.config.ts`.
 - **Security baseline**: keep `secureHeaders()` and `bodyLimit()` enabled on `/api/*`, keep `public/_headers`, including its Content-Security-Policy, for static assets (Cloudflare does not apply it to Worker responses), and never leak stack traces or internal SQL details in responses.
 

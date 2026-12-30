@@ -11,10 +11,11 @@ vi.setConfig({ testTimeout: 60_000, maxConcurrency: 2 });
 const accountId = 'a'.repeat(32);
 const databaseId = '11111111-2222-4333-8444-555555555555';
 
-// The real file with the values of Staging removed, so the tests follow its layout
+// The real file with the values of Staging and every secret removed, so the tests follow its layout
 // and still pass once the System Owner has filled the values in.
 const emptyConfig = fs
   .readFileSync(path.join(scriptsDir, '..', 'cloudflare.config.ts'), 'utf8')
+  .replace(/^.*bindings\.secret\(\).*\n/gm, '')
   .replace(/case 'staging':[\s\S]*?case 'prod':/, (staging) =>
     staging
       .replace(/ name: '[^']*'/, " name: 'REPLACE_WITH_STAGING_D1_NAME'")

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { attachmentValuesSchema } from './attachments';
 import { lineBindingRecordSchema } from './auth';
 import { categorySchema, roleSchema, staffRecordSchema } from './staff';
 import { deletedTaskSchema } from './tasks';
@@ -82,20 +83,29 @@ export const changeSchema = z.discriminatedUnion('entityType', [
     ['employment_type.create', 'employment_type.update'],
     categoryValuesSchema,
   ),
-  entrySchema(
-    'task',
-    // An edit that also confirms a draft is one `task.confirm`.
-    ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore', 'task.delete'],
-    // Only a deletion tells the creator.
-    deletedTaskSchema.partial(),
-  ),
+  z.discriminatedUnion('action', [
+    entrySchema(
+      'task',
+      // An edit that also confirms a draft is one `task.confirm`.
+      ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore', 'task.delete'],
+      // Only a deletion tells the creator.
+      deletedTaskSchema.partial(),
+    ),
+    /** What happens to a file happens to its Task, so `entityId` is the Task. */
+    entrySchema('task', ['attachment.create'], attachmentValuesSchema),
+  ]),
 ]);
 
 export type Change = z.infer<typeof changeSchema>;
 
+/** What the history can be narrowed to. `task` includes the Attachments, which are also a choice alone. */
+export const changeFilterSchema = z.enum([...changedTypeSchema.options, 'attachment']);
+
+export type ChangeFilter = z.infer<typeof changeFilterSchema>;
+
 /** From the address: what to narrow the history to, and where the last page ended. */
 export const changeQuerySchema = z.object({
-  type: changedTypeSchema.optional(),
+  type: changeFilterSchema.optional(),
   /** The Staff who made the change, or the System Owner. */
   actor: z.union([z.literal('owner'), z.coerce.number().int().positive()]).optional(),
   before: z.coerce.number().int().positive().optional(),

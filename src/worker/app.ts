@@ -14,6 +14,9 @@ import { tasksRoutes } from './modules/tasks/routes';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
+// These take a whole file and have a `bodyLimit` of their own. Every other route keeps the one above.
+const UPLOAD_ROUTES = ['/api/tasks/:id/attachments'];
+
 // Every API route needs a session, except the ones listed here. A route that nobody lists stays closed.
 const PUBLIC_ROUTES = [
   '/api/health',
@@ -29,19 +32,22 @@ const baseApp = new Hono<AppEnv>();
 baseApp.use('/api/*', secureHeaders());
 baseApp.use(
   '/api/*',
-  bodyLimit({
-    maxSize: MAX_BODY_BYTES,
-    onError: (c) =>
-      c.json(
-        {
-          error: {
-            code: 'PAYLOAD_TOO_LARGE',
-            message: `Request body must not exceed ${MAX_BODY_BYTES} bytes`,
+  except(
+    UPLOAD_ROUTES,
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) =>
+        c.json(
+          {
+            error: {
+              code: 'PAYLOAD_TOO_LARGE',
+              message: `Request body must not exceed ${MAX_BODY_BYTES} bytes`,
+            },
           },
-        },
-        413,
-      ),
-  }),
+          413,
+        ),
+    }),
+  ),
 );
 
 baseApp.use('/api/*', requireOwnOrigin);
