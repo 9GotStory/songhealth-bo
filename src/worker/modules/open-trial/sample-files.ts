@@ -18,8 +18,6 @@ const FILE_NAMES: Record<TrialFileKind, string> = {
   powerpoint: 'ไฟล์ทดลอง.pptx',
 };
 
-export const fileNameOf = (kind: TrialFileKind) => FILE_NAMES[kind];
-
 export function sampleFile(kind: TrialFileKind) {
   const fileName = FILE_NAMES[kind];
   const content = Uint8Array.from(atob(CONTENTS[kind]), (char) => char.charCodeAt(0));

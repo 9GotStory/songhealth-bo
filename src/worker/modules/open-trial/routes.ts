@@ -9,10 +9,10 @@ import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../../lib/app-env';
 import { fileHeaders } from '../../lib/file-headers';
 import { rejectInvalid } from '../../lib/validation';
-import { fileNameOf, sampleFile } from './sample-files';
+import { sampleFile } from './sample-files';
 
 /** The trial exists on Staging and on a developer's machine. Everywhere else its routes do not. */
-const beforeProduction = createMiddleware<AppEnv>(async (c, next) =>
+const notInProduction = createMiddleware<AppEnv>(async (c, next) =>
   c.env.APP_ENV === 'staging' || c.env.APP_ENV === 'local' ? next() : c.notFound(),
 );
 
@@ -27,12 +27,8 @@ function answerWith(c: Context<AppEnv>, kind: TrialFileKind) {
  * (docs/discovery/decisions.md, 158).
  */
 export const openTrialRoutes = new Hono<AppEnv>()
-  .use(beforeProduction)
-  .get('/', (c) =>
-    c.json({
-      files: trialFileKindSchema.options.map((kind) => ({ kind, fileName: fileNameOf(kind) })),
-    }),
-  )
+  .use(notInProduction)
+  .get('/', (c) => c.json({ kinds: trialFileKindSchema.options }))
   .get('/files/:kind', zValidator('param', trialFileParamSchema, rejectInvalid), (c) =>
     answerWith(c, c.req.valid('param').kind),
   )

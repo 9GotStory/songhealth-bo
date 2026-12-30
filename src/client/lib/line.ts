@@ -232,8 +232,10 @@ export class LineWouldLeaveError extends Error {
  */
 function holdsWhatLiffNeeds(liffId: string) {
   const handedOver = new URLSearchParams(window.location.hash.slice(1));
-  const isStored = attempt(() => sessionStorage.getItem(`LIFF_STORE:${liffId}:accessToken`));
-  return Boolean(isStored) || (handedOver.has('access_token') && handedOver.has('feature_token'));
+  const storedToken = attempt(() => sessionStorage.getItem(`LIFF_STORE:${liffId}:accessToken`));
+  return (
+    Boolean(storedToken) || (handedOver.has('access_token') && handedOver.has('feature_token'))
+  );
 }
 
 export interface LineWindow {

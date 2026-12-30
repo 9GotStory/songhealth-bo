@@ -4,7 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
-import { errorAnswer, fakeApi, ordinaryStaff, signedInAs, signInRequired } from '@/test/api';
+import {
+  errorAnswer,
+  fakeApi,
+  noConnection,
+  ordinaryStaff,
+  signedInAs,
+  signInRequired,
+} from '@/test/api';
 import { liff, openedByLine, openedInLine, resetLiff, whenLiffStarts } from '@/test/liff';
 
 vi.mock('@/lib/liff-sdk', async () => ({ liff: (await import('@/test/liff')).liff }));
@@ -27,8 +34,7 @@ const KINDS = ['pdf', 'word', 'excel', 'powerpoint'];
 
 const trialAnswers = {
   'GET /api/auth/line': () => Response.json({ liffId: LIFF_ID }),
-  'GET /api/open-trial': () =>
-    Response.json({ files: KINDS.map((kind) => ({ kind, fileName: `ไฟล์ทดลอง.${kind}` })) }),
+  'GET /api/open-trial': () => Response.json({ kinds: KINDS }),
 };
 
 /** As the browser does, because LIFF reads the address itself. */
@@ -46,7 +52,16 @@ const openApp = () =>
 const trialPage = () => screen.findByRole('textbox', { name: 'ผลลอง' });
 const method = (name: string) => within(screen.getByRole('region', { name }));
 const report = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'ผลลอง' }).value;
-const started = () => waitFor(() => expect(report()).toContain('LIFF: เริ่มแล้ว'));
+const started = () => waitFor(() => expect(report()).toMatch(/\d\d:\d\d:\d\d LIFF เริ่มแล้ว/));
+
+/** The trial as the LINE app opens it for someone who is signed in already. */
+async function openTrial() {
+  fakeApi({ ...signedInAs(ordinaryStaff), ...trialAnswers });
+  openedByLine('/open-trial');
+  const page = openApp();
+  await trialPage();
+  return page;
+}
 
 describe('opening the trial', () => {
   it('opens from the link in LINE for someone who is signed in already, and starts LIFF there', async () => {
@@ -83,7 +98,7 @@ describe('opening the trial', () => {
     openApp();
 
     await trialPage();
-    await waitFor(() => expect(report()).toContain('LIFF: เริ่มไม่ได้'));
+    await waitFor(() => expect(report()).toContain('LIFF เริ่มไม่ได้'));
     expect(liff.init).not.toHaveBeenCalled();
   });
 
@@ -109,19 +124,28 @@ describe('opening the trial', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'ไม่พบหน้านี้' })).toBeVisible();
     expect(liff.init).not.toHaveBeenCalled();
   });
+
+  it('tells why it could not load, and loads again on request', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...signedInAs(ordinaryStaff),
+      ...trialAnswers,
+      'GET /api/open-trial': noConnection,
+    });
+    window.history.replaceState(null, '', '/open-trial');
+    openApp();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('เชื่อมต่อระบบไม่ได้');
+    Object.assign(api, trialAnswers);
+    await user.click(screen.getByRole('button', { name: 'โหลดไฟล์ทดลองอีกครั้ง' }));
+    await trialPage();
+  });
 });
 
 describe('trying a way to open a file', () => {
-  async function openTrial() {
-    fakeApi({ ...signedInAs(ordinaryStaff), ...trialAnswers });
-    openedByLine('/open-trial');
-    openApp();
-    await trialPage();
-    await started();
-  }
-
   it('has a plain link to each file, at the address that needs a session', async () => {
     await openTrial();
+    await started();
 
     const links = method('1. ลิงก์ธรรมดา').getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
@@ -139,6 +163,7 @@ describe('trying a way to open a file', () => {
 
   it('opens a file in the browser of the phone during the tap itself', async () => {
     await openTrial();
+    await started();
 
     for (const [index, name] of ['PDF', 'Word', 'Excel', 'PowerPoint'].entries()) {
       // Without waiting for anything, as an iPhone asks.
@@ -155,6 +180,7 @@ describe('trying a way to open a file', () => {
 
   it('opens a file in the browser of the phone two seconds after the tap', async () => {
     await openTrial();
+    await started();
     vi.useFakeTimers();
 
     fireEvent.click(
@@ -171,14 +197,6 @@ describe('trying a way to open a file', () => {
 });
 
 describe('the report', () => {
-  const openTrial = async () => {
-    fakeApi({ ...signedInAs(ordinaryStaff), ...trialAnswers });
-    openedByLine('/open-trial');
-    const page = openApp();
-    await trialPage();
-    return page;
-  };
-
   it('tells why LIFF did not start and what each tap threw, without a token or a name', async () => {
     const token = `eyJ${'a1B2'.repeat(20)}`;
     whenLiffStarts(() =>
@@ -188,11 +206,11 @@ describe('the report', () => {
       throw Object.assign(new Error('Not allowed'), { code: 'FORBIDDEN' });
     });
     await openTrial();
-    await waitFor(() => expect(report()).toContain('LIFF: เริ่มไม่ได้ INIT_FAILED Bad'));
+    await waitFor(() => expect(report()).toContain('LIFF เริ่มไม่ได้ INIT_FAILED Bad'));
 
     // It can still be tried, because what happens then is worth knowing.
     fireEvent.click(method('2. เบราว์เซอร์ของเครื่องทันที').getByRole('button', { name: /เปิด PDF/ }));
-    expect(report()).toContain('เปิด PDF ไม่ได้ FORBIDDEN Not allowed');
+    expect(report()).toContain('เปิด PDF เบราว์เซอร์ของเครื่องทันที ไม่ได้ FORBIDDEN Not allowed');
 
     // On Android, LIFF tells of a failure in a promise that nobody holds.
     act(() => {
@@ -202,7 +220,9 @@ describe('the report', () => {
         }),
       );
     });
-    expect(report()).toContain('ข้อผิดพลาด FORBIDDEN Invalid featureToken');
+    expect(report()).toContain(
+      'ข้อผิดพลาดหลังแตะ PDF เบราว์เซอร์ของเครื่องทันที FORBIDDEN Invalid featureToken',
+    );
 
     for (const secret of [token, 'secret-', ordinaryStaff.name]) {
       expect(report()).not.toContain(secret);

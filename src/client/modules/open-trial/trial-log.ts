@@ -37,6 +37,7 @@ export function useTrialLog() {
   const [lines, setLines] = useState(readLog);
   const latest = useRef(lines);
   const hasOpened = useRef(false);
+  const lastTap = useRef('');
 
   const add = useCallback((words: string) => {
     const time = new Date().toLocaleTimeString('en-GB');
@@ -46,16 +47,27 @@ export function useTrialLog() {
     setLines(latest.current);
   }, []);
 
+  /** What goes wrong from here on belongs to this tap, as far as the page can tell. */
+  const tap = useCallback(
+    (words: string) => {
+      lastTap.current = words;
+      add(`แตะ ${words}`);
+    },
+    [add],
+  );
+
   useEffect(() => {
     if (!hasOpened.current) {
       hasOpened.current = true;
       add('เปิดหน้านี้');
     }
     const onVisibility = () => add(document.hidden ? 'ออกจากหน้านี้' : 'กลับมาที่หน้านี้');
-    const onRejection = ({ reason }: PromiseRejectionEvent) =>
-      add(`ข้อผิดพลาด ${wordsOfError(reason)}`);
-    const onError = ({ error, message }: ErrorEvent) =>
-      add(`ข้อผิดพลาด ${wordsOfError(error ?? message)}`);
+    const addError = (error: unknown) => {
+      const when = lastTap.current && `หลังแตะ ${lastTap.current}`;
+      add(`ข้อผิดพลาด${when} ${wordsOfError(error)}`);
+    };
+    const onRejection = ({ reason }: PromiseRejectionEvent) => addError(reason);
+    const onError = ({ error, message }: ErrorEvent) => addError(error ?? message);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('unhandledrejection', onRejection);
     window.addEventListener('error', onError);
@@ -66,5 +78,5 @@ export function useTrialLog() {
     };
   }, [add]);
 
-  return { lines, add };
+  return { lines, add, tap };
 }

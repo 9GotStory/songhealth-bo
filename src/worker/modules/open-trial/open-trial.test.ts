@@ -41,13 +41,13 @@ function commonHeaders({ headers }: Response) {
   return Object.fromEntries(common);
 }
 
-it('lists the four files for whoever is signed in', async () => {
+it('lists the four kinds of file for whoever is signed in', async () => {
   const response = await get('/api/open-trial', await signedIn());
 
   expect(response.status).toBe(200);
   const body: unknown = await response.json();
   expect(openTrialResponseSchema.parse(body)).toEqual(body);
-  expect(body).toEqual({ files: FILES.map(({ kind, name }) => ({ kind, fileName: name })) });
+  expect(body).toEqual({ kinds: ['pdf', 'word', 'excel', 'powerpoint'] });
 });
 
 describe.each([

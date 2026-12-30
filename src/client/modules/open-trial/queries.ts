@@ -1,18 +1,18 @@
-import { openTrialResponseSchema, type TrialFile } from '@shared/schemas/open-trial';
+import { openTrialResponseSchema, type TrialFileKind } from '@shared/schemas/open-trial';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, parseApiResponse } from '@/lib/api';
 import { startLineWindow } from '@/lib/line';
 import { lineConfigQueryOptions } from '../auth';
 
-/** The made-up files. Production answers that there is no such route. */
-export const trialFilesQueryOptions = queryOptions({
+/** The kinds of made-up file. Production answers that there is no such route. */
+export const trialKindsQueryOptions = queryOptions({
   queryKey: ['open-trial'] as const,
-  queryFn: async (): Promise<TrialFile[]> => {
+  queryFn: async (): Promise<TrialFileKind[]> => {
     const response = await apiClient.api['open-trial'].$get();
     if (!response.ok) {
       throw await apiErrorFrom(response);
     }
-    return parseApiResponse(openTrialResponseSchema, await response.json()).files;
+    return parseApiResponse(openTrialResponseSchema, await response.json()).kinds;
   },
 });
 
@@ -30,9 +30,9 @@ export function useLineWindow() {
 }
 
 /** For whoever is signed in, as the address of an Attachment is. */
-export const privateAddressOf = ({ kind }: TrialFile) =>
+export const privateAddressOf = (kind: TrialFileKind) =>
   apiClient.api['open-trial'].files[':kind'].$path({ param: { kind } });
 
 /** For anyone, because the phone's own browser holds no session. */
-export const publicAddressOf = ({ kind }: TrialFile) =>
+export const publicAddressOf = (kind: TrialFileKind) =>
   apiClient.api['open-trial']['public-files'][':kind'].$path({ param: { kind } });
