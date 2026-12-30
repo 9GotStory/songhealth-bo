@@ -17,12 +17,14 @@ const PICTURE: Attachment = {
   fileName: 'ผังห้อง.png',
   mimeType: 'image/png',
   sizeBytes: 1.25 * 1024 * 1024,
+  isRemovable: false,
 };
 const AGENDA: Attachment = {
   id: 12,
   fileName: 'วาระการประชุม.pdf',
   mimeType: 'application/pdf',
   sizeBytes: 2049,
+  isRemovable: true,
 };
 const TASK: TaskDetails = {
   id: 7,
@@ -46,6 +48,7 @@ const TASK_PATH = 'GET /api/tasks/7';
 const uploadOf = (fileName: string) =>
   `POST /api/tasks/7/attachments?${new URLSearchParams({ fileName })}`;
 const openingOf = ({ id }: Attachment) => `GET /api/tasks/7/attachments/${id}`;
+const removalOf = ({ id }: Attachment) => `DELETE /api/tasks/7/attachments/${id}`;
 const driveDown = errorAnswer(503, 'DRIVE_UNAVAILABLE');
 
 /** Opens the page of the task. What the fake API answers can be changed through `api` and `task`. */
@@ -114,7 +117,7 @@ describe('the files of a task', () => {
     const attachments = Array.from({ length: 10 }, (_, id) => ({ ...AGENDA, id: id + 1 }));
     await open({ attachments });
     expect(card()).toHaveTextContent('10 จาก 10 ไฟล์');
-    expect(card()).toHaveTextContent('งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว');
+    expect(card()).toHaveTextContent('งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้');
     expect(attachButton()).not.toBeInTheDocument();
   });
 });
@@ -317,6 +320,36 @@ describe('opening a file', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['a document', AGENDA, () => screen.getByRole('link', { name: AGENDA.fileName })],
+    ['a picture', PICTURE, () => screen.getByRole('button', { name: PICTURE.fileName })],
+  ])(
+    'marks %s that is no longer in Google Drive, which nobody can open again',
+    async (_kind, file, opener) => {
+      const { user } = await open(
+        { attachments: [{ ...file, isRemovable: true }] },
+        { [openingOf(file)]: errorAnswer(404, 'ATTACHMENT_NOT_IN_DRIVE') },
+      );
+      expect(rowOf(file.fileName)).not.toHaveTextContent('ไม่พบไฟล์นี้');
+      await user.click(opener());
+      const picture = screen.queryByRole('img');
+      if (picture) {
+        fireEvent.error(picture);
+      }
+
+      const alert = await within(rowOf(file.fileName)).findByRole('alert');
+      expect(alert).toHaveTextContent('ไม่พบไฟล์นี้ใน Google Drive');
+      const name = within(rowOf(file.fileName)).getByText(file.fileName);
+      expect(name).toHaveFocus();
+      expect(name.closest('a, button')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: `เอาออก ${file.fileName}` }));
+      expect(
+        screen.getByRole('group', { name: `เอา ${file.fileName} ออกจากงานนี้ รายการนี้จะหายจากงาน` }),
+      ).toHaveFocus();
+    },
+  );
+
   it('names the file that is not there any more', async () => {
     const { user } = await open(
       { attachments: [AGENDA] },
@@ -326,5 +359,84 @@ describe('opening a file', () => {
     const notice = await screen.findByRole('alert');
     expect(notice).toHaveTextContent('เปิด วาระการประชุม.pdf ไม่ได้');
     expect(notice).toHaveTextContent('ไม่พบไฟล์นี้แล้ว');
+  });
+});
+
+describe('taking a file out', () => {
+  const remove = (name = AGENDA.fileName) =>
+    screen.queryByRole('button', { name: `เอาออก ${name}` });
+  const confirm = () => screen.getByRole('button', { name: 'เอาออก' });
+  const QUESTION =
+    'เอา วาระการประชุม.pdf ออกจากงานนี้ ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน';
+
+  it('is offered for the files that this person may take out, and asks first by name', async () => {
+    const { user } = await open({ attachments: [PICTURE, AGENDA] });
+    expect(remove(PICTURE.fileName)).not.toBeInTheDocument();
+    await user.click(remove()!);
+    expect(screen.getByRole('group', { name: QUESTION })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'เก็บไฟล์ไว้' }));
+    expect(remove()).toHaveFocus();
+    expect(rowOf(AGENDA.fileName)).toBeInTheDocument();
+  });
+
+  it('takes it off the page, says so, and makes room for another', async () => {
+    const nine = Array.from({ length: 9 }, (_, id) => ({ ...PICTURE, id: id + 1 }));
+    let finish = () => {};
+    const { user, task } = await open(
+      { attachments: [...nine, AGENDA] },
+      {
+        [removalOf(AGENDA)]: () =>
+          new Promise<Response>((resolve) => {
+            finish = () => resolve(new Response(null, { status: 204 }));
+          }),
+      },
+    );
+    await user.click(remove()!);
+    await user.click(confirm());
+    expect(screen.getByRole('button', { name: 'กำลังเอาออก…' })).toBeDisabled();
+
+    task.attachments = nine;
+    finish();
+    const notice = (await screen.findByText('เอา วาระการประชุม.pdf ออกแล้ว')).closest(
+      '[role=status]',
+    );
+    expect(notice).toHaveFocus();
+    expect(rowOf(AGENDA.fileName)).toBeUndefined();
+    expect(card()).toHaveTextContent('9 จาก 10 ไฟล์');
+    expect(attachButton()).toBeInTheDocument();
+  });
+
+  it('says why it was not taken out, and takes back what is no longer allowed', async () => {
+    const { user, task } = await open(
+      { attachments: [AGENDA] },
+      { [removalOf(AGENDA)]: errorAnswer(409, 'TASK_CANCELLED') },
+    );
+    Object.assign(task, {
+      status: 'cancelled',
+      actions: [],
+      attachments: [{ ...AGENDA, isRemovable: false }],
+    });
+    await user.click(remove()!);
+    await user.click(confirm());
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('เอา วาระการประชุม.pdf ออกไม่ได้');
+    expect(notice).toHaveTextContent('งานนี้ถูกยกเลิกแล้ว');
+    expect(notice).toHaveFocus();
+    await waitFor(() => expect(screen.queryByText('เอาออก')).not.toBeInTheDocument());
+    expect(rowOf(AGENDA.fileName)).toBeInTheDocument();
+  });
+
+  it('drops a file that someone else took out first', async () => {
+    const { user, task } = await open(
+      { attachments: [AGENDA] },
+      { [removalOf(AGENDA)]: errorAnswer(404, 'ATTACHMENT_NOT_FOUND') },
+    );
+    task.attachments = [];
+    await user.click(remove()!);
+    await user.click(confirm());
+    expect(await screen.findByRole('alert')).toHaveTextContent('เอา วาระการประชุม.pdf ออกไม่ได้');
+    await waitFor(() => expect(card()).toHaveTextContent('ยังไม่มีไฟล์แนบ'));
   });
 });

@@ -11,6 +11,11 @@ interface Items {
     creatorId: number | null;
     status: TaskStatus;
   };
+  attachment: {
+    uploaderId: number;
+    /** Of its Task. `null` for an Imported Task. */
+    creatorId: number | null;
+  };
 }
 
 type Rule<Item = unknown> = (actor: Actor, item: Item) => boolean;
@@ -26,6 +31,9 @@ const isCreatorOfDraftOrScheduleManager: Rule<Items['task']> = (actor, item) =>
   item.status === 'draft'
     ? isCreatorOrScheduleManager(actor, item)
     : isScheduleManager(actor, item);
+/** A file that someone else attached is not the creator's to take out. */
+const isUploaderInOwnTaskOrScheduleManager: Rule<Items['attachment']> = (actor, item) =>
+  (item.uploaderId === actor.id && item.creatorId === actor.id) || isScheduleManager(actor, item);
 
 // The permission table: for each kind of item, who may do what. Whatever it does not name is refused.
 const RULES = {
@@ -45,6 +53,7 @@ const RULES = {
     delete: isCreatorOfDraftOrScheduleManager,
     attach: isCreatorOrScheduleManager,
   },
+  attachment: { remove: isUploaderInOwnTaskOrScheduleManager },
 } satisfies Record<string, Record<string, Rule<never>>>;
 
 type ResourceType = keyof typeof RULES;

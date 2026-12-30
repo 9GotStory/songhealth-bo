@@ -18,7 +18,7 @@ const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.nu
 const idSchema = z.object({ id: z.string().min(1) });
 const idsSchema = z.object({ ids: z.tuple([z.string().min(1)]) });
 const foundSchema = z.object({ files: z.array(idSchema) });
-const trashedSchema = z.object({ trashed: z.literal(true) });
+const trashedSchema = z.object({ trashed: z.boolean() });
 const refusalSchema = z.object({
   error: z.object({ errors: z.array(z.object({ reason: z.string() })) }),
 });
@@ -95,6 +95,9 @@ async function refusalOf(response: Response): Promise<Error> {
   return new Error(`Google Drive refused (status ${response.status}, ${reason})`);
 }
 
+const readTrashed = async (response: Response) =>
+  trashedSchema.parse(await response.json()).trashed;
+
 const asJson = (body: unknown): RequestInit => ({
   headers: { 'content-type': 'application/json; charset=UTF-8' },
   body: JSON.stringify(body),
@@ -128,6 +131,22 @@ export function googleDrive(settings: Settings): Drive {
         throw await refusalOf(response);
       }
       return schema.parse(await response.json());
+    });
+
+  /** `null` when there is no such file. */
+  const askAboutFile = <Result>(
+    path: string,
+    init: RequestInit,
+    read: (response: Response) => Result | Promise<Result>,
+  ): Promise<Result | null> =>
+    askDrive(`${FILES_URL}/${path}`, init, async (response) => {
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw await refusalOf(response);
+      }
+      return read(response);
     });
 
   async function findOrAddFolder(name: string, parent: string): Promise<string> {
@@ -226,31 +245,23 @@ export function googleDrive(settings: Settings): Drive {
       orUnavailable('take a file', async () => sendContent(await startUpload(file), file)),
 
     open: (id) =>
-      orUnavailable('open a file', () =>
+      orUnavailable('open a file', async () => {
+        // Its content may still come when it is in the trash, so this is asked first.
+        const isTrashed = await askAboutFile(`${id}?fields=trashed`, {}, readTrashed);
         // Only the start of the answer has a time limit. The file may take longer to pass on.
-        askDrive(`${FILES_URL}/${id}?alt=media`, {}, async (response) => {
-          if (response.status === 404) {
-            return null;
-          }
-          if (!response.ok) {
-            throw await refusalOf(response);
-          }
-          return response.body;
-        }),
-      ),
+        return isTrashed === false
+          ? askAboutFile(`${id}?alt=media`, {}, (response) => response.body)
+          : null;
+      }),
 
     trash: (id) =>
-      orUnavailable('move a file to the trash', () => {
+      orUnavailable('move a file to the trash', async () => {
         const request = { method: 'PATCH', ...asJson({ trashed: true }) };
-        return askDrive(`${FILES_URL}/${id}?fields=trashed`, request, async (response) => {
-          if (response.status === 404) {
-            return false;
-          }
-          if (!response.ok) {
-            throw await refusalOf(response);
-          }
-          return trashedSchema.parse(await response.json()).trashed;
-        });
+        const isTrashed = await askAboutFile(`${id}?fields=trashed`, request, readTrashed);
+        if (isTrashed === false) {
+          throw new Error('Google Drive left the file where it was');
+        }
+        return isTrashed !== null;
       }),
   };
 }

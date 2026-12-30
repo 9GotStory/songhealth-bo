@@ -924,7 +924,13 @@ describe('deleting a task', () => {
       {
         actor: creator,
         action: 'task.delete',
-        before: { ...task, isAllStaff: false, assigneeIds: [second, first], creatorId: creator },
+        before: {
+          ...task,
+          isAllStaff: false,
+          assigneeIds: [second, first],
+          creatorId: creator,
+          fileNames: [],
+        },
         after: null,
       },
     ]);

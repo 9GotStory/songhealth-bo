@@ -127,7 +127,7 @@ export function useSaveTask(current?: TaskDetails) {
 /** Everything done with a Task from its own page. */
 export type PageAction = StatusAction | 'delete';
 
-async function changeTaskStatus(id: number, action: StatusAction, updatedAt: string) {
+async function changeTaskStatus({ id, updatedAt }: TaskDetails, action: StatusAction) {
   const response = await apiClient.api.tasks[':id'].status.$put({
     param: { id: String(id) },
     json: { status: STATUS_AFTER[action], updatedAt },
@@ -138,10 +138,10 @@ async function changeTaskStatus(id: number, action: StatusAction, updatedAt: str
   return readTask(await response.json());
 }
 
-async function deleteTask(id: number, updatedAt: string) {
+async function deleteTask({ id, updatedAt, attachments }: TaskDetails) {
   const response = await apiClient.api.tasks[':id'].$delete({
     param: { id: String(id) },
-    query: { updatedAt },
+    query: { updatedAt, fileCount: String(attachments.length) },
   });
   if (!response.ok) {
     throw await apiErrorFrom(response);
@@ -153,8 +153,8 @@ export function useActOnTask(id: number) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ action, updatedAt }: { action: PageAction; updatedAt: string }) =>
-      action === 'delete' ? deleteTask(id, updatedAt) : changeTaskStatus(id, action, updatedAt),
+    mutationFn: async ({ action, task }: { action: PageAction; task: TaskDetails }) =>
+      action === 'delete' ? deleteTask(task) : changeTaskStatus(task, action),
     onSuccess: (task) => {
       if (task) {
         loadAgain(queryClient, task);
@@ -220,6 +220,37 @@ export function useSendFile(taskId: number) {
     onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
 }
+
+/** Takes a file out of the Task, which stops showing it at once. */
+export function useTakeOutFile(taskId: number) {
+  const queryClient = useQueryClient();
+  const { queryKey } = taskQueryOptions(taskId);
+
+  return useMutation({
+    mutationFn: async (attachment: Attachment) => {
+      const response = await apiClient.api.tasks[':id'].attachments[':attachmentId'].$delete({
+        param: attachmentParam(taskId, attachment),
+      });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+    },
+    onSuccess: (_nothing, { id: removedId }) => {
+      queryClient.setQueryData(
+        queryKey,
+        (task) =>
+          task && { ...task, attachments: task.attachments.filter(({ id }) => id !== removedId) },
+      );
+      // As for a file that was sent.
+      void queryClient.invalidateQueries();
+    },
+    // Someone else may have taken it out or cancelled the Task, or a Role Grant is gone.
+    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+}
+
+/** Someone deleted the file in Google Drive itself, so only its name is left. */
+export const isMissingInDrive = (error: unknown) => hasErrorCode(error, 'ATTACHMENT_NOT_IN_DRIVE');
 
 /**
  * Finds out whether a file can be opened, because neither a link nor a picture tells the page why it

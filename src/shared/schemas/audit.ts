@@ -88,11 +88,11 @@ export const changeSchema = z.discriminatedUnion('entityType', [
       'task',
       // An edit that also confirms a draft is one `task.confirm`.
       ['task.create', 'task.update', 'task.confirm', 'task.cancel', 'task.restore', 'task.delete'],
-      // Only a deletion tells the creator.
+      // Only a deletion tells the creator and the files.
       deletedTaskSchema.partial(),
     ),
     /** What happens to a file happens to its Task, so `entityId` is the Task. */
-    entrySchema('task', ['attachment.create'], attachmentValuesSchema),
+    entrySchema('task', ['attachment.create', 'attachment.delete'], attachmentValuesSchema),
   ]),
 ]);
 

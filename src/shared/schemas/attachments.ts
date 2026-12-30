@@ -61,7 +61,11 @@ export const attachmentValuesSchema = z.object({
 export type AttachmentValues = z.infer<typeof attachmentValuesSchema>;
 
 /** One Attachment, never with anything of Google Drive. */
-export const attachmentSchema = attachmentValuesSchema.extend({ id: z.number().int().positive() });
+export const attachmentSchema = attachmentValuesSchema.extend({
+  id: z.number().int().positive(),
+  /** Whether the one who asks may take it out of the Task as it is now. */
+  isRemovable: z.boolean(),
+});
 
 export type Attachment = z.infer<typeof attachmentSchema>;
 

@@ -1,18 +1,25 @@
-import { ATTACHMENTS_PER_TASK, type Attachment } from '@shared/schemas/attachments';
+import {
+  ATTACHMENTS_PER_TASK,
+  type Attachment,
+  type AttachmentValues,
+} from '@shared/schemas/attachments';
 import type { StaffIdentity } from '@shared/schemas/staff';
 import { ERA_DIFFERENCE, thaiToday } from '@shared/thai-time';
-import { driveFor, type Drive } from '../../lib/drive';
+import { waitUntil } from 'cloudflare:workers';
+import { driveFor } from '../../lib/drive';
 import { DriveUnavailable } from '../../lib/drive-unavailable';
 import { can } from '../permissions';
+import { moveToTrash } from './drive-trash';
 import { identifyFile } from './file-signature';
 import {
   countAttachments,
   findAttachment,
   findTask,
-  forgetAttachment,
+  removeAttachment,
   reserveAttachment,
-  takeOutAttachment,
   storeAttachment,
+  hideFailedUpload,
+  type StoredAttachmentRecord,
 } from './repository';
 import { draftReader } from './service';
 
@@ -96,11 +103,12 @@ export async function attachFile(
       isStored = await storeAttachment(env.DB, id, taskId, values, staff.id);
     } finally {
       if (!isStored) {
-        await discard(env.DB, drive, id, driveFileId);
+        await discard(env, id, driveFileId);
       }
     }
     if (isStored) {
-      return { attachment: { id, ...values } };
+      // Whoever may attach a file may take the same one out again.
+      return { attachment: { id, ...values, isRemovable: true } };
     }
     // The Task was cancelled or deleted meanwhile. If not, the file took longer than it may.
     return { refusal: (await refusalToAttach(env.DB, taskId, staff)) ?? 'DRIVE_UNAVAILABLE' };
@@ -118,12 +126,10 @@ function driveRefusal(error: unknown): { refusal: 'DRIVE_UNAVAILABLE' } {
 }
 
 /** Takes out a file that did not get all the way. Its row stays until Drive surely has it in the trash. */
-async function discard(db: D1Database, drive: Drive, id: number, driveFileId: string) {
+async function discard(env: Cloudflare.Env, id: number, driveFileId: string) {
   try {
-    await takeOutAttachment(db, id);
-    if (await drive.trash(driveFileId)) {
-      await forgetAttachment(db, id);
-    }
+    await hideFailedUpload(env.DB, id);
+    await moveToTrash(env, [{ id, driveFileId, wasStored: false }]);
   } catch (error) {
     console.error(`Attachment ${id} is left for a later clean-up`, error);
   }
@@ -136,8 +142,11 @@ export async function openAttachment(
   id: number,
   staff: StaffIdentity,
 ): Promise<
-  | { attachment: Attachment; content: ReadableStream }
-  | { refusal: 'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'DRIVE_UNAVAILABLE' }
+  | { attachment: AttachmentValues; content: ReadableStream }
+  | {
+      refusal:
+        'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_NOT_IN_DRIVE' | 'DRIVE_UNAVAILABLE';
+    }
 > {
   if (!(await findTask(env.DB, taskId, draftReader(staff)))) {
     return { refusal: 'TASK_NOT_FOUND' };
@@ -146,11 +155,55 @@ export async function openAttachment(
   if (!found) {
     return { refusal: 'ATTACHMENT_NOT_FOUND' };
   }
-  const { driveFileId, ...attachment } = found;
   try {
-    const content = await driveFor(env).open(driveFileId);
-    return content ? { attachment, content } : { refusal: 'ATTACHMENT_NOT_FOUND' };
+    const content = await driveFor(env).open(found.driveFileId);
+    return content ? { attachment: found, content } : { refusal: 'ATTACHMENT_NOT_IN_DRIVE' };
   } catch (error) {
     return driveRefusal(error);
   }
+}
+
+type RemovalRefusal = 'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'FORBIDDEN' | 'TASK_CANCELLED';
+
+/** The file, when this person may take it out of this Task as it is now. */
+async function findToRemove(
+  db: D1Database,
+  taskId: number,
+  id: number,
+  staff: StaffIdentity,
+): Promise<{ found: StoredAttachmentRecord } | { refusal: RemovalRefusal }> {
+  const task = await findTask(db, taskId, draftReader(staff));
+  if (!task) {
+    return { refusal: 'TASK_NOT_FOUND' };
+  }
+  const found = await findAttachment(db, taskId, id);
+  if (!found) {
+    return { refusal: 'ATTACHMENT_NOT_FOUND' };
+  }
+  const { uploaderId } = found;
+  if (!can(staff, 'remove', { type: 'attachment', uploaderId, creatorId: task.creatorId })) {
+    return { refusal: 'FORBIDDEN' };
+  }
+  return task.status === 'cancelled' ? { refusal: 'TASK_CANCELLED' } : { found };
+}
+
+/** Takes a file out of a Task at once, whether or not Drive can be reached to move it to the trash. */
+export async function takeOutFile(
+  env: Cloudflare.Env,
+  taskId: number,
+  id: number,
+  staff: StaffIdentity,
+): Promise<{ isRemoved: true } | { refusal: RemovalRefusal }> {
+  const result = await findToRemove(env.DB, taskId, id, staff);
+  if ('refusal' in result) {
+    return result;
+  }
+  const { found } = result;
+  if (!(await removeAttachment(env.DB, taskId, found, staff.id))) {
+    // The file or its Task has changed since the look at it.
+    const now = await findToRemove(env.DB, taskId, id, staff);
+    return 'refusal' in now ? now : { refusal: 'ATTACHMENT_NOT_FOUND' };
+  }
+  waitUntil(moveToTrash(env, [{ id, driveFileId: found.driveFileId, wasStored: true }]));
+  return { isRemoved: true };
 }

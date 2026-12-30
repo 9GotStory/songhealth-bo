@@ -22,7 +22,7 @@ export interface Drive {
   newFileId(): Promise<string>;
   /** Passes the file on as it comes in. */
   upload(file: NewDriveFile): Promise<void>;
-  /** `null` when there is no such file. */
+  /** `null` when there is no such file, or it is in the trash. */
   open(id: string): Promise<ReadableStream | null>;
   /** Moves a file to the trash. Returns `false` when there is no such file. Nothing deletes one for good. */
   trash(id: string): Promise<boolean>;

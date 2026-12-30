@@ -39,7 +39,7 @@ interface ChangeInWords {
   values: ChangedValue[];
 }
 
-type AttachmentChange = Extract<Change, { action: 'attachment.create' }>;
+type AttachmentChange = Extract<Change, { action: `attachment.${string}` }>;
 
 /** A change of the Task itself, which is also what the history of its files is under. */
 type TaskChange = Exclude<Extract<Change, { entityType: 'task' }>, AttachmentChange>;
@@ -47,6 +47,11 @@ type TaskChange = Exclude<Extract<Change, { entityType: 'task' }>, AttachmentCha
 type ValuesOf<Type extends ChangedType> = NonNullable<
   Extract<Exclude<Change, AttachmentChange>, { entityType: Type }>['before']
 >;
+
+const isAboutFile = <Any extends Pick<Change, 'action'>>(
+  change: Any,
+): change is Extract<Any, { action: AttachmentChange['action'] }> =>
+  change.action.startsWith('attachment.');
 
 /** A label for each value that the history keeps, and how to say it, in the order they are shown. */
 type Fields<Values> = {
@@ -108,6 +113,7 @@ const taskFields = (names: Names): Fields<Required<ValuesOf<'task'>>> => ({
     label: 'ผู้สร้าง',
     say: (id) => (id === null ? IMPORTED_LABEL : nameOf(names.staff, id)),
   },
+  fileNames: { label: 'ไฟล์แนบ', say: (fileNames) => fileNames.join(', ') || 'ไม่มี' },
 });
 
 /** The name of the file is in the title. */
@@ -161,7 +167,7 @@ export function lacksName({ actor, ...change }: Change, names: Names): boolean {
         )
       );
     case 'task':
-      if (change.action === 'attachment.create') {
+      if (isAboutFile(change)) {
         return false;
       }
       return [change.before, change.after].some(
@@ -226,12 +232,14 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
       };
     }
     case 'task': {
-      if (change.action === 'attachment.create') {
-        const attached = `แนบไฟล์ ${change.after?.fileName ?? ''}`;
+      if (isAboutFile(change)) {
+        const { fileName = '' } = change.after ?? change.before ?? {};
+        // The name of the file in Drive starts with this number too.
+        const task = `งานเลขที่ ${change.entityId}`;
+        const isNew = change.action === 'attachment.create';
         return {
-          // The name of the file in Drive starts with this number too.
-          title: `${attached} ในงานเลขที่ ${change.entityId}`,
-          titleOnItemPage: attached,
+          title: isNew ? `แนบไฟล์ ${fileName} ใน${task}` : `เอาไฟล์ ${fileName} ออกจาก${task}`,
+          titleOnItemPage: isNew ? `แนบไฟล์ ${fileName}` : `เอาไฟล์ ${fileName} ออก`,
           values: changedValues<Omit<AttachmentValues, 'fileName'>>(
             FILE_FIELDS,
             change.before,

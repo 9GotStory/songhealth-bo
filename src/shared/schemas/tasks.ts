@@ -116,10 +116,12 @@ export const taskValuesSchema = taskSchema
 
 export type TaskValues = z.infer<typeof taskValuesSchema>;
 
-/** What the history keeps of a Task that is gone. Nothing else can change the creator. */
+/** What the history keeps of a Task that is gone. Nothing else can change the creator, or take every file. */
 export const deletedTaskSchema = taskValuesSchema.extend({
   /** `null` for an Imported Task. */
   creatorId: z.number().int().positive().nullable(),
+  /** The names of its Attachments. The files went to the trash with it. */
+  fileNames: z.array(z.string().min(1)),
 });
 
 export const TASK_TITLE_MAX_LENGTH = 300;
@@ -234,8 +236,14 @@ export type NewTask = z.output<typeof newTaskSchema>;
 /** The `updatedAt` of the Task that the person had before them. */
 const seenVersion = { updatedAt: z.iso.datetime() };
 
-/** From the address: which version of the Task to delete. */
-export const taskDeletionQuerySchema = z.object(seenVersion);
+/** From the address: the Task to delete as the person saw it. Its version does not tell of its files. */
+export const taskDeletionQuerySchema = z.object({
+  ...seenVersion,
+  /** How many files they were told would go to the trash with it. */
+  fileCount: z.coerce.number().int().nonnegative().default(0),
+});
+
+export type TaskDeletion = z.output<typeof taskDeletionQuerySchema>;
 
 /**
  * Every field again, so that none is emptied by being forgotten. What is wrong with the days depends on

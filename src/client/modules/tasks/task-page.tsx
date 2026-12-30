@@ -90,7 +90,7 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
     if (task) {
       setDone(undefined);
       change.mutate(
-        { action, updatedAt: task.updatedAt },
+        { action, task },
         {
           onSuccess: (changed) => {
             const message = ACTIONS[action].success((changed ?? task).title);
@@ -208,7 +208,11 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
                 {may('delete') &&
                   confirmStep(
                     'delete',
-                    `ลบงาน ${task.title} งานจะหายจากตารางงานและกู้คืนไม่ได้`,
+                    `ลบงาน ${task.title} งานจะหายจากตารางงานและกู้คืนไม่ได้${
+                      task.attachments.length > 0
+                        ? ` ไฟล์แนบ ${task.attachments.length} ไฟล์จะย้ายไปถังขยะของ Google Drive`
+                        : ''
+                    }`,
                     'เก็บงานไว้',
                   )}
               </div>

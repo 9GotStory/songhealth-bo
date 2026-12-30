@@ -285,7 +285,7 @@ describe('what can be done with a task', () => {
 });
 
 describe('deleting a task', () => {
-  const DELETE = `DELETE /api/tasks/7?updatedAt=${encodeURIComponent(TASK.updatedAt)}`;
+  const DELETE = `DELETE /api/tasks/7?updatedAt=${encodeURIComponent(TASK.updatedAt)}&fileCount=0`;
   const MONTH = 'GET /api/tasks?month=2026-12';
   const DRAFT = { status: 'draft', actions: ['edit', 'confirm', 'delete'] } as const;
   const OTHER = { ...TASK, id: 8, title: 'งานอื่น' };
@@ -356,6 +356,30 @@ describe('deleting a task', () => {
     await user.click(button('เก็บงานไว้'));
     expect(button('ลบงาน')).toHaveFocus();
     expect(deleted).toEqual([]);
+  });
+
+  it('says in the same step that its files go to the trash of Google Drive', async () => {
+    const file = {
+      fileName: 'วาระการประชุม.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2049,
+      isRemovable: false,
+    } as const;
+    const { api, user } = await openToDelete({
+      ...draft,
+      attachments: [1, 2, 3].map((id) => ({ ...file, id })),
+    });
+    await user.click(button('ลบงาน'));
+    expect(
+      screen.getByRole('group', {
+        name: 'ลบงาน ประชุมประจำเดือน งานจะหายจากตารางงานและกู้คืนไม่ได้ ไฟล์แนบ 3 ไฟล์จะย้ายไปถังขยะของ Google Drive',
+      }),
+    ).toHaveFocus();
+
+    // The API hears how many files the person was told of.
+    api[DELETE.replace('fileCount=0', 'fileCount=3')] = api[DELETE]!;
+    await user.click(button('ลบงาน'));
+    await pageOf('ตารางงาน');
   });
 
   it('leads back to the month it was opened from, which no longer has it', async () => {
