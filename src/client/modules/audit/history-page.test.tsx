@@ -256,7 +256,12 @@ describe('one change', () => {
     const imported: Change = {
       ...deleted,
       id: 19,
-      before: { ...addedTask.after, title: 'งานเก่า', creatorId: null },
+      before: {
+        ...addedTask.after,
+        title: 'งานเก่า',
+        creatorId: null,
+        fileNames: ['แผนงาน.pdf', 'ผังห้อง.png'],
+      },
     };
     fakeApi({ ...names, 'GET /api/audit': answerWith([deleted, imported]) });
     open();
@@ -279,7 +284,11 @@ describe('one change', () => {
       'สถานะ: ร่าง',
       'ผู้สร้าง: นางสาวสมมติ ตั้งใจงาน',
     ]);
-    expect(valuesIn(await rowOf('ลบงาน งานเก่า'))).toContain('ผู้สร้าง: นำเข้าจากระบบเดิม');
+    // The first one is from before the history kept the names of files.
+    expect(valuesIn(await rowOf('ลบงาน งานเก่า')).slice(-2)).toEqual([
+      'ผู้สร้าง: นำเข้าจากระบบเดิม',
+      'ไฟล์แนบ: แผนงาน.pdf, ผังห้อง.png',
+    ]);
   });
 
   it('says in the title which Role Grant was given or taken away', async () => {
@@ -530,6 +539,24 @@ describe('for a schedule manager who is not an admin', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'ประเภทรายการ' }), 'ไฟล์แนบ');
     expect(address()).toBe('/history?type=attachment');
     await vi.waitFor(() => expect(titles()).toHaveLength(1));
+  });
+
+  it('tells which file was taken out of which task', async () => {
+    const removed: Change = {
+      ...common,
+      id: 22,
+      entityType: 'task',
+      action: 'attachment.delete',
+      entityId: 31,
+      before: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: 1536 },
+      after: null,
+    };
+    fakeApi({ ...forManager, 'GET /api/audit': answerWith([removed]) });
+    open('', false);
+
+    const row = await rowOf('เอาไฟล์ แผนงาน.pdf ออกจากงานเลขที่ 31');
+    expect(within(row).getByText('ดูค่าก่อนเอาออก')).toBeInTheDocument();
+    expect(valuesIn(row)).toEqual(['ชนิดไฟล์: PDF', 'ขนาด: 2 KB']);
   });
 
   it('leaves out a kind in the address that they may not see', async () => {

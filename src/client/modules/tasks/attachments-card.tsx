@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { ConfirmStep } from '@/components/confirm-step';
 import { Notice } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,13 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
-import { addressOfAttachment, useCheckAttachment, useSendFile } from './queries';
+import {
+  addressOfAttachment,
+  isMissingInDrive,
+  useCheckAttachment,
+  useSendFile,
+  useTakeOutFile,
+} from './queries';
 
 const ICONS: Record<FileKind, LucideIcon> = {
   image: FileImage,
@@ -75,7 +82,7 @@ interface AttachmentsCardProps {
   task: TaskDetails;
 }
 
-/** The files of a Task, and a place to add more (DESIGN.md "ไฟล์แนบ"). */
+/** The files of a Task, with a way to add more and to take them out (DESIGN.md "ไฟล์แนบ"). */
 export function AttachmentsCard({
   task: { id: taskId, attachments, actions },
 }: AttachmentsCardProps) {
@@ -85,6 +92,7 @@ export function AttachmentsCard({
   const [outgoing, setOutgoing] = useState<OutgoingFile[]>([]);
   const [outcome, setOutcome] = useState<Outcome>();
   const { mutateAsync } = useSendFile(taskId);
+  const removal = useTakeOutFile(taskId);
 
   const mayAttach = actions.includes('attach');
   const taken = attachments.length + outgoing.filter(({ state }) => state === 'sending').length;
@@ -159,6 +167,21 @@ export function AttachmentsCard({
     focusTitle();
   };
 
+  const takeOut = (attachment: Attachment) => {
+    const { fileName } = attachment;
+    setOutcome(undefined);
+    removal.mutate(attachment, {
+      onSuccess: () => say({ tone: 'success', title: `เอา ${fileName} ออกแล้ว`, takesFocus: true }),
+      onError: (error) =>
+        say({
+          tone: 'error',
+          title: `เอา ${fileName} ออกไม่ได้`,
+          advice: failureAdvice(error),
+          takesFocus: true,
+        }),
+    });
+  };
+
   return (
     <section aria-labelledby={titleId} className="mt-6">
       <Card className="space-y-4 p-5 sm:p-7">
@@ -203,6 +226,9 @@ export function AttachmentsCard({
                         },
                   )
                 }
+                isBeingTakenOut={removal.isPending && removal.variables.id === attachment.id}
+                isHeldBack={removal.isPending}
+                onTakeOut={() => takeOut(attachment)}
               />
             ))}
             {outgoing.map((file) => (
@@ -243,7 +269,7 @@ export function AttachmentsCard({
               </p>
             </div>
           ) : (
-            <p className="max-w-[65ch]">{FULL}</p>
+            <p className="max-w-[65ch]">{FULL} เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้</p>
           ))}
       </Card>
     </section>
@@ -303,23 +329,73 @@ interface AttachedFileProps {
   attachment: Attachment;
   /** The file could not be opened. */
   onFailure: (error: unknown) => void;
+  isBeingTakenOut: boolean;
+  /** While this file or another one is being taken out. */
+  isHeldBack: boolean;
+  onTakeOut: () => void;
 }
 
-function AttachedFile({ taskId, attachment, onFailure }: AttachedFileProps) {
-  const { fileName, mimeType, sizeBytes } = attachment;
+function AttachedFile({
+  taskId,
+  attachment,
+  onFailure,
+  isBeingTakenOut,
+  isHeldBack,
+  onTakeOut,
+}: AttachedFileProps) {
+  const { fileName, mimeType, sizeBytes, isRemovable } = attachment;
   const kind = kindOfMimeType(mimeType);
   const address = addressOfAttachment(taskId, attachment);
   const [picture, setPicture] = useState<'folded' | 'loading' | 'shown'>('folded');
   const pictureId = useId();
   const check = useCheckAttachment(taskId);
+  // Known only once someone has tried. The row says it, so the card does not.
+  const isMissing = isMissingInDrive(check.error);
+  const failed = (error: unknown) => {
+    if (!isMissingInDrive(error)) {
+      onFailure(error);
+    }
+  };
 
   return (
     <FileRow
       kind={kind}
       sizeBytes={sizeBytes}
-      state={(check.isPending || picture === 'loading') && 'กำลังเปิดไฟล์…'}
+      isProblem={isMissing}
+      state={
+        isMissing ? (
+          <>
+            <Badge variant="error">ไม่พบไฟล์นี้ใน Google Drive</Badge> ไฟล์ถูกลบจาก Google Drive โดยตรง
+          </>
+        ) : (
+          (check.isPending || picture === 'loading') && 'กำลังเปิดไฟล์…'
+        )
+      }
+      actions={
+        isRemovable && (
+          <ConfirmStep
+            action="เอาออก"
+            subject={fileName}
+            question={`เอา ${fileName} ออกจากงานนี้ ${
+              isMissing
+                ? 'รายการนี้จะหายจากงาน'
+                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน'
+            }`}
+            cancelLabel="เก็บไฟล์ไว้"
+            pendingLabel="กำลังเอาออก…"
+            isPending={isBeingTakenOut}
+            disabled={isHeldBack}
+            onConfirm={onTakeOut}
+          />
+        )
+      }
       name={
-        kind === 'image' ? (
+        isMissing ? (
+          // In place of the link or button that had the focus.
+          <p ref={focusOnMount} tabIndex={-1} className="flex min-h-11 items-center font-medium">
+            {fileName}
+          </p>
+        ) : kind === 'image' ? (
           <button
             type="button"
             aria-expanded={picture !== 'folded'}
@@ -339,7 +415,7 @@ function AttachedFile({ taskId, attachment, onFailure }: AttachedFileProps) {
               if (!check.isPending) {
                 check.mutate(attachment, {
                   onSuccess: () => download(address, fileName),
-                  onError: onFailure,
+                  onError: failed,
                 });
               }
             }}
@@ -361,7 +437,7 @@ function AttachedFile({ taskId, attachment, onFailure }: AttachedFileProps) {
             check.mutate(attachment, {
               // It opens, so the picture itself is broken or the connection was for a moment.
               onSuccess: () => onFailure(undefined),
-              onError: onFailure,
+              onError: failed,
             });
           }}
         />

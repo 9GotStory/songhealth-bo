@@ -1,8 +1,4 @@
-import {
-  ATTACHMENTS_PER_TASK,
-  type Attachment,
-  type AttachmentValues,
-} from '@shared/schemas/attachments';
+import { ATTACHMENTS_PER_TASK, type AttachmentValues } from '@shared/schemas/attachments';
 import {
   deletedTaskSchema,
   TASKS_PER_MONTH,
@@ -154,6 +150,20 @@ export async function addTask(db: D1Database, task: NewTask, creatorId: number):
   return id;
 }
 
+/** An Attachment that names whoever attached it. */
+export interface AttachmentRecord extends AttachmentValues {
+  id: number;
+  uploaderId: number;
+}
+
+/** A file that nobody sees any more, and that Drive may still have. */
+export interface TakenOutFile {
+  id: number;
+  driveFileId: string;
+  /** Whether Drive had all of it. If not, it may still be on its way. */
+  wasStored: boolean;
+}
+
 /** What an edit can change, and the history keeps. The schema leaves out the rest. */
 export const valuesOf = (task: TaskRecord): TaskValues => taskValuesSchema.parse(task);
 
@@ -218,47 +228,72 @@ export async function saveTask(
   return (saved?.results.length ?? 0) > 0;
 }
 
-/** Returns whether it was deleted. It is not when someone changed the Task after `before` was read. */
+/**
+ * Deletes a Task and takes out its files, one on its way too. Returns those files, or `null` when it
+ * was not deleted: someone changed the Task after `before` was read, or its files after `files` were.
+ */
 export async function deleteTask(
   db: D1Database,
   before: VersionedTaskRecord,
+  files: AttachmentRecord[],
   actorStaffId: number,
-): Promise<boolean> {
-  const [, deleted] = await db.batch([
-    // The database refuses to delete a Task while a file of it is in use.
+): Promise<TakenOutFile[] | null> {
+  const [takenOut, deleted] = await db.batch([
+    // The version of the Task does not tell of its files, and the history must name each of them.
     db
       .prepare(
         `UPDATE task_attachments SET removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
           WHERE task_id = ?1 AND removed_at IS NULL
-            AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND updated_at = ?2)`,
+            AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND updated_at = ?2)
+            AND (SELECT json_group_array(id ORDER BY id) FROM task_attachments
+                  WHERE task_id = ?1 AND removed_at IS NULL AND status = 'stored') = ?3
+         RETURNING id, drive_file_id AS driveFileId, status`,
       )
-      .bind(before.id, before.updatedAt),
-    // Its rows in `task_assignees` go with it.
+      .bind(before.id, before.updatedAt, JSON.stringify(files.map(({ id }) => id))),
+    // The database refuses to delete a Task while a file of it is in use. Its rows in `task_assignees`
+    // go with it.
     db
-      .prepare('DELETE FROM tasks WHERE id = ?1 AND updated_at = ?2 RETURNING id')
+      .prepare(
+        `DELETE FROM tasks
+          WHERE id = ?1 AND updated_at = ?2
+            AND NOT EXISTS (SELECT 1 FROM task_attachments WHERE task_id = ?1 AND removed_at IS NULL)
+         RETURNING id`,
+      )
       .bind(before.id, before.updatedAt),
     recordChange(db, {
       actorStaffId,
       action: 'task.delete',
       entityId: before.id,
-      before: deletedTaskSchema.parse(before),
+      before: deletedTaskSchema.parse({
+        ...before,
+        fileNames: files.map(({ fileName }) => fileName),
+      }),
     }),
   ]);
-  return (deleted?.results.length ?? 0) > 0;
+  if (!deleted?.results.length) {
+    return null;
+  }
+  const rows = (takenOut?.results ?? []) as { id: number; driveFileId: string; status: string }[];
+  return rows.map(({ id, driveFileId, status }) => ({
+    id,
+    driveFileId,
+    wasStored: status === 'stored',
+  }));
 }
 
 /** The files of a Task in the order they were attached. One that is still on its way is not shown. */
-export async function listAttachments(db: D1Database, taskId: number): Promise<Attachment[]> {
+export async function listAttachments(db: D1Database, taskId: number): Promise<AttachmentRecord[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes
+      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes,
+              uploaded_by_staff_id AS uploaderId
          FROM task_attachments
         WHERE task_id = ?1 AND removed_at IS NULL AND status = 'stored'
         ORDER BY id
         LIMIT ?2`,
     )
     .bind(taskId, ATTACHMENTS_PER_TASK)
-    .all<Attachment>();
+    .all<AttachmentRecord>();
   return results;
 }
 
@@ -266,12 +301,12 @@ export const findAttachment = (db: D1Database, taskId: number, id: number) =>
   db
     .prepare(
       `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes,
-              drive_file_id AS driveFileId
+              drive_file_id AS driveFileId, uploaded_by_staff_id AS uploaderId
          FROM task_attachments
         WHERE id = ?1 AND task_id = ?2 AND removed_at IS NULL AND status = 'stored'`,
     )
     .bind(id, taskId)
-    .first<Attachment & { driveFileId: string }>();
+    .first<AttachmentRecord & { driveFileId: string }>();
 
 /** How many of the places for files are taken. One on its way takes a place for an hour at most. */
 export async function countAttachments(db: D1Database, taskId: number): Promise<number> {
@@ -340,7 +375,37 @@ export async function storeAttachment(
   return (stored?.results.length ?? 0) > 0;
 }
 
-/** Hides a file at once. Its row stays, so that the file in Drive is not forgotten. */
+/**
+ * Hides a file of a Task at once, and records it under the Task. Returns whether it did. It does not when
+ * someone else took it out first, or cancelled the Task. The version of the Task stays as it is.
+ */
+export async function removeAttachment(
+  db: D1Database,
+  taskId: number,
+  { id, fileName, mimeType, sizeBytes }: AttachmentRecord,
+  actorStaffId: number,
+): Promise<boolean> {
+  const [removed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE task_attachments SET removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE id = ?1 AND removed_at IS NULL
+            AND EXISTS (SELECT 1 FROM tasks
+                         WHERE tasks.id = task_id AND tasks.status <> 'cancelled')
+         RETURNING id`,
+      )
+      .bind(id),
+    recordChange(db, {
+      actorStaffId,
+      action: 'attachment.delete',
+      entityId: taskId,
+      before: { fileName, mimeType, sizeBytes },
+    }),
+  ]);
+  return (removed?.results.length ?? 0) > 0;
+}
+
+/** Hides a file that did not get all the way. Its row stays, so that what Drive has is not forgotten. */
 export async function takeOutAttachment(db: D1Database, id: number): Promise<void> {
   await db
     .prepare(

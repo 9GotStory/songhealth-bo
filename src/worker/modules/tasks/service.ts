@@ -15,8 +15,10 @@ import {
   type TaskValues,
 } from '@shared/schemas/tasks';
 import { thaiToday } from '@shared/thai-time';
+import { waitUntil } from 'cloudflare:workers';
 import { can } from '../permissions';
 import { areActiveStaff, listStaffNames } from '../staff';
+import { moveToTrash } from './drive-trash';
 import {
   addTask,
   deleteTask,
@@ -93,7 +95,12 @@ export async function readTask(
     ...task,
     assignees: assigneeIds.map(personOf),
     creator: creatorId === null ? null : { id: creatorId, name: personOf(creatorId).name },
-    attachments,
+    attachments: attachments.map(({ uploaderId, ...attachment }) => ({
+      ...attachment,
+      isRemovable:
+        task.status !== 'cancelled' &&
+        can(staff, 'remove', { type: 'attachment', uploaderId, creatorId }),
+    })),
     actions: actionsFor(staff, found),
   };
 }
@@ -166,20 +173,24 @@ export async function changeTaskStatus(
     : { refusal: 'STATUS_CHANGE_NOT_ALLOWED' };
 }
 
-/** Deletes a Task for good. The history keeps a copy. */
+/** Deletes a Task for good. The history keeps a copy, and its files go to the trash of Drive. */
 export async function removeTask(
-  db: D1Database,
+  env: Cloudflare.Env,
   id: number,
   updatedAt: string,
   staff: StaffIdentity,
 ): Promise<{ isDeleted: true } | Refused> {
-  const found = await findToChange(db, id, updatedAt, staff, 'delete');
+  const found = await findToChange(env.DB, id, updatedAt, staff, 'delete');
   if ('refusal' in found) {
     return found;
   }
-  return (await deleteTask(db, found.before, staff.id))
-    ? { isDeleted: true }
-    : { refusal: 'CHANGED_MEANWHILE' };
+  const files = await listAttachments(env.DB, id);
+  const takenOut = await deleteTask(env.DB, found.before, files, staff.id);
+  if (!takenOut) {
+    return { refusal: 'CHANGED_MEANWHILE' };
+  }
+  waitUntil(moveToTrash(env, takenOut));
+  return { isDeleted: true };
 }
 
 /**

@@ -116,10 +116,12 @@ export const taskValuesSchema = taskSchema
 
 export type TaskValues = z.infer<typeof taskValuesSchema>;
 
-/** What the history keeps of a Task that is gone. Nothing else can change the creator. */
+/** What the history keeps of a Task that is gone. Nothing else can change the creator, or take every file. */
 export const deletedTaskSchema = taskValuesSchema.extend({
   /** `null` for an Imported Task. */
   creatorId: z.number().int().positive().nullable(),
+  /** The names of its Attachments. The files went to the trash with it. */
+  fileNames: z.array(z.string().min(1)),
 });
 
 export const TASK_TITLE_MAX_LENGTH = 300;

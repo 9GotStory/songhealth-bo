@@ -135,3 +135,29 @@ describe('deleting a task', () => {
     },
   );
 });
+
+describe('taking a file out of a task', () => {
+  const [me, someoneElse, imported] = [1, 2, null];
+  const isAllowed = (actor: Actor, uploaderId: number, creatorId: number | null) =>
+    can(actor, 'remove', { type: 'attachment', uploaderId, creatorId });
+
+  it('is allowed for whoever attached it to a task of their own', () => {
+    expect(isAllowed(as(), me, me)).toBe(true);
+    expect(isAllowed(as('admin'), me, me)).toBe(true);
+  });
+
+  it.each([
+    ['someone else attached to a task of theirs', someoneElse, me],
+    ['they attached to a task of someone else', me, someoneElse],
+    ['they attached to an Imported Task', me, imported],
+    ['has nothing to do with them', someoneElse, someoneElse],
+  ])(
+    'is allowed for a schedule manager alone when it is one that %s',
+    (_which, uploaderId, creatorId) => {
+      expect(isAllowed(as('schedule_manager'), uploaderId, creatorId)).toBe(true);
+      expect(isAllowed(as('admin', 'schedule_manager'), uploaderId, creatorId)).toBe(true);
+      expect(isAllowed(as(), uploaderId, creatorId)).toBe(false);
+      expect(isAllowed(as('admin'), uploaderId, creatorId)).toBe(false);
+    },
+  );
+});

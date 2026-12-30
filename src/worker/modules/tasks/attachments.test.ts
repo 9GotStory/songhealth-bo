@@ -8,6 +8,7 @@ import { addAttachment } from '../../test/attachments';
 import { historyLength, historyOf, withoutHistory } from '../../test/audit';
 import { APP_ORIGIN, errorCodeOf, get, sendJson, signInAs } from '../../test/client';
 import { fakeGoogle, type FakeGoogle } from '../../test/google-drive';
+import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
 
@@ -68,19 +69,44 @@ async function filesOf(staffId: number, taskId: number) {
 const open = async (staffId: number, taskId: number, id: number, bindings = env) =>
   get(`/api/tasks/${taskId}/attachments/${id}`, await signInAs(staffId), bindings);
 
+const takeOut = async (staffId: number, taskId: number, id: number, bindings = env) =>
+  sendJson('DELETE', `/api/tasks/${taskId}/attachments/${id}`, undefined, {
+    cookie: await signInAs(staffId),
+    bindings,
+  });
+
+async function expectTakenOut(response: Response) {
+  expect(response.status).toBe(204);
+  expect(await response.text()).toBe('');
+}
+
+/** Whether the database still knows of a file, shown or not. */
+const isRemembered = async (id: number) =>
+  (await env.DB.prepare('SELECT id FROM task_attachments WHERE id = ?1').bind(id).first()) !== null;
+
+/** Drive hears of it after the answer. */
+const untilForgotten = (...ids: number[]) =>
+  vi.waitFor(async () => {
+    for (const id of ids) {
+      expect(await isRemembered(id)).toBe(false);
+    }
+  });
+
+/** Every request to move a file to the trash, or to delete one for good. */
+const trashingsOf = ({ requests }: FakeGoogle) =>
+  requests.filter((request) => /^(PATCH|DELETE) /.test(request)).map((r) => r.split(' ')[0]);
+
 async function expectRefusal(response: Response, status: number, code: string) {
   expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
 }
 
-async function deleteTask(staffId: number, taskId: number) {
+/** Deletes a task as it is now. */
+async function deleteTask(staffId: number, taskId: number, bindings = env) {
   const cookie = await signInAs(staffId);
   const seen = await get(`/api/tasks/${taskId}`, cookie);
   const { updatedAt } = taskResponseSchema.parse(await seen.json()).task;
   const version = new URLSearchParams({ updatedAt });
-  const response = await sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, {
-    cookie,
-  });
-  expect(response.status).toBe(204);
+  return sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, { cookie, bindings });
 }
 
 const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -108,7 +134,7 @@ describe('attaching a file', () => {
     const file = await attached(await attach(creator, taskId, { bindings: google.bindings }));
 
     const values = { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: PDF.length };
-    expect(file).toEqual({ id: expect.any(Number) as number, ...values });
+    expect(file).toEqual({ id: expect.any(Number) as number, ...values, isRemovable: true });
     expect(await filesOf(creator, taskId)).toEqual([file]);
     // It is 2027 in Thailand by then.
     expect(google.paths()).toEqual([`ไฟล์แนบงาน/2570/${taskId} แผนงาน.pdf`]);
@@ -370,7 +396,9 @@ describe('attaching a file', () => {
     const creator = await addStaff();
     const manager = await addStaff({ roles: ['schedule_manager'] });
     const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
-    google.onUpload = () => deleteTask(manager, taskId);
+    google.onUpload = async () => {
+      expect((await deleteTask(manager, taskId, google.bindings)).status).toBe(204);
+    };
 
     const response = await attach(creator, taskId, { bindings: google.bindings });
     await expectRefusal(response, 404, 'TASK_NOT_FOUND');
@@ -641,6 +669,198 @@ describe('opening a file', () => {
   });
 });
 
+describe('a file that someone took out of Drive by hand', () => {
+  it.each([
+    ['is in its trash', (google: FakeGoogle, id: string) => (google.files.get(id)!.trashed = true)],
+    ['is gone', (google: FakeGoogle, id: string) => google.files.delete(id)],
+  ])('says so when it %s, and can be taken out of the task', async (_where, take) => {
+    const google = fakeGoogle();
+    const { bindings } = google;
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const file = await attached(await attach(creator, taskId, { bindings }));
+    take(google, [...google.files.keys()].at(-1)!);
+
+    const opened = await open(creator, taskId, file.id, bindings);
+    await expectRefusal(opened, 404, 'ATTACHMENT_NOT_IN_DRIVE');
+    // The task does not look for it by itself.
+    expect(await filesOf(creator, taskId)).toEqual([file]);
+    await expectRefusal(
+      await takeOut(await addStaff(), taskId, file.id, bindings),
+      403,
+      'FORBIDDEN',
+    );
+
+    await expectTakenOut(await takeOut(creator, taskId, file.id, bindings));
+    expect(await filesOf(creator, taskId)).toEqual([]);
+    await untilForgotten(file.id);
+  });
+});
+
+describe('taking a file out', () => {
+  const VALUES = { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: PDF.length };
+
+  it('hides it, records it once, and moves it to the trash of Drive', async () => {
+    const google = fakeGoogle();
+    const { bindings } = google;
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const kept = await attached(await attach(creator, taskId, { fileName: 'อยู่ต่อ.pdf', bindings }));
+    const { id } = await attached(await attach(creator, taskId, { bindings }));
+
+    await expectTakenOut(await takeOut(creator, taskId, id, bindings));
+
+    expect(await filesOf(creator, taskId)).toEqual([kept]);
+    await expectRefusal(await open(creator, taskId, id, bindings), 404, 'ATTACHMENT_NOT_FOUND');
+    expect((await historyOf('task', taskId)).at(-1)).toEqual({
+      actor: creator,
+      action: 'attachment.delete',
+      before: VALUES,
+      after: null,
+    });
+    await untilForgotten(id);
+    expect(google.paths()).toEqual([expect.stringMatching(/ อยู่ต่อ\.pdf$/)]);
+    // It is in the trash and not gone, and Google was asked once.
+    expect([...google.files.values()].filter(({ trashed }) => trashed)).toHaveLength(1);
+    expect(trashingsOf(google)).toEqual(['PATCH']);
+    await expectRefusal(await takeOut(creator, taskId, id, bindings), 404, 'ATTACHMENT_NOT_FOUND');
+  });
+
+  it('is for whoever attached it to their own task and a schedule manager, and tells them so', async () => {
+    const [creator, manager] = [await addStaff(), await addStaff({ roles: ['schedule_manager'] })];
+    const others = [await addStaff(), await addStaff({ roles: ['admin'] })];
+    const taskId = await addTask({
+      startDate: '2027-01-05',
+      createdBy: creator,
+      assignees: others,
+    });
+    const own = await attached(await attach(creator, taskId));
+    const ofManager = await attached(await attach(manager, taskId));
+    // Left from a time when they managed the schedule.
+    const ofOther = await addAttachment({ taskId, uploadedBy: others[0]! });
+    const ids = [own.id, ofManager.id, ofOther];
+    const offeredTo = async (staffId: number) =>
+      (await filesOf(staffId, taskId)).filter((file) => file.isRemovable).map(({ id }) => id);
+
+    for (const staffId of others) {
+      expect(await offeredTo(staffId)).toEqual([]);
+      for (const id of ids) {
+        await expectRefusal(await takeOut(staffId, taskId, id), 403, 'FORBIDDEN');
+      }
+    }
+    expect(await offeredTo(creator)).toEqual([own.id]);
+    for (const id of [ofManager.id, ofOther]) {
+      await expectRefusal(await takeOut(creator, taskId, id), 403, 'FORBIDDEN');
+    }
+    expect(await offeredTo(manager)).toEqual(ids);
+
+    await expectTakenOut(await takeOut(creator, taskId, own.id));
+    await expectTakenOut(await takeOut(manager, taskId, ofManager.id));
+    await expectTakenOut(await takeOut(manager, taskId, ofOther));
+    expect(await filesOf(creator, taskId)).toEqual([]);
+  });
+
+  it('is refused for a cancelled task until it is restored', async () => {
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const { id } = await attached(await attach(creator, taskId));
+    const setStatus = (status: string) =>
+      env.DB.prepare('UPDATE tasks SET status = ?1 WHERE id = ?2').bind(status, taskId).run();
+
+    // Between what the request reads and what it writes, and then before it.
+    const overlapping = envWithOverlap(async () => void (await setStatus('cancelled')));
+    for (const bindings of [overlapping, env]) {
+      await expectRefusal(await takeOut(creator, taskId, id, bindings), 409, 'TASK_CANCELLED');
+    }
+    expect(await filesOf(creator, taskId)).toMatchObject([{ id, isRemovable: false }]);
+
+    await setStatus('confirmed');
+    expect(await filesOf(creator, taskId)).toMatchObject([{ id, isRemovable: true }]);
+    await expectTakenOut(await takeOut(creator, taskId, id));
+  });
+
+  it('finds no file of a hidden draft, of another task, or that is not there yet', async () => {
+    const [creator, other] = [await addStaff(), await addStaff()];
+    const draft = await addTask({ startDate: '2027-01-05', status: 'draft', createdBy: creator });
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: other });
+    const { id } = await attached(await attach(creator, draft));
+    const uploading = await addAttachment({ taskId, uploadedBy: other, status: 'uploading' });
+    await expectRefusal(await takeOut(other, draft, id), 404, 'TASK_NOT_FOUND');
+    for (const hidden of [id, uploading, 999_999]) {
+      await expectRefusal(await takeOut(other, taskId, hidden), 404, 'ATTACHMENT_NOT_FOUND');
+    }
+    expect(await filesOf(creator, draft)).toHaveLength(1);
+  });
+
+  it('happens once when two people do it at once', async () => {
+    const creator = await addStaff();
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const { id } = await attached(await attach(creator, taskId));
+    const bindings = envWithOverlap(async () => {
+      await expectTakenOut(await takeOut(manager, taskId, id));
+    });
+    await expectRefusal(await takeOut(creator, taskId, id, bindings), 404, 'ATTACHMENT_NOT_FOUND');
+    expect((await historyOf('task', taskId)).map(({ actor, action }) => [actor, action])).toEqual([
+      [creator, 'attachment.create'],
+      [manager, 'attachment.delete'],
+    ]);
+  });
+
+  it('keeps the version of the task, so a form that is open can still be saved', async () => {
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const cookie = await signInAs(creator);
+    const versionNow = async () =>
+      taskResponseSchema.parse(await (await get(`/api/tasks/${taskId}`, cookie)).json()).task
+        .updatedAt;
+    const before = await versionNow();
+    const { id } = await attached(await attach(creator, taskId));
+    await expectTakenOut(await takeOut(creator, taskId, id));
+    expect(await versionNow()).toBe(before);
+  });
+
+  it('does not happen when its history cannot be written', async () => {
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const file = await attached(await attach(creator, taskId));
+    const response = await withoutHistory(() => takeOut(creator, taskId, file.id));
+    expect(response.status).toBe(500);
+    expect(await filesOf(creator, taskId)).toEqual([file]);
+    expect((await open(creator, taskId, file.id)).status).toBe(200);
+  });
+
+  it.each(['refusesToken', 'refusesTrash', 'isSilent'] as const)(
+    'works while Google Drive does not, and leaves the file for a later clean-up: %s',
+    async (trouble) => {
+      const logged = silenceErrors();
+      const google = fakeGoogle();
+      const creator = await addStaff();
+      const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+      const { id } = await attached(await attach(creator, taskId, { bindings: google.bindings }));
+      const bindings = { ...google.bindings, GOOGLE_REFRESH_TOKEN: `${trouble}-token` };
+      google.bindings.GOOGLE_REFRESH_TOKEN = bindings.GOOGLE_REFRESH_TOKEN;
+      google.trouble = trouble;
+
+      await inNoTime(async () => {
+        await expectTakenOut(await takeOut(creator, taskId, id, bindings));
+        await vi.waitFor(() =>
+          expect(logged).toHaveBeenCalledWith(
+            `Attachment ${id} is left for a later clean-up`,
+            expect.any(Error),
+          ),
+        );
+      });
+
+      google.trouble = undefined;
+      expect(await filesOf(creator, taskId)).toEqual([]);
+      await expectRefusal(await open(creator, taskId, id, bindings), 404, 'ATTACHMENT_NOT_FOUND');
+      expect(google.paths()).toHaveLength(1);
+      expect(await isRemembered(id)).toBe(true);
+    },
+  );
+});
+
 describe('a task with files', () => {
   it('tells the schedule how many it has', async () => {
     const creator = await addStaff();
@@ -659,19 +879,59 @@ describe('a task with files', () => {
     ]);
   });
 
-  it('can still be deleted, and nobody can open its files after that', async () => {
+  it('takes them along to the trash of Drive when it is deleted, and names them in its copy', async () => {
+    const google = fakeGoogle();
+    const { bindings } = google;
     const manager = await addStaff({ roles: ['schedule_manager'] });
     const taskId = await addTask({ startDate: '2027-01-05' });
-    const { id } = await attached(await attach(manager, taskId));
-    await deleteTask(manager, taskId);
-    await expectRefusal(await open(manager, taskId, id), 404, 'TASK_NOT_FOUND');
-    // Drive still has the file, so its row stays.
-    const kept = await env.DB.prepare(
-      'SELECT removed_at IS NOT NULL AS isRemoved FROM task_attachments WHERE id = ?1',
-    )
-      .bind(id)
-      .first<number>('isRemoved');
-    expect(kept).toBe(1);
+    const ids: number[] = [];
+    for (const fileName of ['หนึ่ง.pdf', 'สอง.pdf', 'เอาออกแล้ว.pdf']) {
+      ids.push((await attached(await attach(manager, taskId, { fileName, bindings }))).id);
+    }
+    await expectTakenOut(await takeOut(manager, taskId, ids[2]!, bindings));
+    await untilForgotten(ids[2]!);
+
+    await expectTakenOut(await deleteTask(manager, taskId, bindings));
+
+    await expectRefusal(await open(manager, taskId, ids[0]!, bindings), 404, 'TASK_NOT_FOUND');
+    await untilForgotten(...ids);
+    expect(google.paths()).toEqual([]);
+    expect(trashingsOf(google)).toEqual(['PATCH', 'PATCH', 'PATCH']);
+    expect((await historyOf('task', taskId)).at(-1)).toMatchObject({
+      action: 'task.delete',
+      before: { fileNames: ['หนึ่ง.pdf', 'สอง.pdf'] },
+    });
+  });
+
+  it('is deleted while Google Drive does not work, and leaves its files for a later clean-up', async () => {
+    const logged = silenceErrors();
+    const google = fakeGoogle();
+    const { bindings } = google;
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const taskId = await addTask({ startDate: '2027-01-05' });
+    const { id } = await attached(await attach(manager, taskId, { bindings }));
+    google.trouble = 'refusesTrash';
+
+    await expectTakenOut(await deleteTask(manager, taskId, bindings));
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        `Attachment ${id} is left for a later clean-up`,
+        expect.any(Error),
+      ),
+    );
+    await expectRefusal(await open(manager, taskId, id, bindings), 404, 'TASK_NOT_FOUND');
+    expect(await isRemembered(id)).toBe(true);
+  });
+
+  it('is not deleted together with a file that came after the person confirmed', async () => {
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    const taskId = await addTask({ startDate: '2027-01-05' });
+    await attached(await attach(manager, taskId));
+    const bindings = envWithOverlap(async () => {
+      await attached(await attach(manager, taskId));
+    });
+    await expectRefusal(await deleteTask(manager, taskId, bindings), 409, 'CHANGED_MEANWHILE');
+    expect(await filesOf(manager, taskId)).toHaveLength(2);
   });
 
   it('keeps them when someone else changed it before it was deleted', async () => {
@@ -697,7 +957,7 @@ describe('a task with files', () => {
       { cookie },
     );
     const { id: taskId } = (await added.json()) as { id: number };
-    await attached(await attach(manager, taskId));
+    const { id } = await attached(await attach(manager, taskId));
     const read = async (path: string) => {
       const response = await get(`/api/audit${path}`, cookie);
       return changeListResponseSchema.parse(await response.json()).changes;
@@ -715,6 +975,16 @@ describe('a task with files', () => {
     expect((await read(`?type=attachment`))[0]).toMatchObject({
       before: null,
       after: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: PDF.length },
+    });
+
+    await expectTakenOut(await takeOut(manager, taskId, id));
+    const takingOut = ['attachment.delete', 'task', taskId];
+    expect(await actionsOf(`/tasks/${taskId}`)).toEqual([takingOut, ...both]);
+    expect(await actionsOf(`?actor=${manager}`)).toEqual([takingOut, ...both]);
+    expect(await actionsOf(`?type=attachment&actor=${manager}`)).toEqual([takingOut, attaching]);
+    expect((await read(`?type=attachment`))[0]).toMatchObject({
+      before: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: PDF.length },
+      after: null,
     });
   });
 });

@@ -18,7 +18,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from '../../lib/app-env';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
-import { attachFile, openAttachment } from './attachments';
+import { attachFile, openAttachment, takeOutFile } from './attachments';
 import { listLocations } from './repository';
 import { changeTaskStatus, createTask, editTask, readMonth, readTask, removeTask } from './service';
 
@@ -30,6 +30,7 @@ const REFUSALS = {
   TASK_CANCELLED: { status: 409, message: 'A cancelled task must be restored first' },
   STATUS_CHANGE_NOT_ALLOWED: { status: 409, message: 'The task cannot go to this status' },
   ATTACHMENT_NOT_FOUND: { status: 404, message: 'No such file in this task' },
+  ATTACHMENT_NOT_IN_DRIVE: { status: 404, message: 'The file was taken out of Google Drive' },
   TOO_MANY_ATTACHMENTS: { status: 409, message: 'The task has as many files as it can' },
   LENGTH_REQUIRED: { status: 411, message: 'The size of the file must be declared' },
   PAYLOAD_TOO_LARGE: {
@@ -94,7 +95,7 @@ export const tasksRoutes = new Hono<AppEnv>()
     async (c) => {
       const { id } = c.req.valid('param');
       const { updatedAt } = c.req.valid('query');
-      const result = await removeTask(c.env.DB, id, updatedAt, c.get('staff'));
+      const result = await removeTask(c.env, id, updatedAt, c.get('staff'));
       return 'refusal' in result ? refuse(c, result.refusal) : c.body(null, 204);
     },
   )
@@ -157,5 +158,14 @@ export const tasksRoutes = new Hono<AppEnv>()
         'cache-control': 'private, no-store',
         'content-security-policy': "default-src 'none'; sandbox",
       });
+    },
+  )
+  .delete(
+    '/:id/attachments/:attachmentId',
+    zValidator('param', attachmentParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, attachmentId } = c.req.valid('param');
+      const result = await takeOutFile(c.env, id, attachmentId, c.get('staff'));
+      return 'refusal' in result ? refuse(c, result.refusal) : c.body(null, 204);
     },
   );

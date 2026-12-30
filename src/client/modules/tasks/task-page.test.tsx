@@ -358,6 +358,25 @@ describe('deleting a task', () => {
     expect(deleted).toEqual([]);
   });
 
+  it('says in the same step that its files go to the trash of Google Drive', async () => {
+    const file = {
+      fileName: 'วาระการประชุม.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2049,
+      isRemovable: false,
+    } as const;
+    const { user } = await openToDelete({
+      ...draft,
+      attachments: [1, 2, 3].map((id) => ({ ...file, id })),
+    });
+    await user.click(button('ลบงาน'));
+    expect(
+      screen.getByRole('group', {
+        name: 'ลบงาน ประชุมประจำเดือน งานจะหายจากตารางงานและกู้คืนไม่ได้ ไฟล์แนบ 3 ไฟล์จะย้ายไปถังขยะของ Google Drive',
+      }),
+    ).toHaveFocus();
+  });
+
   it('leads back to the month it was opened from, which no longer has it', async () => {
     const { deleted, user } = await openToDelete(draft);
     // The month is known from before.

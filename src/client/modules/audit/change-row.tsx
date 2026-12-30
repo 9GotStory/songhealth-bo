@@ -18,7 +18,14 @@ export function ChangeRow({ change, names, isOnItemPage, ref }: ChangeRowProps) 
   const { title, titleOnItemPage = title, values } = describeChange(change, names);
   // Something new or gone has every value to show, which would fill the list.
   const summary =
-    change.before === null ? 'ดูค่าที่บันทึก' : change.after === null ? 'ดูค่าก่อนลบ' : undefined;
+    change.before === null
+      ? 'ดูค่าที่บันทึก'
+      : change.after !== null
+        ? undefined
+        : // The file is only in the trash.
+          change.action === 'attachment.delete'
+          ? 'ดูค่าก่อนเอาออก'
+          : 'ดูค่าก่อนลบ';
 
   return (
     <PlainRow

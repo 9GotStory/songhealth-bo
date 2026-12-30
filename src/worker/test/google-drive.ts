@@ -27,6 +27,8 @@ type Trouble =
   | 'stallsAnswer'
   /** The whole file arrives, and Google never says so. */
   | 'keepsQuietAfterUpload'
+  /** No file goes to the trash. */
+  | 'refusesTrash'
   /** Nothing is answered at all. */
   | 'isSilent';
 
@@ -202,15 +204,22 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
         if (!file) {
           return refusal(404, 'notFound');
         }
+        if (google.trouble === 'refusesTrash') {
+          return refusal(500, 'internalError');
+        }
         Object.assign(file, await request.json<Partial<DriveFile>>());
         return Response.json({ id, trashed: file.trashed });
       case 'GET /drive/v3/files/:id':
         if (id === 'generateIds') {
           return Response.json({ ids: [newId()] });
         }
-        return file?.content && url.searchParams.get('alt') === 'media'
+        if (!file) {
+          return refusal(404, 'notFound');
+        }
+        // It hands out the content of a file in the trash too, and only this tells that it is there.
+        return file.content && url.searchParams.get('alt') === 'media'
           ? new Response(file.content, { headers: { 'content-type': file.mimeType } })
-          : refusal(404, 'notFound');
+          : Response.json({ id, trashed: file.trashed });
       default:
         return refusal(404, 'notFound');
     }

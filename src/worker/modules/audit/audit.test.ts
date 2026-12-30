@@ -229,7 +229,12 @@ it('gives every kind of change that the system records, with its values', async 
   expect(changes.map(({ action, entityId, before, after }) => [action, entityId, before, after]))
     // Newest first.
     .toEqual([
-      ['task.delete', taskId, { ...edited, status: 'confirmed', creatorId: actor }, null],
+      [
+        'task.delete',
+        taskId,
+        { ...edited, status: 'confirmed', creatorId: actor, fileNames: [] },
+        null,
+      ],
       [
         'task.restore',
         taskId,

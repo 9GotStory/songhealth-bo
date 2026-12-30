@@ -208,7 +208,11 @@ function TaskWithId({ id, showsHistory }: TaskPageProps & { id: number }) {
                 {may('delete') &&
                   confirmStep(
                     'delete',
-                    `ลบงาน ${task.title} งานจะหายจากตารางงานและกู้คืนไม่ได้`,
+                    `ลบงาน ${task.title} งานจะหายจากตารางงานและกู้คืนไม่ได้${
+                      task.attachments.length > 0
+                        ? ` ไฟล์แนบ ${task.attachments.length} ไฟล์จะย้ายไปถังขยะของ Google Drive`
+                        : ''
+                    }`,
                     'เก็บงานไว้',
                   )}
               </div>
