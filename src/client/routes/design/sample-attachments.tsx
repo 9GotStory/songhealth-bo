@@ -318,6 +318,7 @@ function AttachedFile({
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const pictureNameRef = useRef<HTMLButtonElement>(null);
 
   return (
     <FileRow
@@ -332,6 +333,7 @@ function AttachedFile({
           </button>
         ) : kind === 'image' ? (
           <button
+            ref={pictureNameRef}
             type="button"
             aria-haspopup="dialog"
             className={openClass}
@@ -382,6 +384,7 @@ function AttachedFile({
         <PictureDialog
           name={name}
           src={isPortrait ? VILLAGE_MAP : SEATING_PLAN}
+          openerRef={pictureNameRef}
           onClose={() => setIsOpen(false)}
         />
       )}

@@ -66,13 +66,19 @@ function WayBack() {
 // Without moving the focus, as the real one.
 const goBack = () => fireEvent.click(screen.getByText('ย้อนกลับ'));
 
+/** A tap beside a picture closes it only once it cannot be the second of the two that opened it. */
+const pastDoubleTap = () => new Promise((resolve) => setTimeout(resolve, 550));
+
 /** Opens the page of the task. What the fake API answers can be changed through `api` and `task`. */
 async function open(
   values: Partial<TaskDetails> = {},
   answers: Parameters<typeof fakeApi>[0] = {},
+  /** The picture that was open when the page was loaded again. */
+  openPicture?: Attachment,
 ) {
   const task = { ...TASK, ...values };
   const api = fakeApi({ [TASK_PATH]: () => Response.json({ task }), ...answers });
+  const page = { pathname: '/tasks/7', state: { schedule: '?month=2027-03' } };
   renderWithProviders(
     <>
       <WayBack />
@@ -81,7 +87,11 @@ async function open(
         <Route path="/tasks/:id" element={<TaskPage showsHistory={false} />} />
       </Routes>
     </>,
-    ['/tasks?month=2027-03', { pathname: '/tasks/7', state: { schedule: '?month=2027-03' } }],
+    [
+      '/tasks?month=2027-03',
+      page,
+      ...(openPicture ? [{ ...page, state: { ...page.state, picture: openPicture.id } }] : []),
+    ],
   );
   await screen.findByRole('heading', { level: 1, name: task.title });
   return { user: userEvent.setup(), api, task };
@@ -396,7 +406,13 @@ describe('opening a file', () => {
 
   it.each<[string, (user: UserEvent) => Promise<void>]>([
     ['its button', (user) => user.click(screen.getByRole('button', { name: 'ปิดรูป' }))],
-    ['a tap beside the picture', (user) => user.click(screen.getByRole('dialog'))],
+    [
+      'a tap beside the picture',
+      async (user) => {
+        await pastDoubleTap();
+        await user.click(screen.getByRole('dialog'));
+      },
+    ],
     ['Escape', (user) => user.keyboard('{Escape}')],
     ['the way back of the browser', async () => void goBack()],
   ])('closes the picture with %s, and goes back to its name', async (_way, close) => {
@@ -416,10 +432,10 @@ describe('opening a file', () => {
 
   it('leaves the page on the way back once the picture is closed, and keeps where it was opened from', async () => {
     const { user } = await open({ attachments: [PICTURE] });
-    const wayBack = () => screen.getByRole('link', { name: 'ตารางงาน' });
-    expect(wayBack()).toHaveAttribute('href', '/tasks?month=2027-03');
+    const scheduleLink = () => screen.getByRole('link', { name: 'ตารางงาน' });
+    expect(scheduleLink()).toHaveAttribute('href', '/tasks?month=2027-03');
     await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
-    expect(wayBack()).toHaveAttribute('href', '/tasks?month=2027-03');
+    expect(scheduleLink()).toHaveAttribute('href', '/tasks?month=2027-03');
     // As an impatient person does.
     await user.dblClick(screen.getByRole('button', { name: 'ปิดรูป' }));
     await waitFor(() => expect(screen.queryByAltText(PICTURE.fileName)).not.toBeInTheDocument());
@@ -427,6 +443,42 @@ describe('opening a file', () => {
 
     goBack();
     expect(await screen.findByText('หน้าก่อนนี้')).toBeInTheDocument();
+  });
+
+  it('gives the focus to the name even when a tap did not, as on an iPhone', async () => {
+    const { user } = await open({ attachments: [PICTURE] });
+    const name = screen.getByRole('button', { name: PICTURE.fileName });
+    fireEvent.click(name);
+    expect(await screen.findByRole('button', { name: 'ปิดรูป' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByAltText(PICTURE.fileName)).not.toBeInTheDocument());
+    expect(name).toHaveFocus();
+  });
+
+  it('is still open after loading the page again, and closes to its name', async () => {
+    const { user } = await open({ attachments: [PICTURE] }, {}, PICTURE);
+    expect(screen.getByRole('dialog', { name: PICTURE.fileName })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByAltText(PICTURE.fileName)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: PICTURE.fileName })).toHaveFocus();
+  });
+
+  it('stays open for the second tap of a double tap, and when its name is selected past the edge', async () => {
+    const { user } = await open({ attachments: [PICTURE] });
+    await user.click(screen.getByRole('button', { name: PICTURE.fileName }));
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(dialog.open).toBe(true);
+
+    await pastDoubleTap();
+    fireEvent.pointerDown(within(dialog).getByRole('heading'));
+    fireEvent.click(dialog);
+    expect(dialog.open).toBe(true);
+
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(dialog.open).toBe(false);
   });
 
   it('stays on the page when the picture fails just as it is closed', async () => {

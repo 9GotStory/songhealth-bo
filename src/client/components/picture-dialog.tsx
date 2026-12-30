@@ -1,11 +1,20 @@
 import { X } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from '@/components/ui/button';
+
+/** A second tap that comes sooner may belong to the one that opened the dialog. */
+const DOUBLE_TAP_MS = 500;
+
+/** Neither on the picture nor on its name, whose words can be selected, nor on the button. */
+const isBeside = (target: EventTarget | null) =>
+  !(target instanceof Element && target.closest('img, h2, button'));
 
 interface PictureDialogProps {
   /** Heads the dialog, and is what a screen reader reads in place of the picture. */
   name: string;
   src: string;
+  /** What opens the picture. It has the focus once the dialog is gone. */
+  openerRef: RefObject<HTMLElement | null>;
   /** It closed, by the person or because of an error. Taking it off the page does not call this. */
   onClose: () => void;
   /** The picture did not open while someone waited for it. The dialog closes, as there is nothing to show. */
@@ -13,20 +22,26 @@ interface PictureDialogProps {
 }
 
 /** One picture over the page, whole on any screen (DESIGN.md "Modal"). It is open for as long as it is there. */
-export function PictureDialog({ name, src, onClose, onError }: PictureDialogProps) {
+export function PictureDialog({ name, src, openerRef, onClose, onError }: PictureDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const openedAt = useRef(0);
+  const pressed = useRef<EventTarget>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // Before the browser takes the dialog away, or it would not give the focus back.
   useLayoutEffect(() => {
     const dialog = ref.current;
+    // The browser gives the focus back to what has it now. Safari does not give it to a tapped button,
+    // and nothing has it after loading the page again.
+    openerRef.current?.focus();
     dialog?.showModal();
+    openedAt.current = performance.now();
     // A name that scrolls would take the focus first.
     closeRef.current?.focus();
     return () => dialog?.close();
-  }, []);
+  }, [openerRef]);
 
   return (
     <dialog
@@ -39,8 +54,16 @@ export function PictureDialog({ name, src, onClose, onError }: PictureDialogProp
           onClose();
         }
       }}
+      onPointerDown={({ target }) => {
+        pressed.current = target;
+      }}
       onClick={({ target, currentTarget }) => {
-        if (!(target as Element).closest('img, h2')) {
+        if (
+          isBeside(target) &&
+          // Selecting the name may end beside it.
+          isBeside(pressed.current) &&
+          performance.now() - openedAt.current > DOUBLE_TAP_MS
+        ) {
           currentTarget.close();
         }
       }}
@@ -54,8 +77,13 @@ export function PictureDialog({ name, src, onClose, onError }: PictureDialogProp
         >
           {name}
         </h2>
-        {/* A tap anywhere but on the picture and its name closes the dialog, this button included. */}
-        <Button ref={closeRef} variant="outline" size="sm" className="shrink-0">
+        <Button
+          ref={closeRef}
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          onClick={() => ref.current?.close()}
+        >
           <X aria-hidden="true" />
           ปิดรูป
         </Button>

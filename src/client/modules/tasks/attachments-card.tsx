@@ -362,7 +362,8 @@ function AttachedFile({
   const { fileName, mimeType, sizeBytes, isRemovable } = attachment;
   const kind = kindOfMimeType(mimeType);
   const address = addressOfAttachment(taskId, attachment);
-  const { openPictureId, openPicture, closePicture } = useOpenPicture();
+  const picture = useOpenPicture(attachment.id);
+  const pictureNameRef = useRef<HTMLButtonElement>(null);
   const check = useCheckAttachment(taskId);
   // Known only once someone has tried. The row says it, so the card does not.
   const isMissing = isMissingInDrive(check.error);
@@ -412,10 +413,11 @@ function AttachedFile({
           </p>
         ) : kind === 'image' ? (
           <button
+            ref={pictureNameRef}
             type="button"
             aria-haspopup="dialog"
             className={openClass}
-            onClick={() => openPicture(attachment.id)}
+            onClick={picture.open}
           >
             {fileName}
           </button>
@@ -439,11 +441,12 @@ function AttachedFile({
         )
       }
     >
-      {openPictureId === attachment.id && (
+      {picture.isOpen && (
         <PictureDialog
           name={fileName}
           src={address}
-          onClose={closePicture}
+          openerRef={pictureNameRef}
+          onClose={picture.close}
           onError={() =>
             check.mutate(attachment, {
               // It opens, so the picture itself is broken or the connection was for a moment.
