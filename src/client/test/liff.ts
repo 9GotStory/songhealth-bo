@@ -16,11 +16,19 @@ const leaves = () => new Promise<never>(() => {});
 
 /** Stands in for the LIFF SDK. A test file puts it in place with `vi.mock('@/lib/liff-sdk', ...)`. */
 export const liff = {
-  init: vi.fn<(config: { liffId: string }) => Promise<void>>(async () => {
+  init: vi.fn<(config: { liffId: string }) => Promise<void>>(async ({ liffId }) => {
     const query = new URLSearchParams(window.location.search);
     await state.init();
     if (query.has('code') && state.idToken === null) {
       state.idToken = state.tokenForCode;
+    }
+    const handedOver = new URLSearchParams(window.location.hash.slice(1));
+    if (state.inClient && handedOver.has('access_token') && handedOver.has('feature_token')) {
+      state.idToken = handedOver.get('id_token');
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    if (state.inClient && state.idToken !== null) {
+      sessionStorage.setItem(`LIFF_STORE:${liffId}:accessToken`, '"access"');
     }
     // `init` keeps the token, then loads the page that `liff.state` names, and never ends.
     const page = query.get('liff.state');
@@ -41,6 +49,7 @@ export const liff = {
   isInClient: () => state.inClient,
   isLoggedIn: () => state.idToken !== null,
   getIDToken: () => state.idToken,
+  openWindow: vi.fn<(params: { url: string; external?: boolean }) => void>(),
   login: vi.fn<(config: { redirectUri: string }) => void>(),
   logout: vi.fn(() => {
     state.idToken = null;
@@ -54,6 +63,17 @@ export function openedInLine(idToken: string) {
   state.inClient = true;
   state.idToken = idToken;
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APP);
+}
+
+/**
+ * The LINE app has just opened the page at `path`. It hands the tokens over in the address, and LIFF
+ * holds nothing yet. Without them, starting LIFF would take the person to LINE and back.
+ */
+export function openedByLine(path: string, { handsOver = true }: { handsOver?: boolean } = {}) {
+  state.inClient = true;
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APP);
+  const tokens = '#access_token=secret-access&feature_token=secret-feature&id_token=secret-id';
+  window.history.replaceState(null, '', path + (handsOver ? tokens : ''));
 }
 
 /**

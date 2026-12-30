@@ -146,7 +146,7 @@ export function useSignOut() {
   });
 }
 
-const lineConfigQueryOptions = queryOptions({
+export const lineConfigQueryOptions = queryOptions({
   queryKey: ['line-config'] as const,
   staleTime: Infinity,
   queryFn: async () => {
