@@ -4,12 +4,19 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { shrinkPicture } from '@/lib/shrink-picture';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
 import { TaskPage } from './task-page';
 
+// jsdom cannot read pictures. Unless a test says otherwise, every picture is small enough already.
+vi.mock('@/lib/shrink-picture', () => ({
+  shrinkPicture: vi.fn<typeof shrinkPicture>(async (picture) => picture),
+}));
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(shrinkPicture).mockReset();
 });
 
 const PICTURE: Attachment = {
@@ -189,8 +196,7 @@ describe('attaching', () => {
       .setup({ applyAccept: false })
       .upload(chooser(), [
         fileOf('รวม.zip'),
-        fileOf('จากไอโฟน.heic'),
-        fileOf('ใหญ่.jpg', 10 * 1024 * 1024 + 1),
+        fileOf('ใหญ่.pdf', 10 * 1024 * 1024 + 1),
         fileOf('ว่าง.pdf', 0),
         fileOf('พอดี.jpg', 10 * 1024 * 1024),
         fileOf('แผน.docx'),
@@ -199,8 +205,7 @@ describe('attaching', () => {
 
     for (const [name, reason] of [
       ['รวม.zip', 'ระบบไม่รับไฟล์ชนิดนี้'],
-      ['จากไอโฟน.heic', 'ระบบไม่รับไฟล์ชนิดนี้'],
-      ['ใหญ่.jpg', 'ไฟล์ใหญ่เกิน 10 MB'],
+      ['ใหญ่.pdf', 'ไฟล์ใหญ่เกิน 10 MB'],
       ['ว่าง.pdf', 'ไฟล์นี้ไม่มีเนื้อหา'],
       ['เกิน.pdf', 'งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว'],
     ] as const) {
@@ -264,6 +269,99 @@ describe('attaching', () => {
     expect(rowOf(AGENDA.fileName)).toHaveTextContent('ส่งไม่สำเร็จ ติดต่อ Google Drive ไม่ได้');
     expect(attachButton()).toBeEnabled();
     expect(screen.getByRole('button', { name: /^ส่งอีกครั้ง/ })).toBeEnabled();
+  });
+});
+
+describe('attaching a picture', () => {
+  const shrunk = new Blob(['smaller'], { type: 'image/jpeg' });
+  const PHOTO: Attachment = {
+    ...PICTURE,
+    id: 13,
+    fileName: 'กิจกรรม.1.jpg',
+    mimeType: 'image/jpeg',
+  };
+  const attached = () => Response.json({ attachment: PHOTO }, { status: 201 });
+
+  it('sends the shrunk one in its place, named as the JPEG that it is', async () => {
+    vi.mocked(shrinkPicture).mockResolvedValue(shrunk);
+    const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
+    await user.upload(chooser(), fileOf('กิจกรรม.1.png'));
+
+    expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
+    expect(await sentFiles()[0]?.text()).toBe('smaller');
+  });
+
+  it('counts the size after shrinking, and only then says that it is too large', async () => {
+    const large = 10 * 1024 * 1024 + 1;
+    vi.mocked(shrinkPicture).mockResolvedValueOnce(shrunk);
+    const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
+    await user.upload(chooser(), [fileOf('กิจกรรม.1.jpg', large), fileOf('ละเอียด.png', large)]);
+
+    expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
+    await waitFor(() => expect(rowOf('ละเอียด.png')).toHaveTextContent('แนบไม่ได้ ไฟล์ใหญ่เกิน 10 MB'));
+    expect(within(rowOf('ละเอียด.png')).queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+    expect(sentFiles()).toHaveLength(1);
+  });
+
+  it.each(['กิจกรรม.1.HEIC', 'กิจกรรม.1.heif'])('sends %s as a JPEG, however small', async (name) => {
+    vi.mocked(shrinkPicture).mockImplementation(async (picture, { alwaysJpeg }) =>
+      alwaysJpeg ? shrunk : picture,
+    );
+    const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
+    // The chooser offers it, or this would choose nothing.
+    await user.upload(chooser(), fileOf(name));
+    expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
+  });
+
+  it('asks for a JPEG when the browser cannot read a HEIC, and sends nothing', async () => {
+    vi.mocked(shrinkPicture).mockResolvedValue(undefined);
+    const { user } = await open();
+    await user.upload(chooser(), fileOf('จากไอโฟน.heic'));
+    await waitFor(() =>
+      expect(rowOf('จากไอโฟน.heic')).toHaveTextContent(
+        'แนบไม่ได้ เบราว์เซอร์นี้แปลงรูป HEIC ไม่ได้ บันทึกรูปเป็น JPEG แล้วแนบใหม่',
+      ),
+    );
+    expect(rowOf('จากไอโฟน.heic')).toHaveTextContent('รูป · 1 KB');
+    expect(screen.queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+    expect(sentFiles()).toEqual([]);
+  });
+
+  it('does not send any other picture that the browser cannot read', async () => {
+    vi.mocked(shrinkPicture).mockResolvedValue(undefined);
+    const { user } = await open();
+    await user.upload(chooser(), fileOf('เสีย.jpg'));
+    await waitFor(() =>
+      expect(rowOf('เสีย.jpg')).toHaveTextContent('แนบไม่ได้ เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่รูป'),
+    );
+    expect(screen.queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+    expect(sentFiles()).toEqual([]);
+  });
+
+  it('never sends the original when shrinking fails, and lets people try again', async () => {
+    vi.mocked(shrinkPicture).mockRejectedValueOnce(new Error('out of memory'));
+    const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
+    await user.upload(chooser(), fileOf('กิจกรรม.1.jpg'));
+    await waitFor(() =>
+      expect(rowOf('กิจกรรม.1.jpg')).toHaveTextContent(
+        'ส่งไม่สำเร็จ ย่อรูปไม่สำเร็จ ลองอีกครั้ง ถ้ายังไม่ได้ ให้โหลดหน้านี้ใหม่',
+      ),
+    );
+    expect(sentFiles()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'ส่งอีกครั้ง กิจกรรม.1.jpg' }));
+    expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
+  });
+
+  it('leaves files that are not pictures alone', async () => {
+    const { user } = await open(
+      {},
+      {
+        [uploadOf(AGENDA.fileName)]: () => Response.json({ attachment: AGENDA }, { status: 201 }),
+      },
+    );
+    await user.upload(chooser(), fileOf(AGENDA.fileName));
+    expect(await screen.findByText('แนบ วาระการประชุม.pdf แล้ว')).toBeInTheDocument();
+    expect(shrinkPicture).not.toHaveBeenCalled();
   });
 });
 
