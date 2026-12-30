@@ -17,6 +17,8 @@ export interface SampleFile {
   bytes: number;
   /** The code of the Staff who attached it. */
   attachedBy: string;
+  /** For a picture. The others are wider than they are high. */
+  isPortrait?: boolean;
   /** Someone deleted it in Google Drive by hand, which shows once a person tries to open it. */
   isMissing?: boolean;
 }
@@ -80,7 +82,16 @@ export const TASKS: SampleTask[] = [
     assignees: ['EX003', 'EX002'],
     creator: 'EX003',
     updatedAt: '2026-12-15T08:05:00.000Z',
-    files: [{ id: 14, name: 'แผนที่หมู่บ้าน.jpg', kind: 'image', bytes: 940_000, attachedBy: 'EX003' }],
+    files: [
+      {
+        id: 14,
+        name: 'แผนที่หมู่บ้าน.jpg',
+        kind: 'image',
+        bytes: 940_000,
+        attachedBy: 'EX003',
+        isPortrait: true,
+      },
+    ],
   },
   {
     id: 3,
