@@ -216,3 +216,49 @@ export async function getLineToken(
   }
   return token;
 }
+
+/** Starting LIFF would take the person to LINE's own page, so it was not tried. */
+export class LineWouldLeaveError extends Error {
+  constructor() {
+    super('LIFF holds no token and the address gives none');
+    this.name = 'LineWouldLeaveError';
+  }
+}
+
+/**
+ * In the LINE app, LIFF needs an access token and a feature token to start. The app puts both after the
+ * `#` of the first page that it opens, and LIFF then keeps them for as long as that window is open.
+ * Without them `init` leaves for LINE. LIFF cannot be asked, so this reads what version 2.32.1 reads.
+ */
+function holdsWhatLiffNeeds(liffId: string) {
+  const handedOver = new URLSearchParams(window.location.hash.slice(1));
+  const isStored = attempt(() => sessionStorage.getItem(`LIFF_STORE:${liffId}:accessToken`));
+  return Boolean(isStored) || (handedOver.has('access_token') && handedOver.has('feature_token'));
+}
+
+export interface LineWindow {
+  /**
+   * Opens an address of this system in the phone's own browser. An iPhone may refuse unless a tap calls
+   * this directly. On Android LIFF hands the address to the LINE app, and what that refuses reaches the
+   * page only as an `unhandledrejection`.
+   */
+  openOutside: (path: string) => void;
+  /** Why LIFF did not start. On Android nothing opens then. */
+  failure?: unknown;
+}
+
+/** Starts LIFF for someone who is signed in already, and never leaves the page for it. */
+export async function startLineWindow(liffId: string): Promise<LineWindow> {
+  const { liff } = await import('./liff-sdk');
+  const openOutside = (path: string) =>
+    liff.openWindow({ url: new URL(path, window.location.origin).href, external: true });
+  if (isInLineApp() && !holdsWhatLiffNeeds(liffId)) {
+    return { openOutside, failure: new LineWouldLeaveError() };
+  }
+  try {
+    await start(liff, liffId);
+    return { openOutside };
+  } catch (failure) {
+    return { openOutside, failure };
+  }
+}

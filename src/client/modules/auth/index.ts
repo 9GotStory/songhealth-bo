@@ -1,0 +1,1 @@
+export { lineConfigQueryOptions } from './queries';

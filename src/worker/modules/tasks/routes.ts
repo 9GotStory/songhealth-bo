@@ -1,10 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import {
-  ATTACHMENT_MAX_BYTES,
-  kindOfMimeType,
-  newAttachmentQuerySchema,
-  type AttachmentMimeType,
-} from '@shared/schemas/attachments';
+import { ATTACHMENT_MAX_BYTES, newAttachmentQuerySchema } from '@shared/schemas/attachments';
 import { idParamSchema } from '@shared/schemas/staff';
 import {
   monthQuerySchema,
@@ -17,6 +12,7 @@ import { waitUntil } from 'cloudflare:workers';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from '../../lib/app-env';
+import { fileHeaders } from '../../lib/file-headers';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
 import { attachFile, openAttachment, takeOutFile } from './attachments';
 import { listLocations } from './repository';
@@ -47,16 +43,6 @@ function refuse(c: Context<AppEnv>, code: keyof typeof REFUSALS) {
 }
 
 const attachmentParamSchema = idParamSchema.extend({ attachmentId: idParamSchema.shape.id });
-
-/** Anything but a picture is only ever downloaded. */
-const isShownInPage = (mimeType: AttachmentMimeType) => kindOfMimeType(mimeType) === 'image';
-
-/** What `encodeURIComponent` leaves alone and the header does not allow (RFC 8187). */
-const encodeFileName = (name: string) =>
-  encodeURIComponent(name).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 
 export const tasksRoutes = new Hono<AppEnv>()
   .get('/', zValidator('query', monthQuerySchema, rejectInvalid), async (c) =>
@@ -149,14 +135,7 @@ export const tasksRoutes = new Hono<AppEnv>()
       if ('refusal' in result) {
         return refuse(c, result.refusal);
       }
-      const { fileName, mimeType } = result.attachment;
-      return c.body(result.content, 200, {
-        'content-type': mimeType,
-        'content-disposition': `${isShownInPage(mimeType) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeFileName(fileName)}`,
-        // For whoever asked, and no longer than they look at it.
-        'cache-control': 'private, no-store',
-        'content-security-policy': "default-src 'none'; sandbox",
-      });
+      return c.body(result.content, 200, fileHeaders(result.attachment));
     },
   )
   .delete(
