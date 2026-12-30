@@ -24,7 +24,7 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
-import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFile } from './picture-file';
+import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFileError } from './picture-file';
 import {
   addressOfAttachment,
   isMissingInDrive,
@@ -50,10 +50,22 @@ const REFUSALS: Partial<Record<string, string>> = {
   TOO_MANY_ATTACHMENTS: FULL,
   PAYLOAD_TOO_LARGE: TOO_LARGE,
   HEIC_NOT_READABLE: 'เบราว์เซอร์นี้แปลงรูป HEIC ไม่ได้ บันทึกรูปเป็น JPEG แล้วแนบใหม่',
+  PICTURE_NOT_READABLE: 'เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่รูป',
   // The name was right, or the file would not have been sent.
   FILE_TYPE_NOT_ACCEPTED: 'เนื้อไฟล์ไม่ตรงกับนามสกุลของไฟล์',
   VALIDATION_ERROR: 'ระบบไม่รับชื่อไฟล์นี้ เปลี่ยนชื่อไฟล์แล้วแนบใหม่',
 };
+
+/** Why a file was not sent this time, and what the person can do about it. */
+function reasonOf(error: unknown): string {
+  if (isDriveDown(error)) {
+    return 'ติดต่อ Google Drive ไม่ได้';
+  }
+  // Loading the page again helps when a newer version of the app took the place of its scripts.
+  return error instanceof UnsendableFileError
+    ? 'ย่อรูปไม่สำเร็จ ลองอีกครั้ง ถ้ายังไม่ได้ ให้โหลดหน้านี้ใหม่'
+    : failureAdvice(error);
+}
 
 const isDriveDown = (error: unknown) => hasErrorCode(error, 'DRIVE_UNAVAILABLE');
 
@@ -105,7 +117,7 @@ export function AttachmentsCard({
       say({ tone: 'success', title: `แนบ ${fileName} แล้ว`, takesFocus: false });
     } catch (error) {
       const refusal =
-        error instanceof ApiError || error instanceof UnsendableFile
+        error instanceof ApiError || error instanceof UnsendableFileError
           ? REFUSALS[error.code]
           : undefined;
       setOutgoing((current) =>
@@ -114,8 +126,7 @@ export function AttachmentsCard({
             ? {
                 ...other,
                 state: refusal ? 'refused' : 'failed',
-                reason:
-                  refusal ?? (isDriveDown(error) ? 'ติดต่อ Google Drive ไม่ได้' : failureAdvice(error)),
+                reason: refusal ?? reasonOf(error),
               }
             : other,
         ),

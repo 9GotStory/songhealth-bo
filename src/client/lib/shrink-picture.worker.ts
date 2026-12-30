@@ -7,7 +7,10 @@ const JPEG_QUALITY = 0.8;
 
 async function shrink(picture: Blob, { alwaysJpeg }: ShrinkOptions): Promise<ShrinkAnswer> {
   // Turned the way that the camera was held.
-  const source = await createImageBitmap(picture);
+  const source = await createImageBitmap(picture).catch(() => undefined);
+  if (!source) {
+    return 'unreadable';
+  }
   const scale = Math.min(1, LONGEST_SIDE / Math.max(source.width, source.height));
   if (scale === 1 && !alwaysJpeg) {
     return 'small enough';
@@ -18,7 +21,7 @@ async function shrink(picture: Blob, { alwaysJpeg }: ShrinkOptions): Promise<Shr
   );
   const context = canvas.getContext('2d');
   if (!context) {
-    return 'unreadable';
+    return 'failed';
   }
   // A JPEG has no transparency, which would turn black.
   context.fillStyle = '#fff';
@@ -32,6 +35,6 @@ async function shrink(picture: Blob, { alwaysJpeg }: ShrinkOptions): Promise<Shr
 addEventListener('message', ({ data }: MessageEvent<ShrinkOptions & { picture: Blob }>) => {
   shrink(data.picture, data).then(
     (answer) => postMessage(answer),
-    () => postMessage('unreadable' satisfies ShrinkAnswer),
+    () => postMessage('failed' satisfies ShrinkAnswer),
   );
 });

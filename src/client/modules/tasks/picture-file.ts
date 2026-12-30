@@ -6,10 +6,17 @@ import {
 } from '@shared/schemas/attachments';
 import { shrinkPicture } from '@/lib/shrink-picture';
 
-/** Found out while a file was made ready, and trying again would find the same. */
-export class UnsendableFile extends Error {
-  constructor(readonly code: 'PAYLOAD_TOO_LARGE' | 'HEIC_NOT_READABLE') {
-    super(code);
+type UnsendableCode =
+  'PAYLOAD_TOO_LARGE' | 'HEIC_NOT_READABLE' | 'PICTURE_NOT_READABLE' | 'SHRINKING_FAILED';
+
+/** A chosen file did not become one that can be sent, so nothing was sent. */
+export class UnsendableFileError extends Error {
+  constructor(
+    readonly code: UnsendableCode,
+    options?: ErrorOptions,
+  ) {
+    super(`The file cannot be sent: ${code}`, options);
+    this.name = 'UnsendableFileError';
   }
 }
 
@@ -31,14 +38,19 @@ export const isTooLarge = ({ size }: Blob) => size > ATTACHMENT_MAX_BYTES;
 const asJpegName = (name: string) =>
   fileTypeOfName(name)?.mimeType === 'image/jpeg' ? name : name.replace(/\.[^.]*$/, '.jpg');
 
+/** Never answers with the original of a picture that should be smaller (ADR 0007). */
 async function withShrunkPicture(file: File): Promise<File> {
   const isHeic = HEIC_NAME.test(file.name);
-  const picture = await shrinkPicture(file, { alwaysJpeg: isHeic });
-  if (!picture && isHeic) {
-    throw new UnsendableFile('HEIC_NOT_READABLE');
+  let picture: Blob | undefined;
+  try {
+    picture = await shrinkPicture(file, { alwaysJpeg: isHeic });
+  } catch (cause) {
+    throw new UnsendableFileError('SHRINKING_FAILED', { cause });
   }
-  // The Worker says what is wrong with a picture that no browser can read.
-  return !picture || picture === file
+  if (!picture) {
+    throw new UnsendableFileError(isHeic ? 'HEIC_NOT_READABLE' : 'PICTURE_NOT_READABLE');
+  }
+  return picture === file
     ? file
     : new File([picture], asJpegName(file.name), { type: picture.type });
 }
@@ -47,7 +59,7 @@ async function withShrunkPicture(file: File): Promise<File> {
 export async function readyToSend(file: File): Promise<File> {
   const ready = kindOfChosen(file.name) === 'image' ? await withShrunkPicture(file) : file;
   if (isTooLarge(ready)) {
-    throw new UnsendableFile('PAYLOAD_TOO_LARGE');
+    throw new UnsendableFileError('PAYLOAD_TOO_LARGE');
   }
   return ready;
 }

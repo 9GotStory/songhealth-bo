@@ -327,22 +327,27 @@ describe('attaching a picture', () => {
     expect(sentFiles()).toEqual([]);
   });
 
-  it('sends any other picture that the browser cannot read as it is', async () => {
+  it('does not send any other picture that the browser cannot read', async () => {
     vi.mocked(shrinkPicture).mockResolvedValue(undefined);
-    const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
-    const file = fileOf('กิจกรรม.1.jpg');
-    await user.upload(chooser(), file);
-    expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
-    expect(sentFiles()).toEqual([file]);
+    const { user } = await open();
+    await user.upload(chooser(), fileOf('เสีย.jpg'));
+    await waitFor(() =>
+      expect(rowOf('เสีย.jpg')).toHaveTextContent('แนบไม่ได้ เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่รูป'),
+    );
+    expect(screen.queryByText('ส่งอีกครั้ง')).not.toBeInTheDocument();
+    expect(sentFiles()).toEqual([]);
   });
 
-  it('lets people try again when shrinking could not start', async () => {
-    vi.mocked(shrinkPicture).mockRejectedValueOnce(new TypeError('no worker'));
+  it('never sends the original when shrinking fails, and lets people try again', async () => {
+    vi.mocked(shrinkPicture).mockRejectedValueOnce(new Error('out of memory'));
     const { user } = await open({}, { [uploadOf('กิจกรรม.1.jpg')]: attached });
     await user.upload(chooser(), fileOf('กิจกรรม.1.jpg'));
     await waitFor(() =>
-      expect(rowOf('กิจกรรม.1.jpg')).toHaveTextContent('ส่งไม่สำเร็จ เชื่อมต่อระบบไม่ได้'),
+      expect(rowOf('กิจกรรม.1.jpg')).toHaveTextContent(
+        'ส่งไม่สำเร็จ ย่อรูปไม่สำเร็จ ลองอีกครั้ง ถ้ายังไม่ได้ ให้โหลดหน้านี้ใหม่',
+      ),
     );
+    expect(sentFiles()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'ส่งอีกครั้ง กิจกรรม.1.jpg' }));
     expect(await screen.findByText('แนบ กิจกรรม.1.jpg แล้ว')).toBeInTheDocument();
   });
