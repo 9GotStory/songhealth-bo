@@ -7,10 +7,10 @@ const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 
-/** How long Google has to begin an answer. */
+/** How long Google has for an answer that is not a file. */
 const ANSWER_MS = 10_000;
-/** The same once it has a whole file, which it then has to store. */
-const STORED_MS = 30_000;
+/** How long it has to take the next part of a file, and to say that it has all of it. */
+const UPLOAD_STEP_MS = 30_000;
 /** An access token this close to its end is not used any more. */
 const TOKEN_MARGIN_MS = 60_000;
 
@@ -29,14 +29,14 @@ type Settings = Pick<
 >;
 
 /** The access token of the last request, which is the same for everyone who uses the system. */
-let kept: { refreshToken: string; accessToken: string; usableUntil: number } | undefined;
+let currentToken: { refreshToken: string; accessToken: string; usableUntil: number } | undefined;
 
 async function accessTokenFor(settings: Settings): Promise<string> {
   const refreshToken = settings.GOOGLE_REFRESH_TOKEN;
-  if (kept?.refreshToken === refreshToken && Date.now() < kept.usableUntil) {
-    return kept.accessToken;
+  if (currentToken?.refreshToken === refreshToken && Date.now() < currentToken.usableUntil) {
+    return currentToken.accessToken;
   }
-  const response = await answerWithin(ANSWER_MS, TOKEN_URL, {
+  const request = {
     method: 'POST',
     body: new URLSearchParams({
       client_id: settings.GOOGLE_CLIENT_ID,
@@ -44,26 +44,48 @@ async function accessTokenFor(settings: Settings): Promise<string> {
       refresh_token: refreshToken,
       grant_type: 'refresh_token',
     }),
-  });
-  if (!response.ok) {
-    throw new Error(`Google gave no access token (status ${response.status})`);
-  }
-  const { access_token: accessToken, expires_in: seconds } = tokenSchema.parse(
-    await response.json(),
+  };
+  const { access_token: accessToken, expires_in: seconds } = await ask(
+    TOKEN_URL,
+    request,
+    async (response) => {
+      if (!response.ok) {
+        throw new Error(`Google gave no access token (status ${response.status})`);
+      }
+      return tokenSchema.parse(await response.json());
+    },
   );
-  kept = { refreshToken, accessToken, usableUntil: Date.now() + seconds * 1000 - TOKEN_MARGIN_MS };
+  currentToken = {
+    refreshToken,
+    accessToken,
+    usableUntil: Date.now() + seconds * 1000 - TOKEN_MARGIN_MS,
+  };
   return accessToken;
 }
 
-/** The time limit ends when the answer begins, because a file in it may take longer to pass on. */
-async function answerWithin(ms: number, url: string, init: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error('Google did not answer in time')), ms);
+/** The time limit covers `read` too, which takes from the answer what it needs. */
+async function ask<Result>(
+  url: string,
+  init: RequestInit,
+  read: (response: Response) => Result | Promise<Result>,
+): Promise<Result> {
+  const limit = timeLimit(ANSWER_MS);
+  limit.start();
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await read(await fetch(url, { ...init, signal: limit.signal }));
   } finally {
-    clearTimeout(timer);
+    limit.stop();
   }
+}
+
+/** Gives up through `signal` when the time runs out between `start` and `stop`. */
+function timeLimit(ms: number) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    timer = setTimeout(() => controller.abort(new Error('Google did not answer in time')), ms);
+  };
+  return { signal: controller.signal, start, stop: () => clearTimeout(timer) };
 }
 
 /** Only the code of the reason. Google's own words may name the file or the account. */
@@ -83,25 +105,30 @@ const asJson = (body: unknown): RequestInit => ({
  * reaches only the files that this application added (docs/adr/0007).
  */
 export function googleDrive(settings: Settings): Drive {
-  /** Asks Drive as the owner of the account. The answer may be a refusal. */
-  async function ask(url: string, { headers, ...init }: RequestInit = {}): Promise<Response> {
+  /** Asks Drive as the owner of the account. `read` may get a refusal. */
+  async function askDrive<Result>(
+    url: string,
+    { headers, ...init }: RequestInit,
+    read: (response: Response) => Result | Promise<Result>,
+  ): Promise<Result> {
     const authorization = `Bearer ${await accessTokenFor(settings)}`;
     const withToken = { ...init, headers: { ...(headers as object), authorization } };
-    const response = await answerWithin(ANSWER_MS, url, withToken);
-    if (response.status === 401) {
-      // It ended before its time, so the next request asks for another one.
-      kept = undefined;
-    }
-    return response;
+    return ask(url, withToken, (response) => {
+      if (response.status === 401) {
+        // It ended before its time, so the next request asks for another one.
+        currentToken = undefined;
+      }
+      return read(response);
+    });
   }
 
-  async function askForJson<T>(schema: z.ZodType<T>, url: string, init?: RequestInit): Promise<T> {
-    const response = await ask(url, init);
-    if (!response.ok) {
-      throw await refusalOf(response);
-    }
-    return schema.parse(await response.json());
-  }
+  const askForJson = <T>(schema: z.ZodType<T>, url: string, init: RequestInit = {}): Promise<T> =>
+    askDrive(url, init, async (response) => {
+      if (!response.ok) {
+        throw await refusalOf(response);
+      }
+      return schema.parse(await response.json());
+    });
 
   async function findOrAddFolder(name: string, parent: string): Promise<string> {
     const query = new URLSearchParams({
@@ -131,7 +158,7 @@ export function googleDrive(settings: Settings): Drive {
       parent = await findOrAddFolder(folder, parent);
     }
     const { headers, body } = asJson({ id, name, parents: [parent] });
-    const started = await ask(`${UPLOAD_URL}?uploadType=resumable&fields=id`, {
+    const request = {
       method: 'POST',
       headers: {
         ...(headers as object),
@@ -139,36 +166,52 @@ export function googleDrive(settings: Settings): Drive {
         'x-upload-content-length': String(sizeBytes),
       },
       body,
+    };
+    return askDrive(`${UPLOAD_URL}?uploadType=resumable&fields=id`, request, async (started) => {
+      const address = started.headers.get('location');
+      if (!started.ok || !address) {
+        throw await refusalOf(started);
+      }
+      return address;
     });
-    const address = started.headers.get('location');
-    if (!started.ok || !address) {
-      throw await refusalOf(started);
-    }
-    return address;
   }
 
   async function sendContent(address: string, { content, sizeBytes }: NewDriveFile) {
     // It fails when more or fewer bytes come than it was told, and the request to Google with it.
     const { readable, writable } = new FixedLengthStream(sizeBytes);
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // How long the file takes to get here is up to the person's connection, so the time limit starts
-    // after that.
-    const passedOn = content.pipeTo(writable).then(() => {
-      timer = setTimeout(
-        () => controller.abort(new Error('Google did not say that it has the file')),
-        STORED_MS,
-      );
-    });
-    passedOn.catch(() => undefined);
-    try {
-      const { signal } = controller;
-      const response = await fetch(address, { method: 'PUT', body: readable, signal });
-      if (!response.ok) {
-        throw await refusalOf(response);
+    const writer = writable.getWriter();
+    // Google has a limit for each part. How long the parts take to get here is up to the person's
+    // connection, so no time counts while one is awaited.
+    const limit = timeLimit(UPLOAD_STEP_MS);
+    const passOn = async () => {
+      for await (const part of content) {
+        limit.start();
+        await writer.write(part);
+        limit.stop();
       }
+      limit.start();
+      await writer.close();
+    };
+    try {
+      await Promise.all([
+        passOn().catch(async (error: unknown) => {
+          await writer.abort(error);
+          throw error;
+        }),
+        fetch(address, { method: 'PUT', body: readable, signal: limit.signal }).then(
+          async (response) => {
+            if (!response.ok) {
+              throw await refusalOf(response);
+            }
+          },
+        ),
+      ]);
+    } catch (error) {
+      // Whichever failed first, the other one has nothing left to do.
+      writer.abort(error).catch(() => undefined);
+      throw error;
     } finally {
-      clearTimeout(timer);
+      limit.stop();
     }
   }
 
@@ -183,30 +226,31 @@ export function googleDrive(settings: Settings): Drive {
       orUnavailable('take a file', async () => sendContent(await startUpload(file), file)),
 
     open: (id) =>
-      orUnavailable('open a file', async () => {
-        const response = await ask(`${FILES_URL}/${id}?alt=media`);
-        if (response.status === 404) {
-          return null;
-        }
-        if (!response.ok) {
-          throw await refusalOf(response);
-        }
-        return response.body;
-      }),
+      orUnavailable('open a file', () =>
+        // Only the start of the answer has a time limit. The file may take longer to pass on.
+        askDrive(`${FILES_URL}/${id}?alt=media`, {}, async (response) => {
+          if (response.status === 404) {
+            return null;
+          }
+          if (!response.ok) {
+            throw await refusalOf(response);
+          }
+          return response.body;
+        }),
+      ),
 
     trash: (id) =>
-      orUnavailable('move a file to the trash', async () => {
-        const response = await ask(`${FILES_URL}/${id}?fields=trashed`, {
-          method: 'PATCH',
-          ...asJson({ trashed: true }),
+      orUnavailable('move a file to the trash', () => {
+        const request = { method: 'PATCH', ...asJson({ trashed: true }) };
+        return askDrive(`${FILES_URL}/${id}?fields=trashed`, request, async (response) => {
+          if (response.status === 404) {
+            return false;
+          }
+          if (!response.ok) {
+            throw await refusalOf(response);
+          }
+          return trashedSchema.parse(await response.json()).trashed;
         });
-        if (response.status === 404) {
-          return false;
-        }
-        if (!response.ok) {
-          throw await refusalOf(response);
-        }
-        return trashedSchema.parse(await response.json()).trashed;
       }),
   };
 }

@@ -14,7 +14,7 @@ import { tasksRoutes } from './modules/tasks/routes';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-// These take a whole file and check its size themselves. Every other route keeps the limit above.
+// These take a whole file and have a `bodyLimit` of their own. Every other route keeps the one above.
 const UPLOAD_ROUTES = ['/api/tasks/:id/attachments'];
 
 // Every API route needs a session, except the ones listed here. A route that nobody lists stays closed.

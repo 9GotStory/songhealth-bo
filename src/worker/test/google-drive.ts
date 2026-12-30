@@ -21,6 +21,10 @@ type Trouble =
   | 'refusesAccess'
   /** The connection drops while the file is being sent. */
   | 'cutsUpload'
+  /** Google takes the start of the file and then no more. */
+  | 'stallsUpload'
+  /** An answer begins and never ends. */
+  | 'stallsAnswer'
   /** The whole file arrives, and Google never says so. */
   | 'keepsQuietAfterUpload'
   /** Nothing is answered at all. */
@@ -141,6 +145,9 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
       await request.body?.getReader().read();
       throw new TypeError('Network connection lost.');
     }
+    if (google.trouble === 'stallsUpload') {
+      return silence(request.signal);
+    }
     const content = new Uint8Array(await request.arrayBuffer());
     if (content.length !== upload.size) {
       return refusal(400, 'badContent');
@@ -215,6 +222,14 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
     google.requests.push(`${request.method} ${url.pathname}`);
     if (google.trouble === 'isSilent') {
       return silence(request.signal);
+    }
+    if (google.trouble === 'stallsAnswer') {
+      // `fetch` ends the body of its answer too when the one who asks gives up.
+      const body = new ReadableStream({
+        start: (controller) =>
+          request.signal.addEventListener('abort', () => controller.error(request.signal.reason)),
+      });
+      return new Response(body, { headers: { 'content-type': 'application/json' } });
     }
     if (request.url === 'https://oauth2.googleapis.com/token') {
       return token(request);

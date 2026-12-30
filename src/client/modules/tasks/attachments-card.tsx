@@ -25,7 +25,7 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
-import { addressOfAttachment, useCheckAttachment, useSendFile } from './attachment-queries';
+import { addressOfAttachment, useCheckAttachment, useSendFile } from './queries';
 
 const ICONS: Record<FileKind, LucideIcon> = {
   image: FileImage,
@@ -38,7 +38,8 @@ const ICONS: Record<FileKind, LucideIcon> = {
 const ACCEPTED = FILE_TYPES.flatMap(({ endings }) => endings.map((ending) => `.${ending}`)).join();
 
 const FULL = `งานนี้มีไฟล์ครบ ${ATTACHMENTS_PER_TASK} ไฟล์แล้ว`;
-const TOO_LARGE = 'ไฟล์ใหญ่เกิน 10 MB';
+const MOST_MB = ATTACHMENT_MAX_BYTES / 1024 / 1024;
+const TOO_LARGE = `ไฟล์ใหญ่เกิน ${MOST_MB} MB`;
 
 /** Refusals that sending the same file again would only repeat. */
 const REFUSALS: Partial<Record<string, string>> = {
@@ -237,7 +238,7 @@ export function AttachmentsCard({
                 }}
               />
               <p className="mt-2 max-w-[65ch] text-14 text-text-secondary">
-                รูป JPEG PNG หรือ WebP ไฟล์ PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน 10&nbsp;MB
+                รูป JPEG PNG หรือ WebP ไฟล์ PDF Word Excel หรือ PowerPoint ไฟล์ละไม่เกิน {MOST_MB}&nbsp;MB
                 รวมไม่เกิน {ATTACHMENTS_PER_TASK} ไฟล์ ไฟล์บันทึกทันทีที่ส่งเสร็จ
               </p>
             </div>
@@ -262,11 +263,13 @@ interface FileRowProps {
   /** The name, which opens the file when it is in the Task. */
   name: ReactNode;
   state?: ReactNode;
+  /** Whether `state` is something that went wrong. */
+  isProblem?: boolean;
   actions?: ReactNode;
   children?: ReactNode;
 }
 
-function FileRow({ kind, sizeBytes, name, state, actions, children }: FileRowProps) {
+function FileRow({ kind, sizeBytes, name, state, isProblem, actions, children }: FileRowProps) {
   const Icon = kind ? ICONS[kind] : Paperclip;
 
   return (
@@ -280,7 +283,7 @@ function FileRow({ kind, sizeBytes, name, state, actions, children }: FileRowPro
               {kind && `${FILE_KIND_LABELS[kind]} · `}
               {sizeInWords(sizeBytes)}
             </p>
-            <p role="status" className="text-15">
+            <p role={isProblem ? 'alert' : 'status'} className="text-15">
               {state}
             </p>
           </div>
@@ -394,6 +397,7 @@ function OutgoingRow({ outgoing, onSendAgain, onDrop }: OutgoingRowProps) {
       kind={fileTypeOfName(name)?.kind}
       sizeBytes={size}
       name={<p className="flex min-h-11 items-center font-medium">{name}</p>}
+      isProblem={state !== 'sending'}
       state={
         state === 'sending' ? (
           <Badge>กำลังส่ง…</Badge>

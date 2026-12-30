@@ -1,4 +1,4 @@
-import { onThaiClock } from '@shared/thai-time';
+import { ERA_DIFFERENCE, onThaiClock } from '@shared/thai-time';
 import { monthOf, weekdayOf } from './calendar-date';
 
 export const THAI_MONTHS = [
@@ -41,9 +41,6 @@ export const THAI_WEEKDAYS = [
   { name: 'ศุกร์', short: 'ศ.' },
   { name: 'เสาร์', short: 'ส.' },
 ] as const;
-
-/** What the Buddhist Era adds to a year. */
-export const ERA_DIFFERENCE = 543;
 
 /** Writes `2026-12-28`, a date without a time zone, as `28 ธันวาคม 2569`. */
 export function formatThaiDate(date: string): string {

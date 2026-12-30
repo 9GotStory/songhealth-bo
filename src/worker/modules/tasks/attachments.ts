@@ -1,14 +1,10 @@
-import {
-  ATTACHMENTS_PER_TASK,
-  fileTypeOfName,
-  type Attachment,
-  type AttachmentMimeType,
-} from '@shared/schemas/attachments';
+import { ATTACHMENTS_PER_TASK, type Attachment } from '@shared/schemas/attachments';
 import type { StaffIdentity } from '@shared/schemas/staff';
-import { thaiToday } from '@shared/thai-time';
+import { ERA_DIFFERENCE, thaiToday } from '@shared/thai-time';
 import { driveFor, type Drive } from '../../lib/drive';
 import { DriveUnavailable } from '../../lib/drive-unavailable';
 import { can } from '../permissions';
+import { identifyFile } from './file-signature';
 import {
   countAttachments,
   findAttachment,
@@ -21,64 +17,6 @@ import {
 import { draftReader } from './service';
 
 const DRIVE_FOLDER = 'ไฟล์แนบงาน';
-
-const ZIP = [0x50, 0x4b, 0x03, 0x04];
-const OLD_OFFICE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-const ANY = undefined;
-
-/** How the content of each type begins. The new Office types are all ZIP, and so is any other ZIP. */
-const SIGNATURES: Record<AttachmentMimeType, (number | undefined)[]> = {
-  'image/jpeg': [0xff, 0xd8, 0xff],
-  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-  // `RIFF`, the size, `WEBP`
-  'image/webp': [0x52, 0x49, 0x46, 0x46, ANY, ANY, ANY, ANY, 0x57, 0x45, 0x42, 0x50],
-  // `%PDF-`
-  'application/pdf': [0x25, 0x50, 0x44, 0x46, 0x2d],
-  'application/msword': OLD_OFFICE,
-  'application/vnd.ms-excel': OLD_OFFICE,
-  'application/vnd.ms-powerpoint': OLD_OFFICE,
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ZIP,
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ZIP,
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ZIP,
-};
-const LONGEST_SIGNATURE = Math.max(...Object.values(SIGNATURES).map(({ length }) => length));
-
-/** What the file is, when its content and the end of its name agree on it. */
-function typeOf(fileName: string, start: Uint8Array): AttachmentMimeType | undefined {
-  const mimeType = fileTypeOfName(fileName)?.mimeType;
-  return mimeType &&
-    SIGNATURES[mimeType].every((byte, index) => byte === ANY || byte === start[index])
-    ? mimeType
-    : undefined;
-}
-
-/** Reads the first bytes of a stream, and gives them back with a stream that still has all of it. */
-async function lookAhead(content: ReadableStream<Uint8Array>, length: number) {
-  const reader = content.getReader();
-  const start: number[] = [];
-  const chunks: Uint8Array[] = [];
-  while (start.length < length) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    chunks.push(value);
-    start.push(...value.subarray(0, length - start.length));
-  }
-  const whole = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const seen = chunks.shift();
-      const { done, value } = seen ? { done: false, value: seen } : await reader.read();
-      if (done || !value) {
-        controller.close();
-      } else {
-        controller.enqueue(value);
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
-  return { start: Uint8Array.from(start), whole };
-}
 
 export interface NewFile {
   fileName: string;
@@ -131,8 +69,7 @@ export async function attachFile(
   if (refusal) {
     return { refusal };
   }
-  const { start, whole } = await lookAhead(content, LONGEST_SIGNATURE);
-  const mimeType = typeOf(fileName, start);
+  const { mimeType, whole } = await identifyFile(fileName, content);
   if (!mimeType) {
     return { refusal: 'FILE_TYPE_NOT_ACCEPTED' };
   }
@@ -151,7 +88,7 @@ export async function attachFile(
       await drive.upload({
         id: driveFileId,
         name: `${taskId} ${fileName}`,
-        folders: [DRIVE_FOLDER, String(Number(thaiToday().slice(0, 4)) + 543)],
+        folders: [DRIVE_FOLDER, String(Number(thaiToday().slice(0, 4)) + ERA_DIFFERENCE)],
         mimeType,
         sizeBytes,
         content: whole,
@@ -162,14 +99,22 @@ export async function attachFile(
         await discard(env.DB, drive, id, driveFileId);
       }
     }
-    // Nothing but the deletion of its Task takes out a file that is on its way.
-    return isStored ? { attachment: { id, ...values } } : { refusal: 'TASK_NOT_FOUND' };
-  } catch (error) {
-    if (error instanceof DriveUnavailable) {
-      return { refusal: 'DRIVE_UNAVAILABLE' };
+    if (isStored) {
+      return { attachment: { id, ...values } };
     }
-    throw error;
+    // The Task was cancelled or deleted meanwhile. If not, the file took longer than it may.
+    return { refusal: (await refusalToAttach(env.DB, taskId, staff)) ?? 'DRIVE_UNAVAILABLE' };
+  } catch (error) {
+    return driveRefusal(error);
   }
+}
+
+/** For what a use of Drive threw. Anything but Drive itself is no refusal. */
+function driveRefusal(error: unknown): { refusal: 'DRIVE_UNAVAILABLE' } {
+  if (error instanceof DriveUnavailable) {
+    return { refusal: 'DRIVE_UNAVAILABLE' };
+  }
+  throw error;
 }
 
 /** Takes out a file that did not get all the way. Its row stays until Drive surely has it in the trash. */
@@ -206,9 +151,6 @@ export async function openAttachment(
     const content = await driveFor(env).open(driveFileId);
     return content ? { attachment, content } : { refusal: 'ATTACHMENT_NOT_FOUND' };
   } catch (error) {
-    if (error instanceof DriveUnavailable) {
-      return { refusal: 'DRIVE_UNAVAILABLE' };
-    }
-    throw error;
+    return driveRefusal(error);
   }
 }

@@ -378,6 +378,69 @@ describe('attaching a file', () => {
     expect((await historyOf('task', taskId)).map(({ action }) => action)).toEqual(['task.delete']);
   });
 
+  it('is not kept when the task is cancelled while the file is on its way', async () => {
+    const google = fakeGoogle();
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    google.onUpload = async () => {
+      await env.DB.prepare("UPDATE tasks SET status = 'cancelled' WHERE id = ?1")
+        .bind(taskId)
+        .run();
+    };
+
+    const response = await attach(creator, taskId, { bindings: google.bindings });
+    await expectRefusal(response, 409, 'TASK_CANCELLED');
+    expect(await filesOf(creator, taskId)).toEqual([]);
+    expect(google.paths()).toEqual([]);
+    expect(await historyOf('task', taskId)).toEqual([]);
+  });
+
+  it('is not kept when it took over an hour, because others may have its place by then', async () => {
+    const google = fakeGoogle();
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    google.onUpload = async () => {
+      await env.DB.prepare('UPDATE task_attachments SET created_at = ?1 WHERE task_id = ?2')
+        .bind(new Date(Date.now() - 61 * 60 * 1000).toISOString(), taskId)
+        .run();
+    };
+
+    const response = await attach(creator, taskId, { bindings: google.bindings });
+    await expectRefusal(response, 503, 'DRIVE_UNAVAILABLE');
+    expect(await filesOf(creator, taskId)).toEqual([]);
+    expect(google.paths()).toEqual([]);
+  });
+
+  it('leaves nothing behind when the person’s own connection is lost halfway', async () => {
+    silenceErrors();
+    const google = fakeGoogle();
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    let isStarted = false;
+    const content = new ReadableStream({
+      pull(controller) {
+        if (isStarted) {
+          controller.error(new TypeError('Network connection lost.'));
+        } else {
+          isStarted = true;
+          controller.enqueue(PDF);
+        }
+      },
+    });
+    await attach(creator, taskId, {
+      content,
+      headers: { 'content-length': '5000' },
+      bindings: google.bindings,
+    });
+    const left = await env.DB.prepare(
+      'SELECT count(*) AS total FROM task_attachments WHERE task_id = ?1 AND removed_at IS NULL',
+    )
+      .bind(taskId)
+      .first<number>('total');
+    expect(left).toBe(0);
+    expect(google.paths()).toEqual([]);
+  });
+
   it('is not kept when its history cannot be written', async () => {
     const google = fakeGoogle();
     const creator = await addStaff();
@@ -393,9 +456,9 @@ describe('attaching a file', () => {
 });
 
 describe('when Google Drive cannot be used', () => {
-  const TROUBLES = ['refusesToken', 'refusesAccess', 'isSilent'] as const;
+  const TROUBLES = ['refusesToken', 'refusesAccess', 'isSilent', 'stallsAnswer'] as const;
 
-  it.each([...TROUBLES, 'cutsUpload', 'keepsQuietAfterUpload'] as const)(
+  it.each([...TROUBLES, 'cutsUpload', 'stallsUpload', 'keepsQuietAfterUpload'] as const)(
     'attaching is refused for now and leaves nothing behind: %s',
     async (trouble) => {
       silenceErrors();

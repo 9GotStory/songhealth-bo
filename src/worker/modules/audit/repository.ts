@@ -95,7 +95,8 @@ function selectChanges(
   limit: number,
 ): D1PreparedStatement {
   const actorStaffId = actor === 'owner' ? null : actor;
-  // The files are in the history of their Tasks, where only the action tells them apart.
+  // The files are in the history of their Tasks, where only the action tells them apart, so it is
+  // checked row by row too.
   const [entityType, actions] = type === 'attachment' ? ['task', 'attachment.*'] : [type, '*'];
   if (type !== undefined && actor !== undefined) {
     return db

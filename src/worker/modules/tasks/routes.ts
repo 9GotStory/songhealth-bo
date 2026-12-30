@@ -13,7 +13,9 @@ import {
   taskEditSchema,
   taskStatusChangeSchema,
 } from '@shared/schemas/tasks';
+import { waitUntil } from 'cloudflare:workers';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from '../../lib/app-env';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
 import { attachFile, openAttachment } from './attachments';
@@ -108,15 +110,19 @@ export const tasksRoutes = new Hono<AppEnv>()
   )
   .post(
     '/:id/attachments',
-    // The only route that takes more than `app.ts` lets through. The body is the file itself, so its
-    // size is known before any of it is read.
+    // The body is the file itself. Its size must come first, so that a larger one is refused before any
+    // of it is read.
     async (c, next) => {
       const size = c.req.header('content-length');
       if (size === undefined || !/^\d+$/.test(size) || c.req.header('transfer-encoding')) {
         return refuse(c, 'LENGTH_REQUIRED');
       }
-      return Number(size) > ATTACHMENT_MAX_BYTES ? refuse(c, 'PAYLOAD_TOO_LARGE') : next();
+      return next();
     },
+    bodyLimit({
+      maxSize: ATTACHMENT_MAX_BYTES,
+      onError: (c) => refuse(c as Context<AppEnv>, 'PAYLOAD_TOO_LARGE'),
+    }),
     zValidator('param', idParamSchema, rejectInvalid),
     zValidator('query', newAttachmentQuerySchema, rejectInvalid),
     async (c) => {
@@ -127,7 +133,10 @@ export const tasksRoutes = new Hono<AppEnv>()
         // Without a body, an empty file.
         content: body ?? new Blob().stream(),
       };
-      const result = await attachFile(c.env, c.req.valid('param').id, file, c.get('staff'));
+      const attaching = attachFile(c.env, c.req.valid('param').id, file, c.get('staff'));
+      // Someone who closes the page halfway ends the request, but not the cleaning up after it.
+      waitUntil(attaching.catch(() => undefined));
+      const result = await attaching;
       return 'attachment' in result ? c.json(result, 201) : refuse(c, result.refusal);
     },
   )

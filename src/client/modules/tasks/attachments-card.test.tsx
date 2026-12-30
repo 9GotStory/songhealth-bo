@@ -221,7 +221,8 @@ describe('attaching', () => {
 
     await waitFor(() => expect(rowOf(AGENDA.fileName)).toHaveTextContent('ส่งไม่สำเร็จ'));
     expect(rowOf(AGENDA.fileName)).toHaveTextContent('เชื่อมต่อระบบไม่ได้');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(rowOf(AGENDA.fileName)).getByRole('alert')).toBeInTheDocument();
+    expect(card()).not.toHaveTextContent('แนบและเปิดไฟล์ไม่ได้ในขณะนี้');
 
     api[path] = () => Response.json({ attachment: AGENDA }, { status: 201 });
     await user.click(screen.getByRole('button', { name: 'ส่งอีกครั้ง วาระการประชุม.pdf' }));
@@ -255,9 +256,8 @@ describe('attaching', () => {
     const { user } = await open({}, { [uploadOf(AGENDA.fileName)]: driveDown });
     await user.upload(chooser(), fileOf(AGENDA.fileName));
 
-    const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent('แนบและเปิดไฟล์ไม่ได้ในขณะนี้');
-    expect(notice).toHaveTextContent('แจ้ง admin');
+    const title = await screen.findByText('แนบและเปิดไฟล์ไม่ได้ในขณะนี้');
+    expect(title.closest('[role=alert]')).toHaveTextContent('แจ้ง admin');
     expect(rowOf(AGENDA.fileName)).toHaveTextContent('ส่งไม่สำเร็จ ติดต่อ Google Drive ไม่ได้');
     expect(attachButton()).toBeEnabled();
     expect(screen.getByRole('button', { name: /^ส่งอีกครั้ง/ })).toBeEnabled();

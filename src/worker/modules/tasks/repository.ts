@@ -254,9 +254,10 @@ export async function listAttachments(db: D1Database, taskId: number): Promise<A
       `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes
          FROM task_attachments
         WHERE task_id = ?1 AND removed_at IS NULL AND status = 'stored'
-        ORDER BY id`,
+        ORDER BY id
+        LIMIT ?2`,
     )
-    .bind(taskId)
+    .bind(taskId, ATTACHMENTS_PER_TASK)
     .all<Attachment>();
   return results;
 }
@@ -287,7 +288,8 @@ export async function countAttachments(db: D1Database, taskId: number): Promise<
 
 /**
  * Adds the row of a file that is about to be sent, and returns its id. Returns `null` when the Task has
- * no place left, is cancelled or is gone, which two requests at once can only find out here.
+ * no place left, is cancelled or is gone, which two requests at once can only find out here. It counts
+ * places as `countAttachments` does.
  */
 export const reserveAttachment = (
   db: D1Database,
@@ -312,7 +314,8 @@ export const reserveAttachment = (
 
 /**
  * Shows a file that Drive now has, and records it under its Task. Returns whether it did. It does not
- * when the Task was deleted while the file was on its way. The version of the Task stays as it is.
+ * when the Task was cancelled or deleted while the file was on its way, or when that took so long that
+ * the file has lost its place. The version of the Task stays as it is.
  */
 export async function storeAttachment(
   db: D1Database,
@@ -326,6 +329,9 @@ export async function storeAttachment(
       .prepare(
         `UPDATE task_attachments SET status = 'stored'
           WHERE id = ?1 AND status = 'uploading' AND removed_at IS NULL
+            AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
+            AND EXISTS (SELECT 1 FROM tasks
+                         WHERE tasks.id = task_id AND tasks.status <> 'cancelled')
          RETURNING id`,
       )
       .bind(id),
