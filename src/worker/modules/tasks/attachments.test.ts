@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app';
 import { addAttachment } from '../../test/attachments';
 import { historyLength, historyOf, withoutHistory } from '../../test/audit';
-import { APP_ORIGIN, errorCodeOf, get, sendJson, signInAs } from '../../test/client';
-import { fakeGoogle, type FakeGoogle } from '../../test/google-drive';
+import { APP_ORIGIN, expectRefusal, get, sendJson, signInAs } from '../../test/client';
+import { fakeGoogle, inNoTime, silenceErrors, type FakeGoogle } from '../../test/google-drive';
 import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
@@ -108,10 +108,6 @@ const untilTrashed = (id: number) =>
 const trashingsOf = ({ requests }: FakeGoogle) =>
   requests.filter((request) => /^(PATCH|DELETE) /.test(request)).map((r) => r.split(' ')[0]);
 
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
-}
-
 /** Deletes a task as it is now. */
 async function deleteTask(staffId: number, taskId: number, bindings = env) {
   const cookie = await signInAs(staffId);
@@ -119,21 +115,6 @@ async function deleteTask(staffId: number, taskId: number, bindings = env) {
   const { updatedAt, attachments } = taskResponseSchema.parse(await seen.json()).task;
   const version = new URLSearchParams({ updatedAt, fileCount: String(attachments.length) });
   return sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, { cookie, bindings });
-}
-
-const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-/** Runs `attempt` with every time limit at its end from the start. */
-async function inNoTime<Result>(attempt: () => Promise<Result>) {
-  const { setTimeout } = globalThis;
-  const hurry = vi
-    .spyOn(globalThis, 'setTimeout')
-    .mockImplementation(((run: () => void) => setTimeout(run, 20)) as typeof setTimeout);
-  try {
-    return await attempt();
-  } finally {
-    hurry.mockRestore();
-  }
 }
 
 describe('attaching a file', () => {

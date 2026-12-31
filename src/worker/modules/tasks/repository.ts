@@ -174,7 +174,7 @@ export interface RemovedAttachmentRecord extends StoredAttachmentRecord {
 }
 
 /** A file that is gone from the system, and that Drive may still have. */
-export interface TakenOutFile {
+export interface DiscardedFile {
   id: number;
   driveFileId: string;
   /** Whether Drive had all of it. If not, it may still be on its way. */
@@ -254,7 +254,7 @@ export async function deleteTask(
   before: VersionedTaskRecord,
   files: AttachmentRecord[],
   actorStaffId: number,
-): Promise<TakenOutFile[] | null> {
+): Promise<DiscardedFile[] | null> {
   const [takenOut, deleted] = await db.batch([
     // The version of the Task does not tell of its files, and the history must name each of them.
     db
@@ -473,7 +473,7 @@ export const findRemovedAttachment = (db: D1Database, taskId: number, id: number
 
 /**
  * Shows a Removed Attachment in its Task again, and records it there. Returns whether it did. It does not
- * when the file went to the trash since `expectOutOfTrash`, when someone else restored it first, or when
+ * when the file went to the trash since `clearTrashed`, when someone else restored it first, or when
  * the Task has no place left, is cancelled or is gone. It counts places as `countAttachments` does. The
  * version of the Task stays as it is.
  */
@@ -538,7 +538,7 @@ export async function markTrashed(db: D1Database, { id, removedAt }: Removal): P
  * Before Drive is asked for the file back. From then on nobody can tell where it is until Drive has it in
  * the trash again, which `restoreAttachment` then sees.
  */
-export async function expectOutOfTrash(db: D1Database, { id, removedAt }: Removal): Promise<void> {
+export async function clearTrashed(db: D1Database, { id, removedAt }: Removal): Promise<void> {
   await db
     .prepare('UPDATE task_attachments SET trashed_at = NULL WHERE id = ?1 AND removed_at = ?2')
     .bind(id, removedAt)

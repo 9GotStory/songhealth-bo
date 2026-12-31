@@ -4,14 +4,14 @@ import {
   forgetAttachment,
   markTrashed,
   type StoredAttachmentRecord,
-  type TakenOutFile,
+  type DiscardedFile,
 } from './repository';
 
 /**
  * For files that cannot come back. Asks Drive once to move each one to its trash. Whatever fails keeps its
  * row, which is hidden by now, for a later clean-up. It never throws, and nobody has to wait for it.
  */
-export async function moveToTrash(env: Cloudflare.Env, files: TakenOutFile[]): Promise<void> {
+export async function moveToTrash(env: Cloudflare.Env, files: DiscardedFile[]): Promise<void> {
   const drive = driveFor(env);
   await Promise.all(
     files.map(async ({ id, driveFileId, wasStored }) => {
@@ -28,21 +28,24 @@ export async function moveToTrash(env: Cloudflare.Env, files: TakenOutFile[]): P
 }
 
 /**
- * Moves the file of a Removed Attachment to the trash of Drive. Someone may restore it at any moment, so
- * this looks at the row again after each answer of Drive, until the file is where the row says: in the
- * trash, or out of it when the file is back in its Task. Like `moveToTrash`, it leaves what fails for a
+ * Puts a file where its row says: in the trash of Drive once it is taken out of its Task or its row is
+ * gone, and out of the trash while the Task has it. Someone may take it out or restore it at any moment,
+ * so this looks at the row again after each answer of Drive. Like `moveToTrash`, it leaves what fails for a
  * later clean-up and never throws.
  */
-export async function trashRemoved(
+export async function settleInDrive(
   env: Cloudflare.Env,
   { id, driveFileId }: Pick<StoredAttachmentRecord, 'id' | 'driveFileId'>,
+  /** Whether a file that the Task has may be in the trash all the same. */
+  mayBeInTrash = false,
 ): Promise<void> {
   const drive = driveFor(env);
-  let mayBeInTrash = false;
   try {
     for (;;) {
       const removedAt = await findRemoval(env.DB, id);
       if (removedAt === undefined) {
+        // The Task was deleted. A late answer to a restore may have taken the file out of the trash since.
+        await drive.trash(driveFileId);
         return;
       }
       if (removedAt === null) {

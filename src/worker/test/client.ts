@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { expect } from 'vitest';
 import { app } from '../app';
 
 /** The address the app is served from in tests, which is also what `app.request` assumes. */
@@ -29,6 +30,10 @@ export const get = (path: string, cookie = '', bindings: Cloudflare.Env = env) =
 export async function errorCodeOf(response: Response) {
   const body = (await response.json()) as { error: { code: string } };
   return body.error.code;
+}
+
+export async function expectRefusal(response: Response, status: number, code: string) {
+  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
 }
 
 /** The `name=value` part of the session cookie that a response sets. */

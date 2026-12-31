@@ -271,3 +271,19 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
   });
   return google;
 }
+
+/** For a test in which something is meant to go wrong. */
+export const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+/** Runs `attempt` with every time limit at its end from the start. */
+export async function inNoTime<Result>(attempt: () => Promise<Result>) {
+  const { setTimeout } = globalThis;
+  const hurry = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((run: () => void) => setTimeout(run, 20)) as typeof setTimeout);
+  try {
+    return await attempt();
+  } finally {
+    hurry.mockRestore();
+  }
+}

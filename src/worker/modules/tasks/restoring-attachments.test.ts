@@ -4,8 +4,8 @@ import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addAttachment } from '../../test/attachments';
 import { historyOf, withoutHistory } from '../../test/audit';
-import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
-import { fakeGoogle, type FakeGoogle } from '../../test/google-drive';
+import { expectRefusal, get, sendJson, signInAs } from '../../test/client';
+import { fakeGoogle, inNoTime, silenceErrors, type FakeGoogle } from '../../test/google-drive';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
 
@@ -62,10 +62,6 @@ async function restored(response: Response) {
   return parsed.attachment;
 }
 
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
-}
-
 const removedFor = async (staffId: number, taskId: number) =>
   (await seenBy(staffId, taskId)).removedAttachments.map(({ id }) => id);
 
@@ -74,8 +70,6 @@ const actionsOf = async (taskId: number) =>
 
 const setStatus = (taskId: number, status: string) =>
   env.DB.prepare('UPDATE tasks SET status = ?1 WHERE id = ?2').bind(status, taskId).run();
-
-const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 /** When Drive had the file in its trash, as the later clean-up reads it. `undefined` without a row. */
 const trashedAt = async (id: number) =>
@@ -371,28 +365,32 @@ describe('a file is not restored', () => {
     expect(await actionsOf(taskId)).toEqual(['attachment.delete']);
   });
 
-  it.each(['refusesToken', 'refusesAccess', 'refusesUntrash', 'leavesInTrash'] as const)(
-    'while Google Drive does not work, and can be later: %s',
-    async (trouble) => {
-      silenceErrors();
-      const { google, creator, taskId, id } = await taskWithRemovedFile();
-      // Another refresh token, so that no access token is left over.
-      google.bindings.GOOGLE_REFRESH_TOKEN = `${trouble}-${id}`;
-      google.trouble = trouble;
+  it.each([
+    'refusesToken',
+    'refusesAccess',
+    'refusesUntrash',
+    'leavesInTrash',
+    'isSilent',
+    'stallsAnswer',
+  ] as const)('while Google Drive does not work, and can be later: %s', async (trouble) => {
+    silenceErrors();
+    const { google, creator, taskId, id } = await taskWithRemovedFile();
+    // Another refresh token, so that no access token is left over.
+    google.bindings.GOOGLE_REFRESH_TOKEN = `${trouble}-${id}`;
+    google.trouble = trouble;
 
-      const refused = await restore(creator, taskId, id, google.bindings);
-      await expectRefusal(refused, 503, 'DRIVE_UNAVAILABLE');
-      expect(await seenBy(creator, taskId)).toMatchObject({
-        attachments: [],
-        removedAttachments: [{ id }],
-      });
-      // Nobody knows where it is now, so the later clean-up must move it to the trash once more.
-      expect(await trashedAt(id)).toBeNull();
+    const refused = await inNoTime(() => restore(creator, taskId, id, google.bindings));
+    await expectRefusal(refused, 503, 'DRIVE_UNAVAILABLE');
+    expect(await seenBy(creator, taskId)).toMatchObject({
+      attachments: [],
+      removedAttachments: [{ id }],
+    });
+    // Nobody knows where it is now, so the later clean-up must move it to the trash once more.
+    expect(await trashedAt(id)).toBeNull();
 
-      google.trouble = undefined;
-      await restored(await restore(creator, taskId, id, google.bindings));
-    },
-  );
+    google.trouble = undefined;
+    await restored(await restore(creator, taskId, id, google.bindings));
+  });
 });
 
 describe('restoring a file that was only just taken out', () => {
@@ -484,8 +482,55 @@ describe('restoring a file that was only just taken out', () => {
     const untrashed = vi.fn(() => Promise.resolve());
     google.onUntrash = untrashed;
     await takeOut(creator, taskId, id, bindings);
-    await vi.waitFor(() => expect(untrashed).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(untrashed.mock.calls.length).toBeGreaterThan(2));
     expect(drive.trashed).toBe(false);
+  });
+
+  it('leaves it out of the trash when Google moved it there just before the task has it back', async () => {
+    const logged = silenceErrors();
+    const google = fakeGoogle();
+    const { bindings } = google;
+    const creator = await addStaff();
+    const taskId = await addTask({ startDate: '2027-01-05', createdBy: creator });
+    const { id, drive } = await addFile(google, { taskId, uploadedBy: creator });
+    const { open, opened } = gate();
+    const reached = gate();
+    google.beforeTrash = () => {
+      reached.open();
+      return opened;
+    };
+    // Nobody hears that it is there.
+    google.onTrash = () => Promise.reject(new TypeError('Network connection lost.'));
+    google.onUntrash = async () => {
+      google.onUntrash = undefined;
+      open();
+      await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+    };
+    await takeOut(creator, taskId, id, bindings);
+    await reached.opened;
+
+    await restored(await restore(creator, taskId, id, bindings));
+    expect(drive.trashed).toBe(false);
+  });
+
+  it('puts it back in the trash when its task was deleted before Google took it out', async () => {
+    const { google, bindings, creator, taskId, id, drive } = await taskWithRemovedFile();
+    const manager = await addStaff({ roles: ['schedule_manager'] });
+    google.onUntrash = async () => {
+      google.onUntrash = undefined;
+      await restored(await restore(manager, taskId, id, bindings));
+      const { updatedAt } = await seenBy(manager, taskId);
+      const version = new URLSearchParams({ updatedAt, fileCount: '1' });
+      const cookie = await signInAs(manager);
+      const path = `/api/tasks/${taskId}?${version}`;
+      expect((await sendJson('DELETE', path, undefined, { cookie, bindings })).status).toBe(204);
+      await vi.waitFor(async () => expect(await trashedAt(id)).toBeUndefined());
+      // The request of the first one lands only now.
+      drive.trashed = false;
+    };
+
+    await expectRefusal(await restore(creator, taskId, id, bindings), 404, 'TASK_NOT_FOUND');
+    expect(drive.trashed).toBe(true);
   });
 
   it('happens once when two people do it at once, and leaves the file in the task', async () => {

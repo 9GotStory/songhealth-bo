@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app';
 import { addAttachment } from '../../test/attachments';
 import { historyLength } from '../../test/audit';
-import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
+import { expectRefusal, get, sendJson, signInAs } from '../../test/client';
 import { fakeGoogle } from '../../test/google-drive';
 import { addLineBinding } from '../../test/line';
 import { envWithOverlap } from '../../test/overlap';
@@ -130,10 +130,6 @@ describe('an Attachment Link', () => {
     expect(down).not.toEqual(await neverExisted());
   });
 });
-
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
-}
 
 /** What a person gets in place of a file. */
 async function pageOf(response: Response) {
