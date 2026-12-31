@@ -165,8 +165,31 @@ describe('sample attachments', () => {
     const question = screen.getByRole('group', { name: /^เอา วาระการประชุม\.pdf ออกจากงานนี้/ });
     await user.click(within(question).getByRole('button', { name: /^เอาออก/ }));
 
-    expect(screen.queryByText('วาระการประชุม.pdf')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'วาระการประชุม.pdf' })).not.toBeInTheDocument();
+    expect(card('ไฟล์แนบ')).toHaveTextContent('ไฟล์ที่เอาออก (1)');
     expect(screen.getByText('เอา วาระการประชุม.pdf ออกแล้ว')).toBeInTheDocument();
+  });
+
+  it('brings a file back to its place', async () => {
+    const user = await openTask('1?files=removed', 'ประชุมประจำเดือน');
+    await user.click(screen.getByText('ไฟล์ที่เอาออก (3)'));
+    expect(file('บันทึกข้อความเชิญประชุม.docx')).toHaveTextContent('กู้คืนได้ถึง 13 ม.ค. 2570');
+
+    await user.click(screen.getByRole('button', { name: 'กู้คืน บันทึกข้อความเชิญประชุม.docx' }));
+    const said = await screen.findByText('กู้คืน บันทึกข้อความเชิญประชุม.docx แล้ว', undefined, {
+      timeout: 4000,
+    });
+    expect(said.closest('[role=status]')).toHaveFocus();
+    expect(card('ไฟล์แนบ')).toHaveTextContent('4 จาก 10 ไฟล์');
+    expect(card('ไฟล์แนบ')).toHaveTextContent('ไฟล์ที่เอาออก (2)');
+  });
+
+  it('brings nothing back to a task that is full', async () => {
+    const user = await openTask('1?files=full', 'ประชุมประจำเดือน');
+    await user.click(screen.getByText('ไฟล์ที่เอาออก (3)'));
+
+    expect(card('ไฟล์แนบ')).toHaveTextContent('เอาไฟล์อื่นออกก่อนจึงกู้คืนได้');
+    expect(screen.getByRole('button', { name: 'กู้คืน ภาพห้องประชุม.jpg' })).toBeDisabled();
   });
 
   it('says how each file is doing, and why one was not sent', async () => {
@@ -225,7 +248,8 @@ describe('sample attachments', () => {
 
     await user.click(screen.getByRole('button', { name: 'เอาออก วาระการประชุม.pdf' }));
     await user.click(screen.getByRole('button', { name: 'เอาออก' }));
-    expect(screen.queryByText('วาระการประชุม.pdf')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'วาระการประชุม.pdf' })).not.toBeInTheDocument();
+    expect(card('ไฟล์แนบ')).toHaveTextContent('ไฟล์ที่เอาออก (1)');
   });
 
   it('says so again when a file is tried while Google Drive cannot be reached', async () => {

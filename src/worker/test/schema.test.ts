@@ -310,6 +310,7 @@ describe('task_attachments', () => {
     ['a file on its way', { status: 'uploading' as const }],
     ['the longest name and the largest file', { fileName: 'ก'.repeat(255), sizeBytes: MOST_BYTES }],
     ['a file taken out of a task that is gone', { taskId: null, removedAt: '2027-03-11' }],
+    ['a file in the trash of Drive', { removedAt: '2027-03-11', trashedAt: '2027-03-11' }],
   ])('accepts %s', async (_name, values) => {
     await expect(attach(values)).resolves.toBeGreaterThan(0);
   });
@@ -324,6 +325,11 @@ describe('task_attachments', () => {
     ['a task that does not exist', { taskId: 999_999 }],
     ['someone who does not exist', { uploadedBy: 999_999 }],
     ['a file in use that belongs to no task', { taskId: null }],
+    ['a file in use that is in the trash of Drive', { trashedAt: '2027-03-11' }],
+    [
+      'a file taken out by someone who does not exist',
+      { removedAt: '2027-03-11', removedBy: 999_999 },
+    ],
   ])('rejects %s', async (_name, values) => {
     await expect(attach(values)).rejects.toThrow(/constraint/i);
   });

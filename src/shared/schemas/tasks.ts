@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { thaiToday } from '../thai-time';
-import { attachmentSchema } from './attachments';
+import { attachmentSchema, removedAttachmentSchema } from './attachments';
 
 export const taskStatusSchema = z.enum(['draft', 'confirmed', 'cancelled']);
 
@@ -96,9 +96,11 @@ export const taskDetailsSchema = taskSchema.extend({
   ),
   /** In the order they were attached. */
   attachments: z.array(attachmentSchema),
+  /** Those that the one who asks may bring back now, the last one taken out first. */
+  removedAttachments: z.array(removedAttachmentSchema),
   /**
-   * In UTC. It is also the version of the Task: no two of its changes have the same one. A new
-   * Attachment is none of them.
+   * In UTC. It is also the version of the Task: no two of its changes have the same one. What
+   * happens to its Attachments is none of them.
    */
   updatedAt: z.iso.datetime(),
   /** What the one who asks may do with it as it is now. */

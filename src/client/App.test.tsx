@@ -202,6 +202,7 @@ describe('the history', () => {
       assignees: [],
       creator: null,
       attachments: [],
+      removedAttachments: [],
       updatedAt: '2026-12-14T03:20:00.000Z',
       actions: [],
     };
@@ -357,6 +358,7 @@ it('empties the form of a copy when a new task is asked for instead', async () =
     assignees: [],
     creator: null,
     attachments: [],
+    removedAttachments: [],
     updatedAt: '2019-03-01T03:00:00.000Z',
     actions: [],
   };
@@ -398,7 +400,13 @@ it('leads from a month to a task and back to that month', async () => {
       Response.json({ tasks: [{ ...task, attachmentCount: 0 }], isCut: false }),
     'GET /api/tasks/7': () =>
       Response.json({
-        task: { ...task, attachments: [], updatedAt: '2019-03-01T03:00:00.000Z', actions: [] },
+        task: {
+          ...task,
+          attachments: [],
+          removedAttachments: [],
+          updatedAt: '2019-03-01T03:00:00.000Z',
+          actions: [],
+        },
       }),
   });
   renderWithProviders(<App />, ['/tasks?month=2019-03']);

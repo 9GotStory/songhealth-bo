@@ -1,3 +1,4 @@
+import { ATTACHMENT_RESTORE_MS, type RemovedAttachment } from '@shared/schemas/attachments';
 import type { StaffIdentity } from '@shared/schemas/staff';
 import {
   problemsOfDays,
@@ -25,6 +26,7 @@ import {
   deleteTask,
   findTask,
   listAttachments,
+  listRemovedAttachments,
   listTasksOfMonth,
   saveTask,
   valuesOf,
@@ -88,9 +90,10 @@ export async function readTask(
     return null;
   }
   const { assigneeIds, creatorId, ...task } = found;
-  const [personOf, attachments] = await Promise.all([
+  const [personOf, attachments, removedAttachments] = await Promise.all([
     peopleIn(db, [found]),
     listAttachments(db, id),
+    listRestorable(db, found, staff),
   ]);
   return {
     ...task,
@@ -102,8 +105,36 @@ export async function readTask(
         task.status !== 'cancelled' &&
         can(staff, 'remove', { type: 'attachment', uploaderId, creatorId }),
     })),
+    removedAttachments,
     actions: actionsFor(staff, found),
   };
+}
+
+/** The Removed Attachments that this person may bring back. None while the Task is cancelled. */
+async function listRestorable(
+  db: D1Database,
+  { id: taskId, creatorId, status }: TaskRecord,
+  staff: StaffIdentity,
+): Promise<RemovedAttachment[]> {
+  if (status === 'cancelled') {
+    return [];
+  }
+  const removed = (await listRemovedAttachments(db, taskId, new Date())).filter(({ uploaderId }) =>
+    can(staff, 'remove', { type: 'attachment', uploaderId, creatorId }),
+  );
+  const names = await listStaffNames(
+    db,
+    removed.flatMap(({ removerId }) => removerId ?? []),
+  );
+  return removed.map(({ id, fileName, mimeType, sizeBytes, removerId, removedAt }) => ({
+    id,
+    fileName,
+    mimeType,
+    sizeBytes,
+    removedAt,
+    removedBy: (removerId !== null && names.get(removerId)?.name) || null,
+    restorableUntil: new Date(Date.parse(removedAt) + ATTACHMENT_RESTORE_MS).toISOString(),
+  }));
 }
 
 export async function createTask(

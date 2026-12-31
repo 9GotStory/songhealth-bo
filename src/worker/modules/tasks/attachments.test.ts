@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app';
 import { addAttachment } from '../../test/attachments';
 import { historyLength, historyOf, withoutHistory } from '../../test/audit';
-import { APP_ORIGIN, errorCodeOf, get, sendJson, signInAs } from '../../test/client';
-import { fakeGoogle, type FakeGoogle } from '../../test/google-drive';
+import { APP_ORIGIN, expectRefusal, get, sendJson, signInAs } from '../../test/client';
+import { fakeGoogle, inNoTime, silenceErrors, type FakeGoogle } from '../../test/google-drive';
 import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
@@ -92,13 +92,21 @@ const untilForgotten = (...ids: number[]) =>
     }
   });
 
+/** Drive has the file in its trash, and it can still come back. */
+const untilTrashed = (id: number) =>
+  vi.waitFor(async () => {
+    const row = await env.DB.prepare(
+      'SELECT removed_at, trashed_at FROM task_attachments WHERE id = ?1',
+    )
+      .bind(id)
+      .first();
+    const moment = expect.any(String) as string;
+    expect(row).toEqual({ removed_at: moment, trashed_at: moment });
+  });
+
 /** Every request to move a file to the trash, or to delete one for good. */
 const trashingsOf = ({ requests }: FakeGoogle) =>
   requests.filter((request) => /^(PATCH|DELETE) /.test(request)).map((r) => r.split(' ')[0]);
-
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
-}
 
 /** Deletes a task as it is now. */
 async function deleteTask(staffId: number, taskId: number, bindings = env) {
@@ -107,21 +115,6 @@ async function deleteTask(staffId: number, taskId: number, bindings = env) {
   const { updatedAt, attachments } = taskResponseSchema.parse(await seen.json()).task;
   const version = new URLSearchParams({ updatedAt, fileCount: String(attachments.length) });
   return sendJson('DELETE', `/api/tasks/${taskId}?${version}`, undefined, { cookie, bindings });
-}
-
-const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-/** Runs `attempt` with every time limit at its end from the start. */
-async function inNoTime<Result>(attempt: () => Promise<Result>) {
-  const { setTimeout } = globalThis;
-  const hurry = vi
-    .spyOn(globalThis, 'setTimeout')
-    .mockImplementation(((run: () => void) => setTimeout(run, 20)) as typeof setTimeout);
-  try {
-    return await attempt();
-  } finally {
-    hurry.mockRestore();
-  }
 }
 
 describe('attaching a file', () => {
@@ -671,9 +664,14 @@ describe('opening a file', () => {
 
 describe('a file that someone took out of Drive by hand', () => {
   it.each([
-    ['is in its trash', (google: FakeGoogle, id: string) => (google.files.get(id)!.trashed = true)],
-    ['is gone', (google: FakeGoogle, id: string) => google.files.delete(id)],
-  ])('says so when it %s, and can be taken out of the task', async (_where, take) => {
+    [
+      'is in its trash',
+      (google: FakeGoogle, id: string) => (google.files.get(id)!.trashed = true),
+      untilTrashed,
+    ],
+    // It cannot come back.
+    ['is gone', (google: FakeGoogle, id: string) => google.files.delete(id), untilForgotten],
+  ])('says so when it %s, and can be taken out of the task', async (_where, take, untilDone) => {
     const google = fakeGoogle();
     const { bindings } = google;
     const creator = await addStaff();
@@ -693,7 +691,7 @@ describe('a file that someone took out of Drive by hand', () => {
 
     await expectTakenOut(await takeOut(creator, taskId, file.id, bindings));
     expect(await filesOf(creator, taskId)).toEqual([]);
-    await untilForgotten(file.id);
+    await untilDone(file.id);
   });
 });
 
@@ -718,7 +716,7 @@ describe('taking a file out', () => {
       before: VALUES,
       after: null,
     });
-    await untilForgotten(id);
+    await untilTrashed(id);
     expect(google.paths()).toEqual([expect.stringMatching(/ อยู่ต่อ\.pdf$/)]);
     // It is in the trash and not gone, and Google was asked once.
     expect([...google.files.values()].filter(({ trashed }) => trashed)).toHaveLength(1);
@@ -889,12 +887,14 @@ describe('a task with files', () => {
       ids.push((await attached(await attach(manager, taskId, { fileName, bindings }))).id);
     }
     await expectTakenOut(await takeOut(manager, taskId, ids[2]!, bindings));
-    await untilForgotten(ids[2]!);
+    await untilTrashed(ids[2]!);
 
     await expectTakenOut(await deleteTask(manager, taskId, bindings));
 
     await expectRefusal(await open(manager, taskId, ids[0]!, bindings), 404, 'TASK_NOT_FOUND');
-    await untilForgotten(...ids);
+    await untilForgotten(ids[0]!, ids[1]!);
+    // Left for the clean-up that comes after its 30 days.
+    await untilTrashed(ids[2]!);
     expect(google.paths()).toEqual([]);
     expect(trashingsOf(google)).toEqual(['PATCH', 'PATCH', 'PATCH']);
     expect((await historyOf('task', taskId)).at(-1)).toMatchObject({
@@ -1009,5 +1009,12 @@ describe('a task with files', () => {
       before: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: PDF.length },
       after: null,
     });
+
+    const path = `/api/tasks/${taskId}/attachments/${id}/restore`;
+    expect((await sendJson('POST', path, undefined, { cookie })).status).toBe(200);
+    const restoring = ['attachment.restore', 'task', taskId];
+    const all = [restoring, takingOut, attaching];
+    expect(await actionsOf(`/tasks/${taskId}`)).toEqual([restoring, takingOut, ...both]);
+    expect(await actionsOf(`?type=attachment&actor=${manager}`)).toEqual(all);
   });
 });

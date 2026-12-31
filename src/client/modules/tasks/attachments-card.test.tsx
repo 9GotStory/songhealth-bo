@@ -1,4 +1,4 @@
-import type { Attachment } from '@shared/schemas/attachments';
+import type { Attachment, RemovedAttachment } from '@shared/schemas/attachments';
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -47,6 +47,7 @@ const TASK: TaskDetails = {
   assignees: [],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
   attachments: [],
+  removedAttachments: [],
   updatedAt: '2026-12-14T03:20:00.000Z',
   actions: ['attach'],
 };
@@ -537,7 +538,7 @@ describe('opening a file', () => {
   ])(
     'marks %s that is no longer in Google Drive, which nobody can open again',
     async (_kind, file, opener) => {
-      const { user } = await open(
+      const { user, api } = await open(
         { attachments: [{ ...file, isRemovable: true }] },
         { [openingOf(file)]: errorAnswer(404, 'ATTACHMENT_NOT_IN_DRIVE') },
       );
@@ -558,6 +559,11 @@ describe('opening a file', () => {
       expect(
         screen.getByRole('group', { name: `เอา ${file.fileName} ออกจากงานนี้ รายการนี้จะหายจากงาน` }),
       ).toHaveFocus();
+
+      api[removalOf(file)] = () => new Response(null, { status: 204 });
+      await user.click(screen.getByRole('button', { name: 'เอาออก' }));
+      const said = await screen.findByText(`เอา ${file.fileName} ออกแล้ว`);
+      expect(said.closest('[role=status]')).not.toHaveTextContent('กู้คืน');
     },
   );
 
@@ -578,7 +584,7 @@ describe('taking a file out', () => {
     screen.queryByRole('button', { name: `เอาออก ${name}` });
   const confirm = () => screen.getByRole('button', { name: 'เอาออก' });
   const QUESTION =
-    'เอา วาระการประชุม.pdf ออกจากงานนี้ ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน';
+    'เอา วาระการประชุม.pdf ออกจากงานนี้ ไฟล์จะย้ายไปถังขยะของ Google Drive กู้คืนจากหน้านี้ได้ภายใน 30 วัน';
 
   it('is offered for the files that this person may take out, and asks first by name', async () => {
     const { user } = await open({ attachments: [PICTURE, AGENDA] });
@@ -613,6 +619,7 @@ describe('taking a file out', () => {
       '[role=status]',
     );
     expect(notice).toHaveFocus();
+    expect(notice).toHaveTextContent('กู้คืนได้จากรายการไฟล์ที่เอาออกด้านล่าง');
     expect(rowOf(AGENDA.fileName)).toBeUndefined();
     expect(card()).toHaveTextContent('9 จาก 10 ไฟล์');
     expect(attachButton()).toBeInTheDocument();
@@ -650,4 +657,160 @@ describe('taking a file out', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('เอา วาระการประชุม.pdf ออกไม่ได้');
     await waitFor(() => expect(card()).toHaveTextContent('ยังไม่มีไฟล์แนบ'));
   });
+});
+
+describe('the files that were taken out', () => {
+  const REMOVED: RemovedAttachment = {
+    id: 12,
+    fileName: AGENDA.fileName,
+    mimeType: 'application/pdf',
+    sizeBytes: 2049,
+    removedBy: 'นางตัวแทน ช่วยเหลือ',
+    // Already the next day in Thailand.
+    removedAt: '2026-12-31T18:30:00.000Z',
+    restorableUntil: '2027-01-30T18:30:00.000Z',
+  };
+  const OLDER: RemovedAttachment = {
+    ...REMOVED,
+    id: 9,
+    fileName: 'แผนผัง.jpg',
+    mimeType: 'image/jpeg',
+    removedBy: null,
+    removedAt: '2026-12-20T03:15:00.000Z',
+    restorableUntil: '2027-01-19T03:15:00.000Z',
+  };
+  const LAST: Attachment = { ...AGENDA, id: 13, fileName: 'สรุป.pdf' };
+  const FULL = 'งานนี้มีไฟล์ครบ 10 ไฟล์แล้ว เอาไฟล์อื่นออกก่อนจึงกู้คืนได้';
+
+  const RESTORING = 'POST /api/tasks/7/attachments/12/restore';
+  const heading = () => within(card()).queryByText(/^ไฟล์ที่เอาออก/);
+  const restoreButton = (name = REMOVED.fileName) =>
+    screen.getByRole('button', { name: `กู้คืน ${name}` });
+
+  async function openRemoved(
+    values: Partial<TaskDetails> = {},
+    answers: Parameters<typeof open>[1] = {},
+  ) {
+    const opened = await open({ removedAttachments: [REMOVED, OLDER], ...values }, answers);
+    await opened.user.click(heading()!);
+    return opened;
+  }
+
+  it('are not spoken of when none can come back', async () => {
+    await open({ attachments: [AGENDA] });
+    expect(heading()).not.toBeInTheDocument();
+  });
+
+  it('are folded under how many there are, and tell who, when and until when', async () => {
+    await open({ attachments: [PICTURE], removedAttachments: [REMOVED, OLDER] });
+    expect(heading()).toHaveTextContent('ไฟล์ที่เอาออก (2)');
+    expect(heading()!.closest('details')).not.toHaveAttribute('open');
+    // They take no place.
+    expect(card()).toHaveTextContent('1 จาก 10 ไฟล์');
+
+    await userEvent.click(heading()!);
+    expect(heading()!.closest('details')).toHaveAttribute('open');
+    const row = rowOf(REMOVED.fileName);
+    expect(row).toHaveTextContent('PDF · 3 KB');
+    expect(row).toHaveTextContent('นางตัวแทน ช่วยเหลือ เอาออกเมื่อ 1 มกราคม 2570 เวลา 01:30 น.');
+    expect(row).toHaveTextContent('กู้คืนได้ถึง 31 ม.ค. 2570');
+    // Only restoring it opens it.
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(row).getAllByRole('button')).toEqual([restoreButton()]);
+
+    const older = rowOf(OLDER.fileName);
+    expect(within(older).getByText('เอาออกเมื่อ 20 ธันวาคม 2569 เวลา 10:15 น.')).toBeInTheDocument();
+  });
+
+  it('come back to their place, and it says so', async () => {
+    let finish = () => {};
+    const { user, task } = await openRemoved(
+      { attachments: [PICTURE, LAST] },
+      {
+        [RESTORING]: () =>
+          new Promise<Response>((resolve) => {
+            finish = () => resolve(Response.json({ attachment: AGENDA }));
+          }),
+      },
+    );
+    await user.click(restoreButton());
+
+    const waiting = screen.getByRole('button', { name: `กำลังกู้คืน ${REMOVED.fileName}` });
+    expect(waiting).toHaveTextContent('กำลังกู้คืน…');
+    expect(waiting).toBeDisabled();
+    expect(restoreButton(OLDER.fileName)).toBeDisabled();
+    expect(screen.getByRole('button', { name: `เอาออก ${LAST.fileName}` })).toBeDisabled();
+
+    task.attachments = [PICTURE, AGENDA, LAST];
+    task.removedAttachments = [OLDER];
+    finish();
+    const said = await screen.findByText('กู้คืน วาระการประชุม.pdf แล้ว');
+    expect(said.closest('[role=status]')).toHaveFocus();
+    const names = within(card())
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('a, button, p')?.textContent);
+    expect(names).toEqual([PICTURE.fileName, AGENDA.fileName, LAST.fileName, OLDER.fileName]);
+    expect(within(rowOf(AGENDA.fileName)).getByRole('link')).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('ไฟล์ที่เอาออก (1)');
+    expect(screen.getByRole('button', { name: `เอาออก ${LAST.fileName}` })).toBeEnabled();
+  });
+
+  it('stay out of a full task, which says what to do first', async () => {
+    const attachments = Array.from({ length: 10 }, (_, id) => ({ ...LAST, id: id + 20 }));
+    await openRemoved({ attachments });
+    expect(within(card()).getByText(FULL)).toBeInTheDocument();
+    expect(restoreButton()).toBeDisabled();
+  });
+
+  it.each([
+    [
+      'is gone from Google Drive for good',
+      errorAnswer(404, 'ATTACHMENT_NOT_IN_DRIVE'),
+      'ไฟล์ถูกลบถาวรจาก Google Drive แล้ว',
+      { removedAttachments: [OLDER] },
+    ],
+    [
+      'cannot be reached in Google Drive',
+      errorAnswer(503, 'DRIVE_UNAVAILABLE'),
+      'ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin',
+      {},
+    ],
+    [
+      'was restored by someone else first',
+      errorAnswer(404, 'ATTACHMENT_NOT_FOUND'),
+      'ไม่พบไฟล์นี้ในรายการไฟล์ที่เอาออกแล้ว อาจมีคนกู้คืนไปก่อน หรือครบ 30 วันแล้ว',
+      { attachments: [AGENDA], removedAttachments: [OLDER] },
+    ],
+    [
+      'has no place any more',
+      errorAnswer(409, 'TOO_MANY_ATTACHMENTS'),
+      FULL,
+      { attachments: Array.from({ length: 10 }, (_, id) => ({ ...LAST, id: id + 20 })) },
+    ],
+    [
+      'belongs to a task that was cancelled',
+      errorAnswer(409, 'TASK_CANCELLED'),
+      'งานนี้ถูกยกเลิกแล้ว ต้องกู้งานกลับก่อน',
+      { status: 'cancelled', actions: [], removedAttachments: [] },
+    ],
+  ] satisfies [string, () => Response, string, Partial<TaskDetails>][])(
+    'say why one did not come back, and show the task as it is now: it %s',
+    async (_why, answer, advice, now) => {
+      const { user, task } = await openRemoved({}, { [RESTORING]: answer });
+      Object.assign(task, now);
+      await user.click(restoreButton());
+
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveTextContent('กู้คืน วาระการประชุม.pdf ไม่ได้');
+      expect(notice).toHaveTextContent(advice);
+      expect(notice).toHaveFocus();
+      const left = task.removedAttachments.length;
+      await waitFor(() =>
+        expect(heading()?.textContent).toBe(left > 0 ? `ไฟล์ที่เอาออก (${left})` : undefined),
+      );
+      if (task.attachments.length === 1) {
+        await waitFor(() => expect(within(rowOf(AGENDA.fileName)).getByRole('link')).toBeVisible());
+      }
+    },
+  );
 });

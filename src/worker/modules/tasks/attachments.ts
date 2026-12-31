@@ -9,7 +9,7 @@ import { waitUntil } from 'cloudflare:workers';
 import { driveFor } from '../../lib/drive';
 import { DriveUnavailable } from '../../lib/drive-unavailable';
 import { can } from '../permissions';
-import { moveToTrash } from './drive-trash';
+import { moveToTrash, settleInDrive } from './drive-trash';
 import { identifyFile } from './file-signature';
 import {
   countAttachments,
@@ -118,7 +118,7 @@ export async function attachFile(
 }
 
 /** For what a use of Drive threw. Anything but Drive itself is no refusal. */
-function driveRefusal(error: unknown): { refusal: 'DRIVE_UNAVAILABLE' } {
+export function driveRefusal(error: unknown): { refusal: 'DRIVE_UNAVAILABLE' } {
   if (error instanceof DriveUnavailable) {
     return { refusal: 'DRIVE_UNAVAILABLE' };
   }
@@ -180,20 +180,21 @@ export async function openInDrive(
   }
 }
 
-type RemovalRefusal = 'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'FORBIDDEN' | 'TASK_CANCELLED';
+export type RemovalRefusal =
+  'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'FORBIDDEN' | 'TASK_CANCELLED';
 
-/** The file, when this person may take it out of this Task as it is now. */
-async function findToRemove(
+/** What `find` gets, when this person may take that file out of this Task as it is now. */
+export async function findToRemove<Found extends StoredAttachmentRecord>(
   db: D1Database,
   taskId: number,
-  id: number,
   staff: StaffIdentity,
-): Promise<{ found: StoredAttachmentRecord } | { refusal: RemovalRefusal }> {
+  find: () => Promise<Found | null>,
+): Promise<{ found: Found } | { refusal: RemovalRefusal }> {
   const task = await findTask(db, taskId, draftReader(staff));
   if (!task) {
     return { refusal: 'TASK_NOT_FOUND' };
   }
-  const found = await findAttachment(db, taskId, id);
+  const found = await find();
   if (!found) {
     return { refusal: 'ATTACHMENT_NOT_FOUND' };
   }
@@ -211,16 +212,17 @@ export async function takeOutFile(
   id: number,
   staff: StaffIdentity,
 ): Promise<{ isRemoved: true } | { refusal: RemovalRefusal }> {
-  const result = await findToRemove(env.DB, taskId, id, staff);
+  const look = () => findToRemove(env.DB, taskId, staff, () => findAttachment(env.DB, taskId, id));
+  const result = await look();
   if ('refusal' in result) {
     return result;
   }
   const { found } = result;
   if (!(await removeAttachment(env.DB, taskId, found, staff.id))) {
     // The file or its Task has changed since the look at it.
-    const now = await findToRemove(env.DB, taskId, id, staff);
+    const now = await look();
     return 'refusal' in now ? now : { refusal: 'ATTACHMENT_NOT_FOUND' };
   }
-  waitUntil(moveToTrash(env, [{ id, driveFileId: found.driveFileId, wasStored: true }]));
+  waitUntil(settleInDrive(env, found));
   return { isRemoved: true };
 }

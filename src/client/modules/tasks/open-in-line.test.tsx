@@ -64,6 +64,7 @@ const TASK: TaskDetails = {
   assignees: [],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
   attachments: [PICTURE, AGENDA],
+  removedAttachments: [],
   updatedAt: '2026-12-14T03:20:00.000Z',
   actions: [],
 };

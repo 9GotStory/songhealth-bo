@@ -16,6 +16,8 @@ const files = new Map<string, Uint8Array<ArrayBuffer>>(
   ]),
 );
 
+const trash = new Set<string>();
+
 /** Stands in for Google Drive on a developer's machine. It forgets every other file when the server stops. */
 export const localDrive: Drive = {
   newFileId: () => Promise.resolve(`local-${crypto.randomUUID()}`),
@@ -26,6 +28,15 @@ export const localDrive: Drive = {
     }
     files.set(id, new Uint8Array(received));
   },
-  open: (id) => Promise.resolve(new Response(files.get(id)).body),
-  trash: (id) => Promise.resolve(files.delete(id)),
+  open: (id) => Promise.resolve(trash.has(id) ? null : new Response(files.get(id)).body),
+  trash(id) {
+    if (files.has(id)) {
+      trash.add(id);
+    }
+    return Promise.resolve(files.has(id));
+  },
+  untrash(id) {
+    trash.delete(id);
+    return Promise.resolve(files.has(id));
+  },
 };

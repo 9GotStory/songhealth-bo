@@ -69,6 +69,22 @@ export const attachmentSchema = attachmentValuesSchema.extend({
 
 export type Attachment = z.infer<typeof attachmentSchema>;
 
+/** For how long a file that was taken out of a Task can come back, as Drive keeps its trash. */
+export const ATTACHMENT_RESTORE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** One Removed Attachment, for someone who may bring it back. */
+export const removedAttachmentSchema = attachmentValuesSchema.extend({
+  id: z.number().int().positive(),
+  /** The name of the Staff who took it out. `null` when that was before the system kept it. */
+  removedBy: z.string().min(1).nullable(),
+  /** In UTC. */
+  removedAt: z.iso.datetime(),
+  /** In UTC. */
+  restorableUntil: z.iso.datetime(),
+});
+
+export type RemovedAttachment = z.infer<typeof removedAttachmentSchema>;
+
 export const attachmentResponseSchema = z.object({ attachment: attachmentSchema });
 
 /** How long an Attachment Link opens its file. */

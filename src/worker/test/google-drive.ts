@@ -29,6 +29,10 @@ type Trouble =
   | 'keepsQuietAfterUpload'
   /** No file goes to the trash. */
   | 'refusesTrash'
+  /** No file comes back from the trash. */
+  | 'refusesUntrash'
+  /** It answers as if all went well, and the file is still in the trash. */
+  | 'leavesInTrash'
   /** Nothing is answered at all. */
   | 'isSilent';
 
@@ -41,6 +45,12 @@ export interface FakeGoogle {
   trouble?: Trouble;
   /** Runs once a whole file has arrived, before Google says so. */
   onUpload?: () => Promise<void>;
+  /** Runs when a file is about to go to the trash. */
+  beforeTrash?: () => Promise<void>;
+  /** Runs once a file is in the trash, before Google says so. */
+  onTrash?: () => Promise<void>;
+  /** Runs once a file is out of the trash, before Google says so. */
+  onUntrash?: () => Promise<void>;
   /** Everything that must never leave the Worker. */
   secrets: () => string[];
   /** Files that are no folder and not in the trash, by their path. */
@@ -200,15 +210,25 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
         google.files.set(added, { ...folder, trashed: false });
         return Response.json({ id: added });
       }
-      case 'PATCH /drive/v3/files/:id':
+      case 'PATCH /drive/v3/files/:id': {
         if (!file) {
           return refusal(404, 'notFound');
         }
-        if (google.trouble === 'refusesTrash') {
+        const change = await request.json<Partial<DriveFile>>();
+        if (google.trouble === (change.trashed ? 'refusesTrash' : 'refusesUntrash')) {
           return refusal(500, 'internalError');
         }
-        Object.assign(file, await request.json<Partial<DriveFile>>());
-        return Response.json({ id, trashed: file.trashed });
+        if (google.trouble === 'leavesInTrash') {
+          return Response.json({ id, trashed: true });
+        }
+        if (change.trashed) {
+          await google.beforeTrash?.();
+        }
+        Object.assign(file, change);
+        const answer = Response.json({ id, trashed: file.trashed });
+        await (change.trashed ? google.onTrash : google.onUntrash)?.();
+        return answer;
+      }
       case 'GET /drive/v3/files/:id':
         if (id === 'generateIds') {
           return Response.json({ ids: [newId()] });
@@ -250,4 +270,20 @@ export function fakeGoogle({ appEnv = 'staging' }: { appEnv?: string } = {}): Fa
     return session ? takeUpload(request, session) : drive(request, url);
   });
   return google;
+}
+
+/** For a test in which something is meant to go wrong. */
+export const silenceErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+/** Runs `attempt` with every time limit at its end from the start. */
+export async function inNoTime<Result>(attempt: () => Promise<Result>) {
+  const { setTimeout } = globalThis;
+  const hurry = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((run: () => void) => setTimeout(run, 20)) as typeof setTimeout);
+  try {
+    return await attempt();
+  } finally {
+    hurry.mockRestore();
+  }
 }

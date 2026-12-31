@@ -32,6 +32,7 @@ const TASK: TaskDetails = {
   ],
   creator: { id: 2, name: 'นางสาวสมมติ ตั้งใจงาน' },
   attachments: [],
+  removedAttachments: [],
   updatedAt: '2026-12-14T03:20:00.000Z',
   actions: [],
 };

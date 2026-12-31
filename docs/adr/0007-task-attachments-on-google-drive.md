@@ -36,5 +36,5 @@ Not chosen: a plain link without `download`, which opened no file in the LINE ap
 - To replace the client secret or the refresh token, create a new client in the same project and delete the old client afterwards. Google's documents do not say whether the application still sees its files after the account's owner removes its access, so do not remove it (`docs/secret-rotation.md`).
 - The refresh token is a Worker secret and never reaches the browser. With `drive.file` it opens only the files this application created.
 - Images are reduced in the browser before upload, so Drive never holds the original.
-- Removing an Attachment or deleting its Task moves the file to Drive's trash.
+- Removing an Attachment or deleting its Task moves the file to Drive's trash. The system keeps the entry of a Removed Attachment and takes the file out of the trash when someone restores it within 30 days.
 - The weekly database export is stored in the same Drive folder.

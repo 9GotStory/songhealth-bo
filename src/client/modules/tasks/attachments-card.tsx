@@ -4,8 +4,10 @@ import {
   kindOfMimeType,
   type Attachment,
   type FileKind,
+  type RemovedAttachment,
 } from '@shared/schemas/attachments';
 import type { TaskDetails } from '@shared/schemas/tasks';
+import { onThaiClock } from '@shared/thai-time';
 import {
   FileImage,
   FileSpreadsheet,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ConfirmStep } from '@/components/confirm-step';
+import { Disclosure } from '@/components/disclosure';
 import { Notice } from '@/components/notice';
 import { PictureDialog } from '@/components/picture-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -26,12 +29,14 @@ import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
 import { LineCannotOpenError } from '@/lib/line';
+import { formatThaiMoment, formatThaiShortDate } from '@/lib/thai-date';
 import { useOpenLayer } from '@/lib/use-open-layer';
 import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFileError } from './picture-file';
 import {
   addressOfAttachment,
   isMissingInDrive,
   useCheckAttachment,
+  useRestoreFile,
   useSendFile,
   useTakeOutFile,
 } from './queries';
@@ -73,6 +78,17 @@ function reasonOf(error: unknown): string {
 
 const isDriveDown = (error: unknown) => hasErrorCode(error, 'DRIVE_UNAVAILABLE');
 
+const UNREACHABLE = 'ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin';
+const FULL_TO_RESTORE = `${FULL} เอาไฟล์อื่นออกก่อนจึงกู้คืนได้`;
+
+/** Where restoring a file has other words than the rest of the app. */
+const RESTORE_ADVICE: Partial<Record<string, string>> = {
+  DRIVE_UNAVAILABLE: UNREACHABLE,
+  ATTACHMENT_NOT_IN_DRIVE: 'ไฟล์ถูกลบถาวรจาก Google Drive แล้ว',
+  ATTACHMENT_NOT_FOUND: 'ไม่พบไฟล์นี้ในรายการไฟล์ที่เอาออกแล้ว อาจมีคนกู้คืนไปก่อน หรือครบ 30 วันแล้ว',
+  TOO_MANY_ATTACHMENTS: FULL_TO_RESTORE,
+};
+
 /** A file that was chosen here and is not in the Task yet. */
 interface OutgoingFile {
   id: number;
@@ -96,9 +112,9 @@ interface AttachmentsCardProps {
   task: TaskDetails;
 }
 
-/** The files of a Task, with a way to add more and to take them out (DESIGN.md "ไฟล์แนบ"). */
+/** The files of a Task, with a way to add more, take them out and bring them back (DESIGN.md "ไฟล์แนบ"). */
 export function AttachmentsCard({
-  task: { id: taskId, attachments, actions },
+  task: { id: taskId, attachments, removedAttachments, actions },
 }: AttachmentsCardProps) {
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -107,9 +123,12 @@ export function AttachmentsCard({
   const [outcome, setOutcome] = useState<Outcome>();
   const { mutateAsync } = useSendFile(taskId);
   const removal = useTakeOutFile(taskId);
+  const restoring = useRestoreFile(taskId);
 
   const mayAttach = actions.includes('attach');
   const taken = attachments.length + outgoing.filter(({ state }) => state === 'sending').length;
+
+  const isBusy = removal.isPending || restoring.isPending;
 
   const say = (words: Omit<Outcome, 'id'>) => setOutcome({ id: (nextId.current += 1), ...words });
   const focusTitle = () => document.getElementById(titleId)?.focus();
@@ -185,16 +204,39 @@ export function AttachmentsCard({
     focusTitle();
   };
 
-  const takeOut = (attachment: Attachment) => {
+  const takeOut = (attachment: Attachment, canComeBack: boolean) => {
     const { fileName } = attachment;
     setOutcome(undefined);
     removal.mutate(attachment, {
-      onSuccess: () => say({ tone: 'success', title: `เอา ${fileName} ออกแล้ว`, takesFocus: true }),
+      onSuccess: () =>
+        say({
+          tone: 'success',
+          title: `เอา ${fileName} ออกแล้ว`,
+          advice: canComeBack ? 'กู้คืนได้จากรายการไฟล์ที่เอาออกด้านล่าง' : undefined,
+          takesFocus: true,
+        }),
       onError: (error) =>
         say({
           tone: 'error',
           title: `เอา ${fileName} ออกไม่ได้`,
           advice: failureAdvice(error),
+          takesFocus: true,
+        }),
+    });
+  };
+
+  const restore = (removed: RemovedAttachment) => {
+    const { fileName } = removed;
+    setOutcome(undefined);
+    restoring.mutate(removed, {
+      onSuccess: () => say({ tone: 'success', title: `กู้คืน ${fileName} แล้ว`, takesFocus: true }),
+      onError: (error) =>
+        say({
+          tone: 'error',
+          title: `กู้คืน ${fileName} ไม่ได้`,
+          advice:
+            (error instanceof ApiError ? RESTORE_ADVICE[error.code] : undefined) ??
+            failureAdvice(error),
           takesFocus: true,
         }),
     });
@@ -249,8 +291,8 @@ export function AttachmentsCard({
                   )
                 }
                 isBeingTakenOut={removal.isPending && removal.variables.id === attachment.id}
-                isHeldBack={removal.isPending}
-                onTakeOut={() => takeOut(attachment)}
+                isHeldBack={isBusy}
+                onTakeOut={(canComeBack) => takeOut(attachment, canComeBack)}
               />
             ))}
             {outgoing.map((file) => (
@@ -293,6 +335,26 @@ export function AttachmentsCard({
           ) : (
             <p className="max-w-[65ch]">{FULL} เอาไฟล์อื่นออกก่อนจึงแนบเพิ่มได้</p>
           ))}
+        {removedAttachments.length > 0 && (
+          <div className="border-t pt-2">
+            <Disclosure summary={`ไฟล์ที่เอาออก (${removedAttachments.length})`}>
+              {taken >= ATTACHMENTS_PER_TASK && (
+                <p className="mt-1 mb-3 max-w-[65ch]">{FULL_TO_RESTORE}</p>
+              )}
+              <ul className="divide-y border-t">
+                {removedAttachments.map((removed) => (
+                  <RemovedFile
+                    key={removed.id}
+                    removed={removed}
+                    isBeingRestored={restoring.isPending && restoring.variables.id === removed.id}
+                    isHeldBack={isBusy || taken >= ATTACHMENTS_PER_TASK}
+                    onRestore={() => restore(removed)}
+                  />
+                ))}
+              </ul>
+            </Disclosure>
+          </div>
+        )}
       </Card>
     </section>
   );
@@ -301,7 +363,7 @@ export function AttachmentsCard({
 const DRIVE_DOWN = {
   tone: 'error',
   title: 'แนบและเปิดไฟล์ไม่ได้ในขณะนี้',
-  advice: 'ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin ส่วนอื่นของงานยังใช้ได้ตามปกติ',
+  advice: `${UNREACHABLE} ส่วนอื่นของงานยังใช้ได้ตามปกติ`,
 } as const;
 
 const LINE_CANNOT_OPEN =
@@ -311,6 +373,8 @@ interface FileRowProps {
   /** None for a file of a type that no Task takes. */
   kind?: FileKind;
   sizeBytes: number;
+  /** More about the file, under its type and size. */
+  details?: ReactNode;
   /** The name, which opens the file when it is in the Task. */
   name: ReactNode;
   state?: ReactNode;
@@ -325,6 +389,7 @@ interface FileRowProps {
 function FileRow({
   kind,
   sizeBytes,
+  details,
   name,
   state,
   isProblem,
@@ -345,6 +410,7 @@ function FileRow({
               {kind && `${FILE_KIND_LABELS[kind]} · `}
               {sizeInWords(sizeBytes)}
             </p>
+            {details}
             <p role={isProblem ? 'alert' : 'status'} className="text-15">
               {state}
             </p>
@@ -369,9 +435,10 @@ interface AttachedFileProps {
   /** The file could not be opened. */
   onFailure: (error: unknown) => void;
   isBeingTakenOut: boolean;
-  /** While this file or another one is being taken out. */
+  /** While any file is being taken out or restored. */
   isHeldBack: boolean;
-  onTakeOut: () => void;
+  /** `canComeBack` is `false` for a file that is known to be gone from Google Drive. */
+  onTakeOut: (canComeBack: boolean) => void;
 }
 
 function AttachedFile({
@@ -442,13 +509,13 @@ function AttachedFile({
             question={`เอา ${fileName} ออกจากงานนี้ ${
               isMissing
                 ? 'รายการนี้จะหายจากงาน'
-                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน'
+                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive กู้คืนจากหน้านี้ได้ภายใน 30 วัน'
             }`}
             cancelLabel="เก็บไฟล์ไว้"
             pendingLabel="กำลังเอาออก…"
             isPending={isBeingTakenOut}
             disabled={isHeldBack}
-            onConfirm={onTakeOut}
+            onConfirm={() => onTakeOut(!isMissing)}
           />
         )
       }
@@ -517,6 +584,51 @@ function download(address: string, fileName: string) {
   link.href = address;
   link.download = fileName;
   link.click();
+}
+
+interface RemovedFileProps {
+  removed: RemovedAttachment;
+  isBeingRestored: boolean;
+  /** While any file is being taken out or restored, or when the Task has no room. */
+  isHeldBack: boolean;
+  onRestore: () => void;
+}
+
+/** A Removed Attachment. Its name opens nothing, because the file is in the trash. */
+function RemovedFile({
+  removed: { fileName, mimeType, sizeBytes, removedBy, removedAt, restorableUntil },
+  isBeingRestored,
+  isHeldBack,
+  onRestore,
+}: RemovedFileProps) {
+  const lastDay = onThaiClock(Date.parse(restorableUntil)).slice(0, 10);
+
+  return (
+    <FileRow
+      kind={kindOfMimeType(mimeType)}
+      sizeBytes={sizeBytes}
+      name={<p className="flex min-h-11 items-center font-medium">{fileName}</p>}
+      details={
+        <>
+          <p className="text-14 text-text-secondary">
+            {removedBy && `${removedBy} `}เอาออกเมื่อ {formatThaiMoment(removedAt)}
+          </p>
+          <p className="text-15">กู้คืนได้ถึง {formatThaiShortDate(lastDay)}</p>
+        </>
+      }
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${isBeingRestored ? 'กำลังกู้คืน' : 'กู้คืน'} ${fileName}`}
+          disabled={isHeldBack}
+          onClick={onRestore}
+        >
+          {isBeingRestored ? 'กำลังกู้คืน…' : 'กู้คืน'}
+        </Button>
+      }
+    />
+  );
 }
 
 interface OutgoingRowProps {

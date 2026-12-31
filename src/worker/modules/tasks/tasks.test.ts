@@ -7,7 +7,7 @@ import {
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { historyLength, historyOf, withoutHistory } from '../../test/audit';
-import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
+import { errorCodeOf, expectRefusal, get, sendJson, signInAs } from '../../test/client';
 import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
@@ -320,6 +320,7 @@ describe('adding a task', () => {
       assignees: [],
       creator: { id: me, name: 'นายผู้เพิ่ม ทดสอบ' },
       attachments: [],
+      removedAttachments: [],
       actions: [],
     });
     expect(Math.abs(Date.parse(updatedAt) - started)).toBeLessThan(60_000);
@@ -468,10 +469,6 @@ async function changedTask(response: Response) {
   const answer = taskResponseSchema.parse(body);
   expect(body).toEqual(answer);
   return answer.task;
-}
-
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect({ status: response.status, code: await errorCodeOf(response) }).toEqual({ status, code });
 }
 
 /** What the form sends for this task when nothing in it was touched, with the version it was opened at. */

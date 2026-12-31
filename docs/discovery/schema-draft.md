@@ -1,7 +1,7 @@
 # ร่าง schema
 
 ร่างสำหรับทบทวน 8 ตารางของ spec ฉบับที่ 1 เป็น migration จริงแล้วใน `migrations/0001_staff_sign_in_audit.sql`
-และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` และ `task_attachments` ใน `0010_task_attachments.sql`
+และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` และ `task_attachments` ใน `0010_task_attachments.sql` กับ `0012_removed_attachments.sql`
 กับ `attachment_links` ใน `0011_attachment_links.sql`
 ส่วนที่เหลือยังเป็นร่าง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
 ไม่นับ `attachment_links` ซึ่งเพิ่มภายหลังตามข้อ 159
@@ -197,9 +197,13 @@ CREATE TABLE task_attachments (       -- รายการไฟล์แนบ
   uploaded_by_staff_id INTEGER NOT NULL REFERENCES staff(id),
   created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   removed_at           TEXT,                                              -- NULL = ยังใช้อยู่
+  removed_by_staff_id  INTEGER REFERENCES staff(id),                      -- NULL = ยังใช้อยู่ หรือไม่รู้ว่าใคร
+  trashed_at           TEXT CHECK (trashed_at IS NULL OR removed_at IS NOT NULL),   -- NULL = ยังไม่รู้ว่าอยู่ในถังขยะ
   CHECK (task_id IS NOT NULL OR removed_at IS NOT NULL)
 ) STRICT;
 CREATE INDEX task_attachments_by_task ON task_attachments(task_id) WHERE removed_at IS NULL;
+CREATE INDEX task_attachments_removed_by_task ON task_attachments(task_id, removed_at)
+  WHERE removed_at IS NOT NULL;
 
 CREATE TABLE attachment_links (       -- ลิงก์ชั่วคราวที่เปิดไฟล์แนบหนึ่งไฟล์โดยไม่ต้องล็อกอิน
   token_hash         TEXT    PRIMARY KEY CHECK (length(token_hash) = 64),   -- เก็บเฉพาะค่าแฮช
@@ -246,8 +250,12 @@ LIMIT 2001;   -- เพดาน 2,000 งานต่อคำขอ (ข้อ
 - **เลขของงานที่ลบแล้ว:** SQLite ให้เลขสูงสุดซ้ำเมื่อแถวนั้นถูกลบ งานใหม่จึงได้ประวัติของงานเก่าติดไปด้วย
   `deleted_tasks` จดเลขไว้ และการเพิ่มงานให้เลขที่สูงกว่าทุกเลขที่เคยใช้
   ถ้าลืม ฐานข้อมูลปฏิเสธการเพิ่ม (เพิ่มตอนทำ #64)
-- **ไฟล์แนบที่เอาออก:** ตั้ง `removed_at` ก่อน แล้วจึงย้ายไฟล์ลงถังขยะของ Drive เมื่อ Drive ตอบสำเร็จจึงลบแถว
-  ถ้า Drive ล้มเหลว แถวยังค้างอยู่และงานประจำวันลองใหม่ ไฟล์จึงไม่ค้างใน Drive โดยไม่มีใครรู้
+- **ไฟล์แนบที่เอาออก:** ตั้ง `removed_at` กับ `removed_by_staff_id` ก่อน แล้วจึงย้ายไฟล์ลงถังขยะของ Drive
+  เมื่อ Drive ตอบสำเร็จจึงตั้ง `trashed_at` แถวยังอยู่เพื่อให้กู้คืนได้ 30 วัน (ข้อ 173 ถึง 188)
+  ถ้า Drive ล้มเหลว `trashed_at` ยังว่างและงานประจำวันลองใหม่ ไฟล์จึงไม่ค้างใน Drive โดยไม่มีใครรู้
+  แถวที่กู้คืนไม่ได้ลบเมื่อไฟล์ลงถังขยะแล้ว คือไฟล์ของงานที่ลบและไฟล์ที่ส่งไม่สำเร็จ
+- **การกู้คืนไฟล์แนบ:** ล้าง `trashed_at` ก่อนขอไฟล์จาก Drive และแสดงไฟล์ในงานเฉพาะเมื่อ `trashed_at` ยังว่าง
+  ถ้าการย้ายลงถังขยะเบื้องหลังเสร็จระหว่างนั้น ช่องนี้จะมีค่าอีกครั้ง ระบบจึงรู้ว่าต้องขอไฟล์ใหม่
 - **ลบงานที่มีไฟล์แนบ:** ฐานข้อมูลไม่ยอมให้ลบงานที่ยังมีไฟล์ซึ่งไม่ได้ตั้ง `removed_at`
   โค้ดจึงต้องตั้งค่าไฟล์ทุกไฟล์ในคำสั่งชุดเดียวกับการลบงาน
 - **ลิงก์ชั่วคราวหายตาม session และไฟล์:** ลบ session หรือแถวของไฟล์แล้วลิงก์ถูกลบไปด้วย
