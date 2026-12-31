@@ -2,7 +2,9 @@
 
 ร่างสำหรับทบทวน 8 ตารางของ spec ฉบับที่ 1 เป็น migration จริงแล้วใน `migrations/0001_staff_sign_in_audit.sql`
 และ `tasks` กับ `task_assignees` ใน `migrations/0007_tasks.sql` กับ `0008_task_locations.sql` และ `task_attachments` ใน `0010_task_attachments.sql`
+กับ `attachment_links` ใน `0011_attachment_links.sql`
 ส่วนที่เหลือยังเป็นร่าง ทั้ง 4 กลุ่มและตารางบันทึกงานตามเวลาทบทวนกับเจ้าของระบบแล้ว รวม 23 ตาราง
+ไม่นับ `attachment_links` ซึ่งเพิ่มภายหลังตามข้อ 159
 กลุ่มที่เหลือร่างต่อจากผล grill ใน [decisions.md](decisions.md)
 
 ## หลักที่ใช้
@@ -198,6 +200,16 @@ CREATE TABLE task_attachments (       -- รายการไฟล์แนบ
   CHECK (task_id IS NOT NULL OR removed_at IS NOT NULL)
 ) STRICT;
 CREATE INDEX task_attachments_by_task ON task_attachments(task_id) WHERE removed_at IS NULL;
+
+CREATE TABLE attachment_links (       -- ลิงก์ชั่วคราวที่เปิดไฟล์แนบหนึ่งไฟล์โดยไม่ต้องล็อกอิน
+  token_hash         TEXT    PRIMARY KEY CHECK (length(token_hash) = 64),   -- เก็บเฉพาะค่าแฮช
+  session_token_hash TEXT    NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  attachment_id      INTEGER NOT NULL REFERENCES task_attachments(id) ON DELETE CASCADE,
+  expires_at         TEXT    NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE INDEX attachment_links_by_session    ON attachment_links(session_token_hash);
+CREATE INDEX attachment_links_by_attachment ON attachment_links(attachment_id);
+CREATE INDEX attachment_links_by_expiry     ON attachment_links(expires_at);
 ```
 
 คำสั่งดึงข้อมูลของ API สาธารณะ (ข้อ 42) ระบุช่องทีละช่องและกรองสถานะที่ฐานข้อมูล:
@@ -238,6 +250,9 @@ LIMIT 2001;   -- เพดาน 2,000 งานต่อคำขอ (ข้อ
   ถ้า Drive ล้มเหลว แถวยังค้างอยู่และงานประจำวันลองใหม่ ไฟล์จึงไม่ค้างใน Drive โดยไม่มีใครรู้
 - **ลบงานที่มีไฟล์แนบ:** ฐานข้อมูลไม่ยอมให้ลบงานที่ยังมีไฟล์ซึ่งไม่ได้ตั้ง `removed_at`
   โค้ดจึงต้องตั้งค่าไฟล์ทุกไฟล์ในคำสั่งชุดเดียวกับการลบงาน
+- **ลิงก์ชั่วคราวหายตาม session และไฟล์:** ลบ session หรือแถวของไฟล์แล้วลิงก์ถูกลบไปด้วย
+  ถ้าไม่ใช้ `ON DELETE CASCADE` ลิงก์ที่ยังอยู่จะทำให้ออกจากระบบ ถอนสิทธิ์ หรือเก็บกวาดไฟล์ไม่สำเร็จ
+  แถวที่หมดอายุลบเมื่อมีการขอลิงก์ใหม่ จึงไม่มีงานตามเวลาเพิ่ม (ข้อ 159 และ 164)
 - **เพดาน 10 ไฟล์ต่องานและชนิดไฟล์ที่รับ:** ตรวจในโค้ดตอนอัปโหลด (ข้อ 19)
 - **ดัชนี:** `tasks_by_end_date` ใช้กับการดึงเป็นช่วงเดือน และ `task_assignees_by_staff` ใช้กับ "งานของฉัน"
   และการตรวจงานชนวันลา

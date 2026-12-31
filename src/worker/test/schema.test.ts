@@ -349,6 +349,28 @@ describe('task_attachments', () => {
   });
 });
 
+describe('attachment_links', () => {
+  it('rejects a link stored without hashing', async () => {
+    const staffId = await addStaff();
+    const session = nextHash();
+    await addSession(staffId, session);
+    const file = await addAttachment({
+      taskId: await addTask({ startDate: '2027-03-10' }),
+      uploadedBy: staffId,
+    });
+    const addLink = (tokenHash: string) =>
+      run(
+        `INSERT INTO attachment_links (token_hash, session_token_hash, attachment_id, expires_at)
+         VALUES (?1, ?2, ?3, '2027-03-10T00:00:00.000Z')`,
+        tokenHash,
+        session,
+        file,
+      );
+    await expect(addLink('raw-token')).rejects.toThrow(/CHECK/);
+    await expect(addLink(nextHash())).resolves.toBeDefined();
+  });
+});
+
 describe('audit_log', () => {
   const addEntry = (entry: Record<string, unknown> = {}) => {
     const row = {

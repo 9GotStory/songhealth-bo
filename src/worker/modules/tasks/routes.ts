@@ -1,5 +1,9 @@
 import { zValidator } from '@hono/zod-validator';
-import { ATTACHMENT_MAX_BYTES, newAttachmentQuerySchema } from '@shared/schemas/attachments';
+import {
+  ATTACHMENT_LINKS_PATH,
+  ATTACHMENT_MAX_BYTES,
+  newAttachmentQuerySchema,
+} from '@shared/schemas/attachments';
 import { idParamSchema } from '@shared/schemas/staff';
 import {
   monthQuerySchema,
@@ -14,11 +18,14 @@ import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from '../../lib/app-env';
 import { fileHeaders } from '../../lib/file-headers';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
+import { makeAttachmentLink, openAttachmentLink } from './attachment-links';
 import { attachFile, openAttachment, takeOutFile } from './attachments';
+import { LINK_PAGE_HEADERS, linkPage } from './link-page';
 import { listLocations } from './repository';
 import { changeTaskStatus, createTask, editTask, readMonth, readTask, removeTask } from './service';
 
 const REFUSALS = {
+  UNAUTHENTICATED: { status: 401, message: 'Sign-in required' },
   TASK_NOT_FOUND: { status: 404, message: 'No such task' },
   ASSIGNEE_UNAVAILABLE: { status: 409, message: 'An assignee no longer works here' },
   FORBIDDEN: { status: 403, message: 'Not allowed for this staff' },
@@ -27,6 +34,7 @@ const REFUSALS = {
   STATUS_CHANGE_NOT_ALLOWED: { status: 409, message: 'The task cannot go to this status' },
   ATTACHMENT_NOT_FOUND: { status: 404, message: 'No such file in this task' },
   ATTACHMENT_NOT_IN_DRIVE: { status: 404, message: 'The file was taken out of Google Drive' },
+  ATTACHMENT_IS_PICTURE: { status: 409, message: 'A picture opens in the page itself' },
   TOO_MANY_ATTACHMENTS: { status: 409, message: 'The task has as many files as it can' },
   LENGTH_REQUIRED: { status: 411, message: 'The size of the file must be declared' },
   PAYLOAD_TOO_LARGE: {
@@ -53,6 +61,14 @@ export const tasksRoutes = new Hono<AppEnv>()
     return 'id' in result ? c.json(result, 201) : refuse(c, result.refusal);
   })
   .get('/locations', async (c) => c.json({ locations: await listLocations(c.env.DB) }))
+  // Opens without a session (`PUBLIC_ROUTES` in app.ts). A person sees the answer, so it is no JSON,
+  // not even for a token that no link could have: it is only hashed, and then gives the same page.
+  .get('/attachment-links/:token', async (c) => {
+    const result = await openAttachmentLink(c.env, c.req.param('token'));
+    return 'failure' in result
+      ? c.html(linkPage(result.failure), result.failure === 'ended' ? 404 : 503, LINK_PAGE_HEADERS)
+      : c.body(result.content, 200, fileHeaders(result.attachment));
+  })
   .get('/:id', zValidator('param', idParamSchema, rejectInvalid), async (c) => {
     const task = await readTask(c.env.DB, c.req.valid('param').id, c.get('staff'));
     return task ? c.json({ task }) : refuse(c, 'TASK_NOT_FOUND');
@@ -136,6 +152,18 @@ export const tasksRoutes = new Hono<AppEnv>()
         return refuse(c, result.refusal);
       }
       return c.body(result.content, 200, fileHeaders(result.attachment));
+    },
+  )
+  .post(
+    '/:id/attachments/:attachmentId/links',
+    zValidator('param', attachmentParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, attachmentId } = c.req.valid('param');
+      const asker = { staff: c.get('staff'), sessionHash: c.get('sessionHash') };
+      const result = await makeAttachmentLink(c.env, id, attachmentId, asker);
+      return 'refusal' in result
+        ? refuse(c, result.refusal)
+        : c.json({ path: ATTACHMENT_LINKS_PATH + result.token }, 201);
     },
   )
   .delete(

@@ -71,6 +71,17 @@ export type Attachment = z.infer<typeof attachmentSchema>;
 
 export const attachmentResponseSchema = z.object({ attachment: attachmentSchema });
 
+/** How long an Attachment Link opens its file. */
+export const ATTACHMENT_LINK_MS = 5 * 60 * 1000;
+
+/** Every Attachment Link starts with this. The rest is its token. */
+export const ATTACHMENT_LINKS_PATH = '/api/tasks/attachment-links/';
+
+/** A new Attachment Link: an address of this system that opens one file without a session. */
+export const attachmentLinkResponseSchema = z.object({
+  path: z.string().startsWith(ATTACHMENT_LINKS_PATH),
+});
+
 /** From the address of an upload, whose body is the file itself. */
 export const newAttachmentQuerySchema = z.object({
   fileName: z

@@ -430,3 +430,53 @@ export async function forgetAttachment(db: D1Database, id: number): Promise<void
     .bind(id)
     .run();
 }
+
+interface AttachmentLinkRow {
+  tokenHash: string;
+  sessionHash: string;
+  attachmentId: number;
+  expiresAt: Date;
+}
+
+/**
+ * Adds a link, and forgets every one that has expired. Returns whether it was added. It is not when the
+ * file was taken out meanwhile.
+ */
+export async function addAttachmentLink(
+  db: D1Database,
+  { tokenHash, sessionHash, attachmentId, expiresAt }: AttachmentLinkRow,
+  now: Date,
+): Promise<boolean> {
+  const [, added] = await db.batch([
+    db.prepare('DELETE FROM attachment_links WHERE expires_at <= ?1').bind(now.toISOString()),
+    db
+      .prepare(
+        `INSERT INTO attachment_links (token_hash, session_token_hash, attachment_id, expires_at)
+         SELECT ?1, ?2, id, ?4 FROM task_attachments WHERE id = ?3 AND removed_at IS NULL`,
+      )
+      .bind(tokenHash, sessionHash, attachmentId, expiresAt.toISOString()),
+  ]);
+  return (added?.meta.changes ?? 0) > 0;
+}
+
+interface FoundAttachmentLink {
+  sessionHash: string;
+  attachmentId: number;
+  taskId: number;
+}
+
+/** Returns `null` when there is no such link, it has expired, or its Task is deleted. */
+export async function findAttachmentLink(
+  db: D1Database,
+  tokenHash: string,
+  now: Date,
+): Promise<FoundAttachmentLink | null> {
+  return db
+    .prepare(
+      `SELECT session_token_hash AS sessionHash, attachment_id AS attachmentId, task_id AS taskId
+         FROM attachment_links JOIN task_attachments ON task_attachments.id = attachment_id
+        WHERE token_hash = ?1 AND expires_at > ?2 AND task_id IS NOT NULL`,
+    )
+    .bind(tokenHash, now.toISOString())
+    .first<FoundAttachmentLink>();
+}

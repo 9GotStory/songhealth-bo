@@ -1,4 +1,8 @@
-import { attachmentResponseSchema, type Attachment } from '@shared/schemas/attachments';
+import {
+  attachmentLinkResponseSchema,
+  attachmentResponseSchema,
+  type Attachment,
+} from '@shared/schemas/attachments';
 import {
   STATUS_AFTER,
   locationListResponseSchema,
@@ -18,6 +22,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { apiClient, apiErrorFrom, hasErrorCode, parseApiResponse } from '@/lib/api';
+import { startLineWindow, type LineWindow } from '@/lib/line';
+import { lineConfigQueryOptions } from '../auth';
 import { staffDirectoryQueryOptions } from '../staff';
 import { readyToSend } from './picture-file';
 
@@ -268,6 +274,55 @@ export function useCheckAttachment(taskId: number) {
       }
       // The headers are enough.
       await response.body?.cancel();
+    },
+  });
+}
+
+/**
+ * Starts LIFF behind the page while `isNeeded`, once for as long as the page is open. Returns a way to
+ * wait for it, which starts it again if it did not start.
+ */
+export function useLineWindow(isNeeded: boolean): () => Promise<LineWindow> {
+  const queryClient = useQueryClient();
+  const queryKey = ['line-window'] as const;
+  const { refetch } = useQuery({
+    queryKey,
+    enabled: isNeeded,
+    // Nothing that happens to a Task makes LIFF start again.
+    staleTime: 'static',
+    gcTime: Infinity,
+    queryFn: async () => {
+      const { liffId } = await queryClient.fetchQuery(lineConfigQueryOptions);
+      return startLineWindow(liffId);
+    },
+  });
+
+  return async () => {
+    // As it is now, not as it was when the page was last drawn.
+    const known = queryClient.getQueryData<LineWindow>(queryKey);
+    if (known?.hasStarted) {
+      return known;
+    }
+    const result = await refetch({ cancelRefetch: false, throwOnError: true });
+    return result.data!;
+  };
+}
+
+/**
+ * Gets an Attachment Link, for a browser that holds no session, and waits until LINE can open it. Fails
+ * as opening the file would.
+ */
+export function useLinkForOutside(taskId: number, lineWindow: () => Promise<LineWindow>) {
+  return useMutation({
+    mutationFn: async (attachment: Attachment) => {
+      const response = await apiClient.api.tasks[':id'].attachments[':attachmentId'].links.$post({
+        param: attachmentParam(taskId, attachment),
+      });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+      const { path } = parseApiResponse(attachmentLinkResponseSchema, await response.json());
+      return { path, line: await lineWindow() };
     },
   });
 }

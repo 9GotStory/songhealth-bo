@@ -1,7 +1,9 @@
+import type { StaffIdentity } from '@shared/schemas/staff';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../../lib/app-env';
+import { hashToken, newToken } from '../../lib/token';
 import { findActiveStaff } from '../staff';
 import { addSession, deleteSession, findSessionStaffId } from './repository';
 
@@ -17,14 +19,6 @@ const cookieOptions = {
   sameSite: 'Strict',
 } as const;
 
-const toHex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-
-async function hashToken(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return toHex(new Uint8Array(digest));
-}
-
 /**
  * Signs a Staff in on this browser. The caller has already established who they are, and passes the
  * LINE account when that is how. Returns `false` when that account is no longer bound to them.
@@ -34,7 +28,7 @@ export async function startSession(
   staffId: number,
   lineUserId: string | null = null,
 ): Promise<boolean> {
-  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const token = newToken();
   const createdAt = new Date();
   const session = {
     tokenHash: await hashToken(token),
@@ -57,17 +51,28 @@ export async function endSession(c: Context<AppEnv>): Promise<void> {
   }
 }
 
+/**
+ * Who a session belongs to now. `null` once it has ended, for whatever reason. `sessionHash` is what
+ * routes get as `c.get('sessionHash')`.
+ */
+export async function findStaffOfSession(
+  db: D1Database,
+  sessionHash: string,
+): Promise<StaffIdentity | null> {
+  const staffId = await findSessionStaffId(db, sessionHash, new Date());
+  return staffId === null ? null : findActiveStaff(db, staffId);
+}
+
 /** Lets a request through only with a live session, and gives routes its Staff as `c.get('staff')`. */
 export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE, 'host');
-  const staffId = token
-    ? await findSessionStaffId(c.env.DB, await hashToken(token), new Date())
-    : null;
-  const staff = staffId === null ? null : await findActiveStaff(c.env.DB, staffId);
-  if (!staff) {
+  const sessionHash = token && (await hashToken(token));
+  const staff = sessionHash ? await findStaffOfSession(c.env.DB, sessionHash) : null;
+  if (!sessionHash || !staff) {
     return c.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign-in required' } }, 401);
   }
 
   c.set('staff', staff);
+  c.set('sessionHash', sessionHash);
   return next();
 });

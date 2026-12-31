@@ -19,7 +19,7 @@ describe('API behavior shared by every module', () => {
       'POST /api/auth/line/binding-requests/withdraw',
       'GET /api/auth/local/staff',
       'POST /api/auth/local/sign-in',
-      'GET /api/open-trial/public-files/:kind',
+      'GET /api/tasks/attachment-links/:token',
     ];
     // `ALL` entries are middleware. Every other entry is a route that a client can call.
     const routes = app.routes.filter(({ method }) => method !== 'ALL');

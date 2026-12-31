@@ -9,16 +9,18 @@
 
 ## ค่าลับที่ระบบใช้
 
-| ค่าลับ                     | ใช้ทำอะไร                         | ที่มา                               | ที่เก็บ                         |
-| ------------------------ | -------------------------------- | --------------------------------- | ---------------------------- |
-| `CLOUDFLARE_API_TOKEN`   | GitHub Actions ใช้ deploy Staging | หน้า API Tokens ของ Cloudflare     | GitHub Environment `staging` |
-| `GOOGLE_CLIENT_ID`       | บอก Google ว่าเป็นแอปของระบบนี้      | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker               |
-| `GOOGLE_CLIENT_SECRET`   | ใช้คู่กับ Client ID                  | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker               |
-| `GOOGLE_REFRESH_TOKEN`   | เปิดไฟล์แนบใน Google Drive         | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker               |
-| `GOOGLE_DRIVE_FOLDER_ID` | บอกโฟลเดอร์ที่เก็บไฟล์แนบ             | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker               |
-| session ของบุคลากร        | จำการล็อกอิน 7 วัน                  | ระบบสุ่มให้ ฐานข้อมูลเก็บเฉพาะค่าแฮช     | cookie ในเบราว์เซอร์ของแต่ละคน  |
+| ค่าลับ                     | ใช้ทำอะไร                             | ที่มา                               | ที่เก็บ                              |
+| ------------------------ | ------------------------------------ | --------------------------------- | --------------------------------- |
+| `CLOUDFLARE_API_TOKEN`   | GitHub Actions ใช้ deploy Staging     | หน้า API Tokens ของ Cloudflare     | GitHub Environment `staging`      |
+| `GOOGLE_CLIENT_ID`       | บอก Google ว่าเป็นแอปของระบบนี้          | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker                    |
+| `GOOGLE_CLIENT_SECRET`   | ใช้คู่กับ Client ID                      | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker                    |
+| `GOOGLE_REFRESH_TOKEN`   | เปิดไฟล์แนบใน Google Drive             | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker                    |
+| `GOOGLE_DRIVE_FOLDER_ID` | บอกโฟลเดอร์ที่เก็บไฟล์แนบ                 | `./scripts/setup-google-drive.sh` | ค่าลับของ Worker                    |
+| session ของบุคลากร        | จำการล็อกอิน 7 วัน                      | ระบบสุ่มให้ ฐานข้อมูลเก็บเฉพาะค่าแฮช     | cookie ในเบราว์เซอร์ของแต่ละคน       |
+| ลิงก์ชั่วคราวของไฟล์แนบ       | เปิดไฟล์แนบหนึ่งไฟล์ได้ 5 นาทีโดยไม่ต้องล็อกอิน | ระบบสุ่มให้ ฐานข้อมูลเก็บเฉพาะค่าแฮช     | ประวัติของเบราว์เซอร์ในเครื่องของคนที่เปิด |
 
 - **ค่าลับของ Worker:** งานที่เพิ่ม `bindings.secret()` ใน `cloudflare.config.ts` ต้องเพิ่มแถวในตารางนี้พร้อมวิธีออกค่าใหม่
+- **ลิงก์ชั่วคราวของไฟล์แนบ:** ไม่ต้องออกค่าใหม่ ลิงก์ใช้ไม่ได้เองใน 5 นาที ถ้าต้องการให้ใช้ไม่ได้ทันที ให้คนที่ขอออกจากระบบ หรือทำตามหัวข้อ session ของบุคลากร
 - **Client ID และรหัสโฟลเดอร์ของ Google:** ใช้เข้าระบบไม่ได้ด้วยตัวเอง แต่เก็บเป็นค่าลับเพราะ repo เป็นสาธารณะ (ข้อ 139) ถ้าหลุดเฉพาะสองค่านี้ ไม่ต้องขอ token ใหม่
 - **ไม่ใช่ค่าลับ จึงไม่ต้องเปลี่ยน:** รหัสฐานข้อมูล D1, `CLOUDFLARE_ACCOUNT_ID`, `APP_URL`, Channel ID และ LIFF ID ค่าเหล่านี้ใช้เข้าระบบไม่ได้ถ้าไม่มี token
 - **Channel secret ของ LINE:** ระบบนี้ไม่ได้ใช้และไม่ได้เก็บ ถ้ารั่ว ให้ออกค่าใหม่ในแท็บ Basic settings ของช่องทางนั้น โดยไม่ต้องแก้อะไรในระบบนี้

@@ -10,7 +10,7 @@ import {
   Plus,
   Users,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell, type MenuItem, type MenuSection } from '@/components/app-shell';
 import { SYSTEM_NAME } from '@/components/brand';
@@ -19,6 +19,7 @@ import { Notice } from '@/components/notice';
 import { LoadError } from '@/components/states';
 import { failureAdvice } from '@/lib/api';
 import { focusOnMount } from '@/lib/focus';
+import { keepLineHandover } from '@/lib/line';
 import { HistoryPage } from '@/modules/audit/history-page';
 import { LineBindingCard } from '@/modules/auth/line-binding-card';
 import { useSession, useSignOut } from '@/modules/auth/queries';
@@ -28,7 +29,6 @@ import { CategoryPages } from '@/modules/staff/category-pages';
 import { DirectoryPage } from '@/modules/staff/directory-page';
 import { ProfilePage } from '@/modules/staff/profile-page';
 import { StaffPages } from '@/modules/staff/staff-pages';
-import { OPEN_TRIAL_PATH, OpenTrialPage } from '@/modules/open-trial/open-trial-page';
 import { EditTaskPage } from '@/modules/tasks/edit-task-page';
 import { useOpenedFrom } from '@/modules/tasks/schedule-address';
 import { SchedulePage } from '@/modules/tasks/schedule-page';
@@ -43,6 +43,9 @@ const DesignSample = import.meta.env.DEV
   : null;
 
 export function App() {
+  // While rendering for the first time, because the first page may lead to another at once.
+  useState(keepLineHandover);
+
   return (
     <Routes>
       {DesignSample && (
@@ -195,7 +198,7 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
       {/* Keyed by path so navigating away from a crashed page clears the fallback. */}
       <ErrorBoundary key={pathname}>
         <Routes>
-          <Route path="/" element={<FirstPage />} />
+          <Route path="/" element={<Navigate to="/tasks" replace />} />
           <Route path="/tasks" element={<SchedulePage viewerId={staff.id} />} />
           <Route path="/tasks/:id" element={<TaskPage showsHistory={readsHistory} />} />
           <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
@@ -219,20 +222,9 @@ function SignedInOffice({ staff }: { staff: StaffIdentity }) {
               )
             }
           />
-          <Route path={OPEN_TRIAL_PATH} element={<OpenTrialPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </ErrorBoundary>
     </AppShell>
   );
-}
-
-/**
- * LINE opens a link to a page of the system at `/`, with that page in `liff.state`. Signing in leads
- * there, but someone who is signed in already needs this. It keeps what LIFF reads after the `#`.
- */
-function FirstPage() {
-  const { search, hash } = useLocation();
-  const isForTrial = new URLSearchParams(search).get('liff.state') === OPEN_TRIAL_PATH;
-  return <Navigate to={isForTrial ? { pathname: OPEN_TRIAL_PATH, hash } : '/tasks'} replace />;
 }

@@ -6,5 +6,7 @@ export interface AppEnv {
   Variables: {
     /** Who is signed in. Not set on the routes that `app.ts` declares public. */
     staff: StaffIdentity;
+    /** Names their session without opening it. Set together with `staff`. */
+    sessionHash: string;
   };
 }

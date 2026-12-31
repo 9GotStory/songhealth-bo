@@ -10,6 +10,7 @@ const state = {
   /** Loads the page again, at the address that the window has by then. */
   reload: () => {},
   init: async (): Promise<void> => {},
+  hasStarted: false,
 };
 
 const leaves = () => new Promise<never>(() => {});
@@ -45,33 +46,46 @@ export const liff = {
     if (state.inClient && state.idToken === null) {
       await leaves();
     }
+    state.hasStarted = true;
   }),
   isInClient: () => state.inClient,
   isLoggedIn: () => state.idToken !== null,
   getIDToken: () => state.idToken,
-  openWindow: vi.fn<(params: { url: string; external?: boolean }) => void>(),
+  openWindow: vi.fn<(params: { url: string; external?: boolean }) => void>(() => {
+    if (!state.hasStarted) {
+      throw new Error('LIFF has not started');
+    }
+  }),
   login: vi.fn<(config: { redirectUri: string }) => void>(),
   logout: vi.fn(() => {
     state.idToken = null;
   }),
 };
 
-const LINE_APP = 'Mozilla/5.0 (Linux; Android 16) Mobile Safari/537.36 Line/15.21.0 LIFF';
+const LINE_APPS = {
+  android: 'Mozilla/5.0 (Linux; Android 16) Mobile Safari/537.36 Line/15.21.0 LIFF',
+  iphone:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/15.21.0 LIFF',
+};
+type Phone = keyof typeof LINE_APPS;
 
 /** The page is open inside the LINE app, where LIFF gets a token without asking. */
-export function openedInLine(idToken: string) {
+export function openedInLine(idToken: string, phone: Phone = 'android') {
   state.inClient = true;
   state.idToken = idToken;
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APP);
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APPS[phone]);
 }
 
 /**
  * The LINE app has just opened the page at `path`. It hands the tokens over in the address, and LIFF
  * holds nothing yet. Without them, starting LIFF would take the person to LINE and back.
  */
-export function openedByLine(path: string, { handsOver = true }: { handsOver?: boolean } = {}) {
+export function openedByLine(
+  path: string,
+  { handsOver = true, phone = 'android' }: { handsOver?: boolean; phone?: Phone } = {},
+) {
   state.inClient = true;
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APP);
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINE_APPS[phone]);
   const tokens = '#access_token=secret-access&feature_token=secret-feature&id_token=secret-id';
   window.history.replaceState(null, '', path + (handsOver ? tokens : ''));
 }
@@ -127,6 +141,7 @@ export function resetLiff() {
     tokenForCode: null,
     reload: () => {},
     init: async () => {},
+    hasStarted: false,
   });
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/');
