@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -22,9 +22,13 @@ const chosen = () =>
     .getAllByRole('listitem')
     .map((row) => row.querySelector('p')?.textContent);
 
+const sheetIsGone = () =>
+  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
 async function pickDate(user: User, name: string, day: RegExp) {
   await user.click(dateButton(name));
   await user.click(within(screen.getByRole('grid')).getByRole('button', { name: day }));
+  await sheetIsGone();
 }
 
 describe('sample task form', () => {
@@ -66,13 +70,13 @@ describe('sample task form', () => {
     await user.click(screen.getByRole('button', { name: 'เดือนถัดไป' }));
     await user.click(screen.getByRole('button', { name: /^จันทร์ 4 มกราคม 2570/ }));
 
-    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    await sheetIsGone();
     expect(start).toHaveAccessibleName('วันเริ่ม จันทร์ 4 มกราคม 2570');
     expect(start).toHaveFocus();
 
     await user.click(start);
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    await sheetIsGone();
     expect(start).toHaveFocus();
   });
 

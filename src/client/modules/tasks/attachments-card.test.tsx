@@ -90,7 +90,9 @@ async function open(
     [
       '/tasks?month=2027-03',
       page,
-      ...(openPicture ? [{ ...page, state: { ...page.state, picture: openPicture.id } }] : []),
+      ...(openPicture
+        ? [{ ...page, state: { ...page.state, layer: `picture-${openPicture.id}` } }]
+        : []),
     ],
   );
   await screen.findByRole('heading', { level: 1, name: task.title });
