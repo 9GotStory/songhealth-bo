@@ -35,7 +35,7 @@ export function PictureDialog({ name, src, openerRef, onClose, onError }: Pictur
       onOpen={() => closeRef.current?.focus()}
       onClose={onClose}
       isBeside={isBeside}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(60rem,calc(100vw-2rem))] flex-col rounded-28 border border-transparent bg-surface-base p-4 text-text-primary shadow-lift backdrop:bg-brand-dark/50 open:flex sm:p-5"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(60rem,calc(100vw-2rem))] flex-col rounded-28 p-4 open:flex sm:p-5"
     >
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 pb-3">
         {/* A very long name in very large text scrolls, or it would leave the picture no room. */}

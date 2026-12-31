@@ -7,6 +7,7 @@ import { Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
+import { sheetIsGone } from '@/test/sheet';
 import { EditTaskPage } from './edit-task-page';
 import { TaskFormPage } from './task-form-page';
 import { TaskPage } from './task-page';
@@ -72,16 +73,19 @@ const address = () => screen.getByRole('status', { name: 'ที่อยู่'
 /** Stands in for the button of the browser or the phone, which a modal does not cover. */
 function WayBack() {
   const navigate = useNavigate();
-  return <button onClick={() => void navigate(-1)}>ย้อนกลับ</button>;
+  return (
+    <>
+      <button onClick={() => void navigate(-1)}>ย้อนกลับ</button>
+      <button onClick={() => void navigate(1)}>ไปข้างหน้า</button>
+    </>
+  );
 }
 // Without moving the focus, as the real one.
 const goBack = () => fireEvent.click(screen.getByText('ย้อนกลับ'));
+const goForward = () => fireEvent.click(screen.getByText('ไปข้างหน้า'));
 
 /** A tap beside a sheet closes it only once it cannot be the second of the two that opened it. */
 const pastDoubleTap = () => new Promise((resolve) => setTimeout(resolve, 550));
-
-const sheetIsGone = () =>
-  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
 /** Opens the form. `sent` holds the body of each request to save. */
 async function openForm(
@@ -478,6 +482,44 @@ describe('the hours', () => {
     await user.clear(field('เวลาเริ่ม'));
     await user.click(button('บันทึกและยืนยัน'));
     await waitFor(() => expect(sent).toMatchObject([{ startTime: null }]));
+  });
+});
+
+describe('a sheet', () => {
+  it('stays for the second tap of a double tap, which would land on the page under it', async () => {
+    const { user } = await openForm();
+    await titleField();
+    await user.click(dateButton('วันเริ่ม'));
+    await user.click(screen.getByRole('button', { name: /^พฤหัสบดี 31 ธันวาคม 2569/ }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await sheetIsGone();
+
+    await user.click(button('เลือกเวลาเริ่มจากรายการ'));
+    await user.click(screen.getByRole('option', { name: '23:30' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await sheetIsGone();
+  });
+
+  it('does not open while the task is being saved, or the way back would lead to an empty form', async () => {
+    const { user } = await openForm({ [ADD]: () => new Promise<never>(() => undefined) });
+    await fillRequired(user);
+    await user.click(button('บันทึกและยืนยัน'));
+
+    expect(dateButton('วันเริ่ม')).toBeDisabled();
+    expect(dateButton('วันสิ้นสุด')).toBeDisabled();
+    expect(button('เลือกเวลาเริ่มจากรายการ')).toBeDisabled();
+    expect(button('เลือกเวลาสิ้นสุดจากรายการ')).toBeDisabled();
+  });
+
+  it('is not there again on the way forward from the saved task', async () => {
+    const { user } = await openForm();
+    await fillRequired(user);
+    await user.click(button('บันทึกและยืนยัน'));
+    await waitFor(() => expect(address()).not.toBe('/new-task'));
+
+    goForward();
+    await titleField();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

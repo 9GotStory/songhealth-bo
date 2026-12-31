@@ -1,4 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { cn } from '@/lib/utils';
 
 /** A second tap that comes sooner may belong to the one that opened the modal. */
 const DOUBLE_TAP_MS = 500;
@@ -15,6 +16,7 @@ interface ModalProps {
   onClose: () => void;
   /** Whether a tap there is one beside what the modal holds, which closes it. */
   isBeside: (target: EventTarget | null) => boolean;
+  /** Its place, its size and its corners. */
   className: string;
   children: ReactNode;
 }
@@ -70,7 +72,10 @@ export function Modal({
           currentTarget.close();
         }
       }}
-      className={className}
+      className={cn(
+        'border border-transparent bg-surface-base text-text-primary shadow-lift backdrop:bg-brand-dark/50',
+        className,
+      )}
     >
       {children}
     </dialog>

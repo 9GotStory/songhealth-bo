@@ -341,6 +341,7 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
               onChange={(startDate) => change({ startDate })}
               today={today}
               error={problems.startDate}
+              disabled={save.isPending}
             />
             <p role="status" className="text-15 not-empty:mt-1">
               {values.startDate &&
@@ -357,6 +358,7 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
             near={values.startDate}
             hint="เว้นไว้ถ้าเป็นงานวันเดียว"
             error={problems.endDate}
+            disabled={save.isPending}
             optional
           />
           <div className="grid gap-6 sm:grid-cols-2">
@@ -367,6 +369,7 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
               onChange={(startTime) => change({ startTime })}
               hint="แบบ 24 ชั่วโมง เช่น 09:00 เว้นไว้ถ้าเป็นงานทั้งวัน"
               error={problems.startTime}
+              disabled={save.isPending}
             />
             <TimeField
               label="เวลาสิ้นสุด"
@@ -376,6 +379,7 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
               after={values.startTime}
               hint="แบบ 24 ชั่วโมง เช่น 13:30 เว้นไว้ถ้ายังไม่รู้"
               error={problems.endTime}
+              disabled={save.isPending}
             />
           </div>
         </section>

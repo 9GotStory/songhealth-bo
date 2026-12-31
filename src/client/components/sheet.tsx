@@ -28,7 +28,7 @@ export function Sheet({ ref, title, openerRef, onOpen, onClose, children }: Shee
       onClose={onClose}
       // All of the sheet belongs to what is in it, so only the page around it is left.
       isBeside={(target) => target === ref.current}
-      className="mx-auto mt-auto mb-0 max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-28 border border-transparent bg-surface-base p-0 text-text-primary shadow-lift backdrop:bg-brand-dark/50 sm:my-auto sm:rounded-28"
+      className="mx-auto mt-auto mb-0 max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-28 p-0 sm:my-auto sm:rounded-28"
     >
       <div className="px-[min(1rem,5vw)] pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 pl-1">

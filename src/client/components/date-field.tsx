@@ -7,13 +7,13 @@ import { Sheet } from '@/components/sheet';
 import { Button } from '@/components/ui/button';
 import { controlClass } from '@/components/ui/input';
 import { monthOf } from '@/lib/calendar-date';
+import { closeAfterChoice } from '@/lib/close-after-choice';
 import { formatThaiDay } from '@/lib/thai-date';
-import { useOpenLayer } from '@/lib/use-open-layer';
+import { useOpenSheet } from '@/lib/use-open-layer';
 import { cn } from '@/lib/utils';
 
 interface DateFieldProps {
   label: string;
-  /** Different from that of every other field on the page. */
   name: string;
   /** As `2026-12-28`, or empty while none is chosen. */
   value: string;
@@ -23,6 +23,8 @@ interface DateFieldProps {
   near?: string;
   hint?: string;
   error?: string;
+  /** Holds back the sheet, while what is in the form is being saved. */
+  disabled?: boolean;
   /** Marks the field as one that may stay empty, and lets the date be taken out again. */
   optional?: boolean;
 }
@@ -40,9 +42,10 @@ export function DateField({
   near,
   hint,
   error,
+  disabled,
   optional,
 }: DateFieldProps) {
-  const sheet = useOpenLayer(name);
+  const sheet = useOpenSheet();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const shown = value ? formatThaiDay(value) : 'ยังไม่เลือก';
 
@@ -55,13 +58,14 @@ export function DateField({
             id={id}
             type="button"
             name={name}
+            disabled={disabled}
             // The label alone would hide the date from a screen reader.
             aria-label={`${label} ${shown}`}
             aria-describedby={describedBy}
             aria-haspopup="dialog"
             className={cn(
               controlClass,
-              'flex cursor-pointer items-center justify-between gap-2 px-[min(1rem,5vw)] py-2 text-left',
+              'flex cursor-pointer items-center justify-between disabled:cursor-not-allowed gap-2 px-[min(1rem,5vw)] py-2 text-left',
               !value && 'text-text-secondary',
               error && 'border-status-error',
             )}
@@ -133,7 +137,7 @@ function DateSheet({ title, value, opensAt, today, openerRef, onChoose, onClose 
         dayRef={dayRef}
         onSelect={(date) => {
           onChoose(date);
-          sheetRef.current?.close();
+          closeAfterChoice(sheetRef);
         }}
       />
     </Sheet>

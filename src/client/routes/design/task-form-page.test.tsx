@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
 import { renderWithProviders } from '@/test/render';
+import { sheetIsGone } from '@/test/sheet';
 // The app loads this page on demand. Loaded here first, a busy machine cannot make a test time out.
 import './design-sample';
 
@@ -21,9 +22,6 @@ const chosen = () =>
   within(screen.getByRole('list', { name: 'ผู้รับผิดชอบที่เลือก' }))
     .getAllByRole('listitem')
     .map((row) => row.querySelector('p')?.textContent);
-
-const sheetIsGone = () =>
-  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
 async function pickDate(user: User, name: string, day: RegExp) {
   await user.click(dateButton(name));

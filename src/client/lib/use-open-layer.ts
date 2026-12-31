@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 /**
@@ -19,4 +20,13 @@ export function useOpenLayer(name: string) {
     /** Only while it is open, or it would leave the page. */
     close: () => void navigate(-1),
   };
+}
+
+/**
+ * The same for a sheet of a form. It is not open again when the form is, such as on the way forward
+ * from what was saved, where it would lie over empty fields.
+ */
+export function useOpenSheet() {
+  const [name] = useState(() => `sheet-${Math.random()}`);
+  return useOpenLayer(name);
 }

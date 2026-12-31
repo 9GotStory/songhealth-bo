@@ -4,7 +4,8 @@ import { FormField } from '@/components/form-field';
 import { Sheet } from '@/components/sheet';
 import { Input } from '@/components/ui/input';
 import { readClockTime } from '@/lib/clock-time';
-import { useOpenLayer } from '@/lib/use-open-layer';
+import { closeAfterChoice } from '@/lib/close-after-choice';
+import { useOpenSheet } from '@/lib/use-open-layer';
 import { cn } from '@/lib/utils';
 
 /** Every half hour of a day, from `00:00` to `23:30`. */
@@ -27,7 +28,6 @@ const STEPS: Record<string, number> = {
 
 interface TimeFieldProps {
   label: string;
-  /** Different from that of every other field on the page. */
   name: string;
   /** As it was typed. It becomes `09:30` on leaving the field, unless it is no time. */
   value: string;
@@ -36,14 +36,25 @@ interface TimeFieldProps {
   after?: string;
   hint: string;
   error?: string;
+  /** Holds back the sheet, while what is in the form is being saved. */
+  disabled?: boolean;
 }
 
 /**
  * A time of day in 24 hours, typed or chosen from a list of every half hour. The browser's time field
  * would follow the device, which may have 12 hours. No field of this kind is required.
  */
-export function TimeField({ label, name, value, onChange, after, hint, error }: TimeFieldProps) {
-  const sheet = useOpenLayer(name);
+export function TimeField({
+  label,
+  name,
+  value,
+  onChange,
+  after,
+  hint,
+  error,
+  disabled,
+}: TimeFieldProps) {
+  const sheet = useOpenSheet();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const title = `เลือก${label}`;
 
@@ -67,9 +78,10 @@ export function TimeField({ label, name, value, onChange, after, hint, error }: 
             <button
               ref={buttonRef}
               type="button"
+              disabled={disabled}
               aria-label={`${title}จากรายการ`}
               aria-haspopup="dialog"
-              className="absolute inset-y-0 right-0 flex w-[min(3.25rem,20vw)] cursor-pointer items-center justify-center rounded-14 text-brand-dark -outline-offset-3 hover:bg-surface-soft motion-safe:transition-colors"
+              className="absolute inset-y-0 right-0 flex w-[min(3.25rem,20vw)] cursor-pointer items-center justify-center rounded-14 text-brand-dark -outline-offset-3 hover:bg-surface-soft disabled:cursor-not-allowed disabled:bg-transparent disabled:text-text-secondary motion-safe:transition-colors"
               onClick={sheet.open}
             >
               <Clock aria-hidden="true" className="size-5" />
@@ -175,7 +187,7 @@ function TimeSheet({ title, value, after, openerRef, onChoose, onClose }: TimeSh
             onFocus={() => setReached(time)}
             onClick={() => {
               onChoose(time);
-              sheetRef.current?.close();
+              closeAfterChoice(sheetRef);
             }}
           >
             {time}
