@@ -21,6 +21,7 @@ Read `GLOSSARY.md`, `CODING_STANDARDS.md`, and `docs/adr/` before making archite
 - `docs/agent-workflow.md` — Read-on-demand proportional execution workflow, 3-tier UI overlay, and optional Global Skills bootstrap guide.
 - `docs/modules.md` — How to add a `Module`: layout, rules, and steps.
 - `docs/deployment.md` — Promoting a `Base Template` into a `Connected Project`.
+- `docs/public-api.md` — The manual of the `Public API` for whoever builds a website on it; update it with every change to `/api/public/`, where `v1` may gain fields but never lose or redefine one.
 - `docs/admin-recovery.md` — How the System Owner sets the first admin and recovers access.
 - `docs/secret-rotation.md` — What the System Owner does when a secret may have leaked; add every new secret to its table.
 - `docs/recipes/` — Optional how-tos for a `Connected Project` (sign-in, scheduled jobs, D1 backup); read on demand and do not apply them to the `Base Template`.

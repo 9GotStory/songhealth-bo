@@ -37,7 +37,7 @@ case 'staging':
     'staging',
     { name: 'songhealth-bo-db-staging', id: '<your-staging-d1-id>' },
     { channelId: '<your-staging-channel-id>', liffId: '<your-staging-liff-id>' },
-    { namespace: '2701' },
+    { signIn: '2701', publicApi: '2704' },
   );
 case 'prod':
   return worker(
@@ -45,7 +45,7 @@ case 'prod':
     'production',
     { name: 'songhealth-bo-db-production', id: '<your-production-d1-id>' },
     { channelId: '<your-production-channel-id>', liffId: '<your-production-liff-id>' },
-    { namespace: '2702' },
+    { signIn: '2702', publicApi: '2705' },
   );
 ```
 

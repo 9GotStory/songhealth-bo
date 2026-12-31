@@ -3,6 +3,7 @@ import {
   ATTACHMENTS_PER_TASK,
   type AttachmentValues,
 } from '@shared/schemas/attachments';
+import { PUBLIC_TASKS_MAX, type PublicMonths, type PublicTask } from '@shared/schemas/public-api';
 import {
   deletedTaskSchema,
   TASKS_PER_MONTH,
@@ -79,6 +80,33 @@ export async function listTasksOfMonth(
     .all<RowOf<ScheduledTaskRecord>>();
 
   return results.map(readRow);
+}
+
+/**
+ * What the Public View shows of these months, and one Task more than an answer holds, which tells
+ * whether there are more. A column is public only when this query names it, so it shares nothing with
+ * the queries for Staff.
+ */
+export async function listPublicTasks(
+  db: D1Database,
+  { from, to }: PublicMonths,
+): Promise<PublicTask[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT public_id AS id, title,
+              start_date AS startDate, end_date AS endDate,
+              start_time AS startTime, end_time AS endTime,
+              nullif(location, '') AS location
+         FROM tasks
+        WHERE status = 'confirmed'
+          AND end_date >= ?1 || '-01' AND start_date <= ?2 || '-31'
+        -- A bare id would be the public one, which is random.
+        ORDER BY start_date, start_time IS NULL, start_time, tasks.id
+        LIMIT ?3`,
+    )
+    .bind(from, to, PUBLIC_TASKS_MAX + 1)
+    .all<PublicTask>();
+  return results;
 }
 
 /** Returns `null` for a draft that this reader may not see, as for a Task that does not exist. */

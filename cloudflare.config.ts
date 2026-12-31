@@ -18,15 +18,14 @@ const noGoogleDrive = {
   GOOGLE_DRIVE_FOLDER_ID: bindings.text('not-used-locally'),
 };
 
-// Every mode shares this configuration except for its name, APP_ENV, database, LINE channel, sign-in
-// limiter and Google Drive. Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values
-// of `staging`.
+// Every mode shares this configuration except for its name, APP_ENV, database, LINE channel, limiters and
+// Google Drive. Select a mode with `--mode`. `scripts/setup-staging.sh` fills in the values of `staging`.
 function worker(
   name: string,
   appEnv: string,
   database: { name: string; id: string },
   line: { channelId: string; liffId: string },
-  signInLimiter: { namespace: string },
+  limiters: { signIn: string; publicApi: string },
   drive: typeof googleDrive | typeof noGoogleDrive,
 ) {
   return {
@@ -47,10 +46,14 @@ function worker(
         LINE_LOGIN_CHANNEL_ID: bindings.text(line.channelId),
         LINE_LIFF_ID: bindings.text(line.liffId),
         // Counted roughly, and separately in each Cloudflare location. Workers of one account that name
-        // the same namespace share its count, so each environment has its own.
+        // the same namespace share its count, so each limiter has its own in each environment.
         SIGN_IN_LIMITER: bindings.rateLimit({
-          namespace: signInLimiter.namespace,
+          namespace: limiters.signIn,
           simple: { limit: 30, period: 60 },
+        }),
+        PUBLIC_API_LIMITER: bindings.rateLimit({
+          namespace: limiters.publicApi,
+          simple: { limit: 60, period: 60 },
         }),
         ...drive,
       },
@@ -69,7 +72,7 @@ export default defineConfig((ctx) => {
           channelId: '2013469838',
           liffId: '2013469838-BIP0DnJG',
         },
-        { namespace: '2701' },
+        { signIn: '2701', publicApi: '2704' },
         googleDrive,
       );
     // Named `prod` because Vite builds default to `production`, which must stay local.
@@ -83,7 +86,7 @@ export default defineConfig((ctx) => {
           channelId: 'REPLACE_WITH_PRODUCTION_LINE_CHANNEL_ID',
           liffId: 'REPLACE_WITH_PRODUCTION_LIFF_ID',
         },
-        { namespace: '2702' },
+        { signIn: '2702', publicApi: '2705' },
         googleDrive,
       );
     case undefined: // cf workers types
@@ -96,7 +99,7 @@ export default defineConfig((ctx) => {
         { name: 'app-db-local', id: '00000000-0000-4000-8000-000000000000' },
         // LINE sign-in does not run on a developer's machine.
         { channelId: 'not-used-locally', liffId: 'not-used-locally' },
-        { namespace: '2700' },
+        { signIn: '2700', publicApi: '2703' },
         noGoogleDrive,
       );
     default:

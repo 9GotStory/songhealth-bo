@@ -1,4 +1,5 @@
 import { ATTACHMENT_RESTORE_MS, type RemovedAttachment } from '@shared/schemas/attachments';
+import { PUBLIC_TASKS_MAX, type PublicMonths, type PublicTasks } from '@shared/schemas/public-api';
 import type { StaffIdentity } from '@shared/schemas/staff';
 import {
   problemsOfDays,
@@ -26,6 +27,7 @@ import {
   deleteTask,
   findTask,
   listAttachments,
+  listPublicTasks,
   listRemovedAttachments,
   listTasksOfMonth,
   saveTask,
@@ -57,6 +59,12 @@ function actionsFor(staff: StaffIdentity, { status, creatorId }: TaskRecord): Ta
     ...(can(staff, 'delete', task) ? (['delete'] as const) : []),
     ...(can(staff, 'attach', task) && status !== 'cancelled' ? (['attach'] as const) : []),
   ];
+}
+
+/** The Public View of these months. */
+export async function readPublicTasks(db: D1Database, months: PublicMonths): Promise<PublicTasks> {
+  const found = await listPublicTasks(db, months);
+  return { tasks: found.slice(0, PUBLIC_TASKS_MAX), isCut: found.length > PUBLIC_TASKS_MAX };
 }
 
 /** One month of the Schedule, with the drafts that this Staff may see. */
