@@ -46,7 +46,8 @@
       <h2>Google Drive Access</h2>
       <p>
         The application uses Google Drive API to create, read and move to the trash the files that
-        staff attach to tasks, and to create the folders that hold them. It requests only the
+        staff attach to tasks, to take them out of the trash when staff restore them, and to create
+        the folders that hold them. It requests only the
         <code>drive.file</code> scope, which limits access to files created by or opened with the
         application. It cannot access other files in Google Drive.
       </p>
@@ -82,6 +83,12 @@
       <p>
         A file is kept until it is removed from its task or the task is deleted. It then moves to
         the trash of Google Drive, which deletes it permanently after 30 days.
+      </p>
+      <p>
+        For 30 days after a file is removed from its task, staff who may remove it can restore it
+        from the trash. For this, the application keeps an entry with the name, type and size of the
+        file, who attached it, who removed it and when. The entry stays in the application's
+        database after the file has moved to the trash.
       </p>
       <h2>Revoking Access</h2>
       <p>

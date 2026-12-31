@@ -234,6 +234,16 @@ export function googleDrive(settings: Settings): Drive {
     }
   }
 
+  /** Returns `false` when there is no such file. */
+  async function setTrashed(id: string, trashed: boolean): Promise<boolean> {
+    const request = { method: 'PATCH', ...asJson({ trashed }) };
+    const isTrashed = await askAboutFile(`${id}?fields=trashed`, request, readTrashed);
+    if (isTrashed === !trashed) {
+      throw new Error('Google Drive left the file where it was');
+    }
+    return isTrashed !== null;
+  }
+
   return {
     newFileId: () =>
       orUnavailable('give an id for a new file', async () => {
@@ -254,15 +264,9 @@ export function googleDrive(settings: Settings): Drive {
           : null;
       }),
 
-    trash: (id) =>
-      orUnavailable('move a file to the trash', async () => {
-        const request = { method: 'PATCH', ...asJson({ trashed: true }) };
-        const isTrashed = await askAboutFile(`${id}?fields=trashed`, request, readTrashed);
-        if (isTrashed === false) {
-          throw new Error('Google Drive left the file where it was');
-        }
-        return isTrashed !== null;
-      }),
+    trash: (id) => orUnavailable('move a file to the trash', () => setTrashed(id, true)),
+
+    untrash: (id) => orUnavailable('take a file out of the trash', () => setTrashed(id, false)),
   };
 }
 

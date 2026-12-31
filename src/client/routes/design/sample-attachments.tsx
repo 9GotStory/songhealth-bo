@@ -10,16 +10,22 @@ import {
 import { useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useSearchParams } from 'react-router';
 import { ConfirmStep } from '@/components/confirm-step';
+import { Disclosure } from '@/components/disclosure';
 import { Notice } from '@/components/notice';
 import { PictureDialog } from '@/components/picture-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { onThaiClock } from '@shared/thai-time';
 import { focusOnMount } from '@/lib/focus';
+import { formatThaiMoment, formatThaiShortDate } from '@/lib/thai-date';
 import {
   EVERY_FILE_STATE,
   ME,
+  REMOVED_FILES,
+  staffOf,
   type FileKind,
+  type RemovedSample,
   type SampleFile,
   type SendingSample,
 } from './sample-tasks';
@@ -72,6 +78,14 @@ const VILLAGE_MAP = drawing(
 // How long the samples pretend that sending takes.
 const SENDING_MS = 1500;
 const CHECKING_MS = 800;
+const RESTORING_MS = 1500;
+
+const DAYS_TO_RESTORE = 30;
+// The samples stand still on this day.
+const REMOVED_JUST_NOW = '2026-12-16T03:00:00.000Z';
+
+/** The samples that open with files already taken out. */
+const REMOVED_VARIANTS = ['removed', 'full', 'gone', 'unreachable'];
 
 /** Where the samples of the LINE app are opened. In `broken`, LINE cannot open the phone's browser. */
 const LINE_VARIANTS = ['android', 'iphone', 'broken'] as const;
@@ -103,10 +117,17 @@ export function SampleAttachments({
   // Clear of every id in the samples.
   const nextId = useRef(100);
   const [sending, setSending] = useState(variant === 'all' ? EVERY_FILE_STATE.sending : []);
-  const [done, setDone] = useState<{ message: string; takesFocus: boolean }>();
+  const [done, setDone] = useState<Outcome>();
+  const [removed, setRemoved] = useState<RemovedSample[]>(
+    REMOVED_VARIANTS.includes(variant ?? '') ? REMOVED_FILES : [],
+  );
+  const [restoringId, setRestoringId] = useState<number>();
 
   const taken = files.length + sending.filter(({ state }) => state === 'sending').length;
   const mayAttach = mayChange && !isCancelled;
+  const restorable = mayAttach
+    ? removed.filter(({ attachedBy }) => isManager || attachedBy === ME)
+    : [];
   /** How often a file was tried in vain. The sample opens after the first time. */
   const [tries, setTries] = useState(0);
 
@@ -183,6 +204,50 @@ export function SampleAttachments({
     document.getElementById(titleId)?.focus();
   };
 
+  const takeOut = (file: SampleFile) => {
+    onFilesChange((current) => current.filter((other) => other !== file));
+    if (!file.isMissing) {
+      setRemoved((current) => [
+        { ...file, removedBy: ME, removedAt: REMOVED_JUST_NOW },
+        ...current,
+      ]);
+    }
+    setDone({
+      message: `เอา ${file.name} ออกแล้ว`,
+      advice: file.isMissing ? undefined : 'กู้คืนได้จากรายการไฟล์ที่เอาออกด้านล่าง',
+      takesFocus: true,
+    });
+  };
+
+  const restore = (file: RemovedSample) => {
+    setDone(undefined);
+    setRestoringId(file.id);
+    setTimeout(() => {
+      setRestoringId(undefined);
+      if (isDown || variant === 'unreachable') {
+        setDone({
+          isError: true,
+          message: `กู้คืน ${file.name} ไม่ได้`,
+          advice: 'ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin',
+          takesFocus: true,
+        });
+        return;
+      }
+      setRemoved((current) => current.filter((other) => other.id !== file.id));
+      if (variant === 'gone') {
+        setDone({
+          isError: true,
+          message: `กู้คืน ${file.name} ไม่ได้`,
+          advice: 'ไฟล์ถูกลบถาวรจาก Google Drive แล้ว',
+          takesFocus: true,
+        });
+        return;
+      }
+      onFilesChange((current) => [...current, file].toSorted((one, other) => one.id - other.id));
+      setDone({ message: `กู้คืน ${file.name} แล้ว`, takesFocus: true });
+    }, RESTORING_MS);
+  };
+
   return (
     <section aria-labelledby={titleId} className="mt-6">
       <Card className="space-y-4 p-5 sm:p-7">
@@ -215,9 +280,11 @@ export function SampleAttachments({
           <Notice
             key={done.message}
             ref={done.takesFocus ? focusOnMount : undefined}
-            tone="success"
+            tone={done.isError ? 'error' : 'success'}
             title={done.message}
-          />
+          >
+            {done.advice}
+          </Notice>
         )}
         {files.length + sending.length === 0 ? (
           <p className="text-text-secondary">ยังไม่มีไฟล์แนบ</p>
@@ -231,10 +298,8 @@ export function SampleAttachments({
                 inLine={inLine}
                 onUnopened={() => setUnopened(file.name)}
                 mayRemove={mayAttach && (isManager || file.attachedBy === ME)}
-                onRemove={() => {
-                  onFilesChange((current) => current.filter((other) => other !== file));
-                  setDone({ message: `เอา ${file.name} ออกแล้ว`, takesFocus: true });
-                }}
+                isHeldBack={restoringId !== undefined}
+                onRemove={() => takeOut(file)}
               />
             ))}
             {sending.map((file) => (
@@ -280,8 +345,79 @@ export function SampleAttachments({
             )}
           </div>
         )}
+        {restorable.length > 0 && (
+          <div className="border-t pt-2">
+            <Disclosure summary={`ไฟล์ที่เอาออก (${restorable.length})`}>
+              {taken >= MOST_FILES && (
+                <p className="mt-1 mb-3 max-w-[65ch]">{FULL} เอาไฟล์อื่นออกก่อนจึงกู้คืนได้</p>
+              )}
+              <ul className="divide-y border-t">
+                {restorable.map((file) => (
+                  <RemovedFile
+                    key={file.id}
+                    file={file}
+                    isBeingRestored={restoringId === file.id}
+                    isHeldBack={restoringId !== undefined || taken >= MOST_FILES}
+                    onRestore={() => restore(file)}
+                  />
+                ))}
+              </ul>
+            </Disclosure>
+          </div>
+        )}
       </Card>
     </section>
+  );
+}
+
+/** What the card has to say about the last thing that was done in it. */
+interface Outcome {
+  message: string;
+  advice?: string;
+  isError?: boolean;
+  takesFocus: boolean;
+}
+
+const lastDayToRestore = (removedAt: string) =>
+  onThaiClock(Date.parse(removedAt) + DAYS_TO_RESTORE * 24 * 60 * 60 * 1000).slice(0, 10);
+
+function RemovedFile({
+  file: { name, kind, bytes, removedBy, removedAt },
+  isBeingRestored,
+  isHeldBack,
+  onRestore,
+}: {
+  file: RemovedSample;
+  isBeingRestored: boolean;
+  /** While a file is being restored, or when the task has no room. */
+  isHeldBack: boolean;
+  onRestore: () => void;
+}) {
+  return (
+    <FileRow
+      kind={kind}
+      name={<p className="flex min-h-11 items-center font-medium">{name}</p>}
+      about={`${KINDS[kind].label} · ${sizeOf(bytes)}`}
+      state={
+        <>
+          <p className="text-14 text-text-secondary">
+            {removedBy && `${staffOf(removedBy)?.name} `}เอาออกเมื่อ {formatThaiMoment(removedAt)}
+          </p>
+          <p className="text-15">กู้คืนได้ถึง {formatThaiShortDate(lastDayToRestore(removedAt))}</p>
+        </>
+      }
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${isBeingRestored ? 'กำลังกู้คืน' : 'กู้คืน'} ${name}`}
+          disabled={isHeldBack}
+          onClick={onRestore}
+        >
+          {isBeingRestored ? 'กำลังกู้คืน…' : 'กู้คืน'}
+        </Button>
+      }
+    />
   );
 }
 
@@ -325,6 +461,7 @@ function AttachedFile({
   inLine,
   onUnopened,
   mayRemove,
+  isHeldBack,
   onRemove,
 }: {
   file: SampleFile;
@@ -333,6 +470,8 @@ function AttachedFile({
   inLine?: LineVariant;
   onUnopened: () => void;
   mayRemove: boolean;
+  /** While a file is being restored. */
+  isHeldBack: boolean;
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -425,12 +564,12 @@ function AttachedFile({
             question={`เอา ${name} ออกจากงานนี้ ${
               isMissing
                 ? 'รายการนี้จะหายจากงาน'
-                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive ซึ่งกู้คืนได้ภายใน 30 วัน'
+                : 'ไฟล์จะย้ายไปถังขยะของ Google Drive กู้คืนจากหน้านี้ได้ภายใน 30 วัน'
             }`}
             cancelLabel="เก็บไฟล์ไว้"
             pendingLabel="กำลังเอาออก…"
             isPending={false}
-            disabled={false}
+            disabled={isHeldBack}
             onConfirm={onRemove}
           />
         )

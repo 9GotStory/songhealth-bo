@@ -236,10 +236,21 @@ export function describeChange(change: Change, names: Names): ChangeInWords {
         const { fileName = '' } = change.after ?? change.before ?? {};
         // The name of the file in Drive starts with this number too.
         const task = `งานเลขที่ ${change.entityId}`;
-        const isNew = change.action === 'attachment.create';
         return {
-          title: isNew ? `แนบไฟล์ ${fileName} ใน${task}` : `เอาไฟล์ ${fileName} ออกจาก${task}`,
-          titleOnItemPage: isNew ? `แนบไฟล์ ${fileName}` : `เอาไฟล์ ${fileName} ออก`,
+          ...{
+            'attachment.create': {
+              title: `แนบไฟล์ ${fileName} ใน${task}`,
+              titleOnItemPage: `แนบไฟล์ ${fileName}`,
+            },
+            'attachment.delete': {
+              title: `เอาไฟล์ ${fileName} ออกจาก${task}`,
+              titleOnItemPage: `เอาไฟล์ ${fileName} ออก`,
+            },
+            'attachment.restore': {
+              title: `กู้คืนไฟล์ ${fileName} ใน${task}`,
+              titleOnItemPage: `กู้คืนไฟล์ ${fileName}`,
+            },
+          }[change.action],
           values: changedValues<Omit<AttachmentValues, 'fileName'>>(
             FILE_FIELDS,
             change.before,

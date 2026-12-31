@@ -19,6 +19,7 @@ import type { AppEnv } from '../../lib/app-env';
 import { fileHeaders } from '../../lib/file-headers';
 import { answerInvalid, rejectInvalid } from '../../lib/validation';
 import { makeAttachmentLink, openAttachmentLink } from './attachment-links';
+import { restoreFile } from './attachment-restore';
 import { attachFile, openAttachment, takeOutFile } from './attachments';
 import { LINK_PAGE_HEADERS, linkPage } from './link-page';
 import { listLocations } from './repository';
@@ -164,6 +165,18 @@ export const tasksRoutes = new Hono<AppEnv>()
       return 'refusal' in result
         ? refuse(c, result.refusal)
         : c.json({ path: ATTACHMENT_LINKS_PATH + result.token }, 201);
+    },
+  )
+  .post(
+    '/:id/attachments/:attachmentId/restore',
+    zValidator('param', attachmentParamSchema, rejectInvalid),
+    async (c) => {
+      const { id, attachmentId } = c.req.valid('param');
+      const restoring = restoreFile(c.env, id, attachmentId, c.get('staff'));
+      // Someone who closes the page halfway must not leave the file between the trash and the Task.
+      waitUntil(restoring.catch(() => undefined));
+      const result = await restoring;
+      return 'refusal' in result ? refuse(c, result.refusal) : c.json(result);
     },
   )
   .delete(

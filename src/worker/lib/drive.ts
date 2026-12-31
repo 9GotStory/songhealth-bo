@@ -26,6 +26,11 @@ export interface Drive {
   open(id: string): Promise<ReadableStream | null>;
   /** Moves a file to the trash. Returns `false` when there is no such file. Nothing deletes one for good. */
   trash(id: string): Promise<boolean>;
+  /**
+   * Takes a file out of the trash, which one that is not there also counts as. Returns `false` when there
+   * is no such file.
+   */
+  untrash(id: string): Promise<boolean>;
 }
 
 /** The only way to a file. A developer's machine keeps files in memory, and nowhere else does. */

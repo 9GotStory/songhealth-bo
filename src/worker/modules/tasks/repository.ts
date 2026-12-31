@@ -1,4 +1,8 @@
-import { ATTACHMENTS_PER_TASK, type AttachmentValues } from '@shared/schemas/attachments';
+import {
+  ATTACHMENT_RESTORE_MS,
+  ATTACHMENTS_PER_TASK,
+  type AttachmentValues,
+} from '@shared/schemas/attachments';
 import {
   deletedTaskSchema,
   TASKS_PER_MONTH,
@@ -161,7 +165,15 @@ export interface StoredAttachmentRecord extends AttachmentRecord {
   driveFileId: string;
 }
 
-/** A file that nobody sees any more, and that Drive may still have. */
+/** A file of a Removed Attachment. */
+export interface RemovedAttachmentRecord extends StoredAttachmentRecord {
+  /** `null` when that was before the system kept it. */
+  removerId: number | null;
+  /** Tells this time from any other that the same file was taken out. */
+  removedAt: string;
+}
+
+/** A file that is gone from the system, and that Drive may still have. */
 export interface TakenOutFile {
   id: number;
   driveFileId: string;
@@ -383,7 +395,8 @@ export async function storeAttachment(
 
 /**
  * Hides a file of a Task at once, and records it under the Task. Returns whether it did. It does not when
- * someone else took it out first, or cancelled the Task. The version of the Task stays as it is.
+ * someone else took it out first, or cancelled the Task. The version of the Task stays as it is. The links
+ * to the file go too, or they would open it again once it is restored.
  */
 export async function removeAttachment(
   db: D1Database,
@@ -394,21 +407,142 @@ export async function removeAttachment(
   const [removed] = await db.batch([
     db
       .prepare(
-        `UPDATE task_attachments SET removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        `UPDATE task_attachments
+            SET removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), removed_by_staff_id = ?2
           WHERE id = ?1 AND removed_at IS NULL
             AND EXISTS (SELECT 1 FROM tasks
                          WHERE tasks.id = task_id AND tasks.status <> 'cancelled')
          RETURNING id`,
       )
-      .bind(id),
+      .bind(id, actorStaffId),
     recordChange(db, {
       actorStaffId,
       action: 'attachment.delete',
       entityId: taskId,
       before: { fileName, mimeType, sizeBytes },
     }),
+    db
+      .prepare(
+        `DELETE FROM attachment_links
+          WHERE attachment_id IN (SELECT id FROM task_attachments
+                                   WHERE id = ?1 AND removed_at IS NOT NULL)`,
+      )
+      .bind(id),
   ]);
   return (removed?.results.length ?? 0) > 0;
+}
+
+/** Files taken out up to this moment are past their 30 days. */
+const lastOverdue = (now: Date) => new Date(now.getTime() - ATTACHMENT_RESTORE_MS).toISOString();
+
+/** The most Removed Attachments that a Task shows. Older ones are left out. */
+const REMOVED_PER_TASK = 100;
+
+/** The Removed Attachments of a Task, the last one taken out first. */
+export async function listRemovedAttachments(
+  db: D1Database,
+  taskId: number,
+  now: Date,
+): Promise<Omit<RemovedAttachmentRecord, 'driveFileId'>[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes,
+              uploaded_by_staff_id AS uploaderId, removed_by_staff_id AS removerId,
+              removed_at AS removedAt
+         FROM task_attachments
+        WHERE task_id = ?1 AND removed_at > ?2 AND status = 'stored'
+        ORDER BY removed_at DESC, id DESC
+        LIMIT ?3`,
+    )
+    .bind(taskId, lastOverdue(now), REMOVED_PER_TASK)
+    .all<Omit<RemovedAttachmentRecord, 'driveFileId'>>();
+  return results;
+}
+
+export const findRemovedAttachment = (db: D1Database, taskId: number, id: number, now: Date) =>
+  db
+    .prepare(
+      `SELECT id, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes,
+              drive_file_id AS driveFileId, uploaded_by_staff_id AS uploaderId,
+              removed_by_staff_id AS removerId, removed_at AS removedAt
+         FROM task_attachments
+        WHERE id = ?1 AND task_id = ?2 AND removed_at > ?3 AND status = 'stored'`,
+    )
+    .bind(id, taskId, lastOverdue(now))
+    .first<RemovedAttachmentRecord>();
+
+/**
+ * Shows a Removed Attachment in its Task again, and records it there. Returns whether it did. It does not
+ * when the file went to the trash since `expectOutOfTrash`, when someone else restored it first, or when
+ * the Task has no place left, is cancelled or is gone. It counts places as `countAttachments` does. The
+ * version of the Task stays as it is.
+ */
+export async function restoreAttachment(
+  db: D1Database,
+  taskId: number,
+  { id, removedAt, fileName, mimeType, sizeBytes }: RemovedAttachmentRecord,
+  actorStaffId: number,
+  now: Date,
+): Promise<boolean> {
+  const [restored] = await db.batch([
+    db
+      .prepare(
+        `UPDATE task_attachments SET removed_at = NULL, removed_by_staff_id = NULL
+          WHERE id = ?1 AND task_id = ?2 AND removed_at = ?3 AND removed_at > ?4
+            AND trashed_at IS NULL AND status = 'stored'
+            AND EXISTS (SELECT 1 FROM tasks WHERE id = ?2 AND status <> 'cancelled')
+            AND (SELECT count(*) FROM task_attachments
+                  WHERE task_id = ?2 AND removed_at IS NULL
+                    AND (status = 'stored'
+                         OR created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour'))) < ?5
+         RETURNING id`,
+      )
+      .bind(id, taskId, removedAt, lastOverdue(now), ATTACHMENTS_PER_TASK),
+    recordChange(db, {
+      actorStaffId,
+      action: 'attachment.restore',
+      entityId: taskId,
+      after: { fileName, mimeType, sizeBytes },
+    }),
+  ]);
+  return (restored?.results.length ?? 0) > 0;
+}
+
+/**
+ * When the file was taken out of its Task. `null` while it is in use, and `undefined` when its row is
+ * gone.
+ */
+export async function findRemoval(db: D1Database, id: number): Promise<string | null | undefined> {
+  const row = await db
+    .prepare('SELECT removed_at AS removedAt FROM task_attachments WHERE id = ?1')
+    .bind(id)
+    .first<{ removedAt: string | null }>();
+  return row?.removedAt;
+}
+
+type Removal = Pick<RemovedAttachmentRecord, 'id' | 'removedAt'>;
+
+/** Notes that Drive has the file in its trash. Returns whether it is still taken out as it was then. */
+export async function markTrashed(db: D1Database, { id, removedAt }: Removal): Promise<boolean> {
+  const { meta } = await db
+    .prepare(
+      `UPDATE task_attachments SET trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE id = ?1 AND removed_at = ?2`,
+    )
+    .bind(id, removedAt)
+    .run();
+  return meta.changes > 0;
+}
+
+/**
+ * Before Drive is asked for the file back. From then on nobody can tell where it is until Drive has it in
+ * the trash again, which `restoreAttachment` then sees.
+ */
+export async function expectOutOfTrash(db: D1Database, { id, removedAt }: Removal): Promise<void> {
+  await db
+    .prepare('UPDATE task_attachments SET trashed_at = NULL WHERE id = ?1 AND removed_at = ?2')
+    .bind(id, removedAt)
+    .run();
 }
 
 /** Hides a file that did not get all the way. Its row stays, so that what Drive has is not forgotten. */
@@ -423,7 +557,7 @@ export async function hideFailedUpload(db: D1Database, id: number): Promise<void
     .run();
 }
 
-/** For a file that was taken out, once Drive has it in the trash. */
+/** For a file that cannot come back: it went with its Task, never got all the way, or is gone from Drive. */
 export async function forgetAttachment(db: D1Database, id: number): Promise<void> {
   await db
     .prepare('DELETE FROM task_attachments WHERE id = ?1 AND removed_at IS NOT NULL')

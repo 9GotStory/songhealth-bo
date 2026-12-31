@@ -48,6 +48,12 @@ export function formatThaiDate(date: string): string {
   return `${day} ${THAI_MONTHS[(month ?? 1) - 1]} ${(year ?? 0) + ERA_DIFFERENCE}`;
 }
 
+/** Writes `2026-12-28` where there is little room, as `28 ธ.ค. 2569`. */
+export function formatThaiShortDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${THAI_MONTHS_SHORT[(month ?? 1) - 1]} ${(year ?? 0) + ERA_DIFFERENCE}`;
+}
+
 /** Writes `2026-12-28` as `จันทร์ 28 ธันวาคม 2569`. */
 export const formatThaiDay = (date: string) =>
   `${THAI_WEEKDAYS[weekdayOf(date)]?.name} ${formatThaiDate(date)}`;

@@ -559,6 +559,25 @@ describe('for a schedule manager who is not an admin', () => {
     expect(valuesIn(row)).toEqual(['ชนิดไฟล์: PDF', 'ขนาด: 2 KB']);
   });
 
+  it('tells which file came back to which task', async () => {
+    const user = userEvent.setup();
+    const restored: Change = {
+      ...common,
+      id: 23,
+      entityType: 'task',
+      action: 'attachment.restore',
+      entityId: 31,
+      before: null,
+      after: { fileName: 'แผนงาน.pdf', mimeType: 'application/pdf', sizeBytes: 1536 },
+    };
+    fakeApi({ ...forManager, 'GET /api/audit': answerWith([restored]) });
+    open('', false);
+
+    const row = await rowOf('กู้คืนไฟล์ แผนงาน.pdf ในงานเลขที่ 31');
+    await user.click(within(row).getByText('ดูค่าที่บันทึก'));
+    expect(valuesIn(row)).toEqual(['ชนิดไฟล์: PDF', 'ขนาด: 2 KB']);
+  });
+
   it('leaves out a kind in the address that they may not see', async () => {
     fakeApi({ ...forManager, 'GET /api/audit': answerWith([addedTask]) });
     open('?type=staff', false);

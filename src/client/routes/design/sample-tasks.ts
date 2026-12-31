@@ -23,6 +23,14 @@ export interface SampleFile {
   isMissing?: boolean;
 }
 
+/** A file that was taken out of the task and can still come back. */
+export interface RemovedSample extends SampleFile {
+  /** None for a file taken out before the system kept this. */
+  removedBy?: string;
+  /** In UTC. */
+  removedAt: string;
+}
+
 export interface SampleTask {
   id: number;
   title: string;
@@ -246,6 +254,45 @@ export const EVERY_FILE_STATE: { files: SampleFile[]; sending: SendingSample[] }
     },
   ],
 };
+
+// For the samples of what can still be brought back. The ids place them between the files of the first task.
+export const REMOVED_FILES: RemovedSample[] = [
+  {
+    id: 11.5,
+    name: 'รายชื่อผู้เข้าร่วมประชุมและผู้แทนกลุ่มงาน ฉบับวันที่ 14 ธันวาคม.xlsx',
+    kind: 'excel',
+    bytes: 64_000,
+    attachedBy: ME,
+    removedBy: 'EX004',
+    removedAt: '2026-12-15T07:40:00.000Z',
+  },
+  {
+    id: 12.5,
+    name: 'บันทึกข้อความเชิญประชุม.docx',
+    kind: 'word',
+    bytes: 96_000,
+    attachedBy: ME,
+    removedBy: ME,
+    removedAt: '2026-12-14T02:05:00.000Z',
+  },
+  {
+    id: 10.5,
+    name: 'ภาพห้องประชุม.jpg',
+    kind: 'image',
+    bytes: 1_800_000,
+    attachedBy: ME,
+    removedAt: '2026-11-30T03:15:00.000Z',
+  },
+];
+
+/** What brings the files of the first task to 10. */
+export const FILES_TO_THE_LIMIT: SampleFile[] = Array.from({ length: 7 }, (_, index) => ({
+  id: 21 + index,
+  name: `เอกสารประกอบวาระที่ ${index + 1}.pdf`,
+  kind: 'pdf',
+  bytes: 210_000 + index * 37_000,
+  attachedBy: ME,
+}));
 
 export const staffOf = (code: string) => STAFF.find((person) => person.code === code);
 

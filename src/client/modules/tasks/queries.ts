@@ -2,6 +2,7 @@ import {
   attachmentLinkResponseSchema,
   attachmentResponseSchema,
   type Attachment,
+  type RemovedAttachment,
 } from '@shared/schemas/attachments';
 import {
   STATUS_AFTER,
@@ -182,7 +183,7 @@ export function useActOnTask(id: number) {
   });
 }
 
-const attachmentParam = (taskId: number, { id }: Attachment) => ({
+const attachmentParam = (taskId: number, { id }: Pick<Attachment, 'id'>) => ({
   id: String(taskId),
   attachmentId: String(id),
 });
@@ -252,6 +253,43 @@ export function useTakeOutFile(taskId: number) {
       void queryClient.invalidateQueries();
     },
     // Someone else may have taken it out or cancelled the Task, or a Role Grant is gone.
+    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+}
+
+/** Brings a file back to the Task, in the place that it had. */
+export function useRestoreFile(taskId: number) {
+  const queryClient = useQueryClient();
+  const { queryKey } = taskQueryOptions(taskId);
+
+  return useMutation({
+    mutationFn: async (removed: RemovedAttachment) => {
+      const response = await apiClient.api.tasks[':id'].attachments[':attachmentId'].restore.$post({
+        param: attachmentParam(taskId, removed),
+      });
+      if (!response.ok) {
+        throw await apiErrorFrom(response);
+      }
+      return parseApiResponse(attachmentResponseSchema, await response.json()).attachment;
+    },
+    onSuccess: (attachment) => {
+      const isOther = ({ id }: { id: number }) => id !== attachment.id;
+      queryClient.setQueryData(
+        queryKey,
+        (task) =>
+          task && {
+            ...task,
+            // The API gives them in this order too.
+            attachments: [...task.attachments.filter(isOther), attachment].toSorted(
+              (one, other) => one.id - other.id,
+            ),
+            removedAttachments: task.removedAttachments.filter(isOther),
+          },
+      );
+      // As for a file that was sent.
+      void queryClient.invalidateQueries();
+    },
+    // It may be gone for good or restored by someone else, or the Task is full, cancelled or gone.
     onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
 }

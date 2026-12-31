@@ -320,6 +320,7 @@ describe('adding a task', () => {
       assignees: [],
       creator: { id: me, name: 'นายผู้เพิ่ม ทดสอบ' },
       attachments: [],
+      removedAttachments: [],
       actions: [],
     });
     expect(Math.abs(Date.parse(updatedAt) - started)).toBeLessThan(60_000);

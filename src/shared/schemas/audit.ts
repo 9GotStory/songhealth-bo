@@ -92,7 +92,11 @@ export const changeSchema = z.discriminatedUnion('entityType', [
       deletedTaskSchema.partial(),
     ),
     /** What happens to a file happens to its Task, so `entityId` is the Task. */
-    entrySchema('task', ['attachment.create', 'attachment.delete'], attachmentValuesSchema),
+    entrySchema(
+      'task',
+      ['attachment.create', 'attachment.delete', 'attachment.restore'],
+      attachmentValuesSchema,
+    ),
   ]),
 ]);
 

@@ -16,6 +16,7 @@ import { TaskStatusBadge } from '@/modules/tasks/task-status-badge';
 import { SampleAttachments } from './sample-attachments';
 import {
   EVERY_FILE_STATE,
+  FILES_TO_THE_LIMIT,
   lengthOf,
   ME,
   nameOf,
@@ -83,7 +84,11 @@ function Task({ task, role, saved, back }: TaskProps) {
   const [status, setStatus] = useState(task.status);
   const [done, setDone] = useState(saved);
   const [files, setFiles] = useState(
-    params.get('files') === 'all' ? [...task.files, ...EVERY_FILE_STATE.files] : task.files,
+    params.get('files') === 'all'
+      ? [...task.files, ...EVERY_FILE_STATE.files]
+      : params.get('files') === 'full'
+        ? [...task.files, ...FILES_TO_THE_LIMIT]
+        : task.files,
   );
   const { title } = task;
 
