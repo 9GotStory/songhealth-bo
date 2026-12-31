@@ -1,12 +1,13 @@
 import type { StaffDirectoryEntry } from '@shared/schemas/staff';
 import type { TaskDetails } from '@shared/schemas/tasks';
 import { focusManager } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes, useLocation } from 'react-router';
+import { Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorAnswer, fakeApi, noConnection } from '@/test/api';
 import { renderWithProviders } from '@/test/render';
+import { sheetIsGone } from '@/test/sheet';
 import { EditTaskPage } from './edit-task-page';
 import { TaskFormPage } from './task-form-page';
 import { TaskPage } from './task-page';
@@ -69,6 +70,23 @@ function Address() {
 
 const address = () => screen.getByRole('status', { name: 'ที่อยู่' }).textContent;
 
+/** Stands in for the button of the browser or the phone, which a modal does not cover. */
+function WayBack() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button onClick={() => void navigate(-1)}>ย้อนกลับ</button>
+      <button onClick={() => void navigate(1)}>ไปข้างหน้า</button>
+    </>
+  );
+}
+// Without moving the focus, as the real one.
+const goBack = () => fireEvent.click(screen.getByText('ย้อนกลับ'));
+const goForward = () => fireEvent.click(screen.getByText('ไปข้างหน้า'));
+
+/** A tap beside a sheet closes it only once it cannot be the second of the two that opened it. */
+const pastDoubleTap = () => new Promise((resolve) => setTimeout(resolve, 550));
+
 /** Opens the form. `sent` holds the body of each request to save. */
 async function openForm(
   answers: Parameters<typeof fakeApi>[0] = {},
@@ -96,8 +114,9 @@ async function openForm(
         <Route path="/tasks/:id/edit" element={<EditTaskPage />} />
       </Routes>
       <Address />
+      <WayBack />
     </>,
-    [{ pathname, search, state }],
+    ['/before', { pathname, search, state }],
   );
   return { user, api, sent };
 }
@@ -118,6 +137,7 @@ const chosen = () =>
 async function pickDate(user: User, name: string, day: RegExp) {
   await user.click(dateButton(name));
   await user.click(within(screen.getByRole('grid')).getByRole('button', { name: day }));
+  await sheetIsGone();
 }
 
 async function fillRequired(user: User) {
@@ -299,6 +319,57 @@ describe('what cannot be saved', () => {
 });
 
 describe('the days', () => {
+  it('come from a calendar over the page, which opens at the day chosen before', async () => {
+    const { user } = await openForm();
+    await titleField();
+    await user.click(dateButton('วันเริ่ม'));
+    const sheet = screen.getByRole('dialog', { name: 'เลือกวันเริ่ม' });
+    expect(within(sheet).getByRole('button', { name: /^พุธ 16 ธันวาคม 2569/ })).toHaveFocus();
+
+    // As an impatient person does.
+    await user.click(button('เดือนถัดไป'));
+    await user.dblClick(within(sheet).getByRole('button', { name: /^จันทร์ 4 มกราคม 2570/ }));
+    await sheetIsGone();
+    expect(dateButton('วันเริ่ม')).toHaveAccessibleName('วันเริ่ม จันทร์ 4 มกราคม 2570');
+    expect(dateButton('วันเริ่ม')).toHaveFocus();
+    expect(address()).toBe('/new-task');
+
+    await user.click(dateButton('วันเริ่ม'));
+    expect(screen.getByRole('button', { name: /^จันทร์ 4 มกราคม 2570/ })).toHaveFocus();
+  });
+
+  it.each<[string, (user: User) => Promise<void>]>([
+    ['its button', (user) => user.click(button('ปิด'))],
+    [
+      'a tap on the page around it',
+      async (user) => {
+        await pastDoubleTap();
+        await user.click(screen.getByRole('dialog'));
+      },
+    ],
+    ['Escape', (user) => user.keyboard('{Escape}')],
+    ['the way back of the browser', async () => void goBack()],
+  ])('stay as they were when the calendar is closed with %s', async (_way, close) => {
+    const { user } = await openForm({}, { schedule: '?month=2027-03' });
+    await fillRequired(user);
+    await user.click(dateButton('วันเริ่ม'));
+    await user.click(button('เดือนถัดไป'));
+
+    await close(user);
+    await sheetIsGone();
+    expect(dateButton('วันเริ่ม')).toHaveFocus();
+    expect(dateButton('วันเริ่ม')).toHaveAccessibleName('วันเริ่ม ศุกร์ 18 ธันวาคม 2569');
+    expect(field('ชื่องาน')).toHaveValue('ประชุมทีม');
+    expect(screen.getByRole('link', { name: 'ยกเลิกการเพิ่ม' })).toHaveAttribute(
+      'href',
+      '/tasks?month=2027-03',
+    );
+
+    // Nothing is left to close, so the next one leaves the form.
+    goBack();
+    expect(address()).toBe('/before');
+  });
+
   it('come from its own calendar in the Buddhist Era, and no field is the browser’s own', async () => {
     const { user } = await openForm();
     await titleField();
@@ -322,6 +393,133 @@ describe('the days', () => {
     await user.click(button('ล้างวันสิ้นสุด'));
     await user.click(button('บันทึกและยืนยัน'));
     await waitFor(() => expect(sent).toMatchObject([{ startDate: '2026-12-15' }]));
+  });
+});
+
+describe('the hours', () => {
+  const listOf = (name: string) => screen.getByRole('listbox', { name: `เลือก${name}` });
+  const time = (name: string) => screen.getByRole('option', { name });
+  const openList = (user: User, name: string) => user.click(button(`เลือก${name}จากรายการ`));
+
+  it('can be chosen from a list of every half hour, which opens at the start of a working day', async () => {
+    const { user, sent } = await openForm();
+    await fillRequired(user);
+    await openList(user, 'เวลาเริ่ม');
+    expect(screen.getByRole('dialog', { name: 'เลือกเวลาเริ่ม' })).toContainElement(listOf('เวลาเริ่ม'));
+    const times = within(listOf('เวลาเริ่ม')).getAllByRole('option');
+    expect(times).toHaveLength(48);
+    expect([times[0], times[1], times[47]].map((each) => each?.textContent)).toEqual([
+      '00:00',
+      '00:30',
+      '23:30',
+    ]);
+    expect(time('08:00')).toHaveFocus();
+    expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument();
+
+    await user.dblClick(time('13:30'));
+    await sheetIsGone();
+    expect(field('เวลาเริ่ม')).toHaveValue('13:30');
+    expect(button('เลือกเวลาเริ่มจากรายการ')).toHaveFocus();
+
+    await user.click(button('บันทึกและยืนยัน'));
+    await waitFor(() => expect(sent).toMatchObject([{ startTime: '13:30', endTime: null }]));
+  });
+
+  it.each([
+    ['at the time in the field', '1330', 'เวลาเริ่ม', '13:30', true],
+    ['at the half hour before a time that is not in it', '9:47', 'เวลาเริ่ม', '09:30', false],
+    [
+      'at the start of a working day when the field makes no sense',
+      '9:7',
+      'เวลาเริ่ม',
+      '08:00',
+      false,
+    ],
+    ['after the start, for the end', '1330', 'เวลาสิ้นสุด', '14:00', false],
+    ['after a start that is not in it, for the end', '9:47', 'เวลาสิ้นสุด', '10:00', false],
+    ['at the last one, for the end of what starts then', '2345', 'เวลาสิ้นสุด', '23:30', false],
+  ])('open the list %s', async (_where, start, name, opensAt, isSelected) => {
+    const { user } = await openForm();
+    await titleField();
+    await user.type(field('เวลาเริ่ม'), start);
+    await openList(user, name);
+
+    expect(time(opensAt)).toHaveFocus();
+    expect(time(opensAt)).toHaveAttribute('aria-selected', String(isSelected));
+  });
+
+  it('can be reached in the list with the keys', async () => {
+    const { user } = await openForm();
+    await titleField();
+    await openList(user, 'เวลาเริ่ม');
+    await user.keyboard('{ArrowRight}');
+    expect(time('08:30')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(time('10:30')).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowLeft}{ArrowLeft}');
+    expect(time('07:30')).toHaveFocus();
+    await user.keyboard('{Home}{ArrowLeft}{ArrowUp}');
+    expect(time('00:00')).toHaveFocus();
+    await user.keyboard('{End}{ArrowRight}{ArrowDown}');
+    expect(time('23:30')).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await sheetIsGone();
+    expect(field('เวลาเริ่ม')).toHaveValue('23:30');
+  });
+
+  it('stay as they were when the list is closed, and can be emptied again', async () => {
+    const { user, sent } = await openForm();
+    await fillRequired(user);
+    await user.type(field('เวลาเริ่ม'), '9.30');
+    await openList(user, 'เวลาเริ่ม');
+    goBack();
+    await sheetIsGone();
+    expect(address()).toBe('/new-task');
+    expect(field('เวลาเริ่ม')).toHaveValue('09:30');
+    expect(button('เลือกเวลาเริ่มจากรายการ')).toHaveFocus();
+
+    await user.clear(field('เวลาเริ่ม'));
+    await user.click(button('บันทึกและยืนยัน'));
+    await waitFor(() => expect(sent).toMatchObject([{ startTime: null }]));
+  });
+});
+
+describe('a sheet', () => {
+  it('stays for the second tap of a double tap, which would land on the page under it', async () => {
+    const { user } = await openForm();
+    await titleField();
+    await user.click(dateButton('วันเริ่ม'));
+    await user.click(screen.getByRole('button', { name: /^พฤหัสบดี 31 ธันวาคม 2569/ }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await sheetIsGone();
+
+    await user.click(button('เลือกเวลาเริ่มจากรายการ'));
+    await user.click(screen.getByRole('option', { name: '23:30' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await sheetIsGone();
+  });
+
+  it('does not open while the task is being saved, or the way back would lead to an empty form', async () => {
+    const { user } = await openForm({ [ADD]: () => new Promise<never>(() => undefined) });
+    await fillRequired(user);
+    await user.click(button('บันทึกและยืนยัน'));
+
+    expect(dateButton('วันเริ่ม')).toBeDisabled();
+    expect(dateButton('วันสิ้นสุด')).toBeDisabled();
+    expect(button('เลือกเวลาเริ่มจากรายการ')).toBeDisabled();
+    expect(button('เลือกเวลาสิ้นสุดจากรายการ')).toBeDisabled();
+  });
+
+  it('is not there again on the way forward from the saved task', async () => {
+    const { user } = await openForm();
+    await fillRequired(user);
+    await user.click(button('บันทึกและยืนยัน'));
+    await waitFor(() => expect(address()).not.toBe('/new-task'));
+
+    goForward();
+    await titleField();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

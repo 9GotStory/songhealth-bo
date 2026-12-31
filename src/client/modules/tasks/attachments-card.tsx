@@ -25,6 +25,7 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
+import { useOpenLayer } from '@/lib/use-open-layer';
 import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFileError } from './picture-file';
 import {
   addressOfAttachment,
@@ -33,7 +34,6 @@ import {
   useSendFile,
   useTakeOutFile,
 } from './queries';
-import { useOpenPicture } from './use-open-picture';
 
 const ICONS: Record<FileKind, LucideIcon> = {
   image: FileImage,
@@ -362,7 +362,7 @@ function AttachedFile({
   const { fileName, mimeType, sizeBytes, isRemovable } = attachment;
   const kind = kindOfMimeType(mimeType);
   const address = addressOfAttachment(taskId, attachment);
-  const picture = useOpenPicture(attachment.id);
+  const picture = useOpenLayer(`picture-${attachment.id}`);
   const pictureNameRef = useRef<HTMLButtonElement>(null);
   const check = useCheckAttachment(taskId);
   // Known only once someone has tried. The row says it, so the card does not.

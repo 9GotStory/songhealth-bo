@@ -18,6 +18,7 @@ import { FormField } from '@/components/form-field';
 import { Notice } from '@/components/notice';
 import { PageHeader } from '@/components/page-header';
 import { ListSkeleton, LoadError } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -292,24 +293,6 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
     });
   };
 
-  const timeField = (name: 'startTime' | 'endTime', label: string, hint: string) => (
-    <FormField label={label} hint={hint} error={problems[name]} optional>
-      {(control) => (
-        <Input
-          {...control}
-          name={name}
-          value={values[name]}
-          onChange={(event) => change({ [name]: event.target.value })}
-          onBlur={() => change({ [name]: readTime(values[name]) ?? values[name] })}
-          // Digits alone are enough, so a phone can show its number keys.
-          inputMode="numeric"
-          autoComplete="off"
-          className="sm:max-w-40"
-        />
-      )}
-    </FormField>
-  );
-
   const saveButton = (status: NewTask['status'], label: string) => (
     <Button
       type="submit"
@@ -358,6 +341,7 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
               onChange={(startDate) => change({ startDate })}
               today={today}
               error={problems.startDate}
+              disabled={save.isPending}
             />
             <p role="status" className="text-15 not-empty:mt-1">
               {values.startDate &&
@@ -374,11 +358,29 @@ function TaskForm({ staff, locations, task: latest, original, onReload }: TaskFo
             near={values.startDate}
             hint="เว้นไว้ถ้าเป็นงานวันเดียว"
             error={problems.endDate}
+            disabled={save.isPending}
             optional
           />
           <div className="grid gap-6 sm:grid-cols-2">
-            {timeField('startTime', 'เวลาเริ่ม', 'แบบ 24 ชั่วโมง เช่น 09:00 เว้นไว้ถ้าเป็นงานทั้งวัน')}
-            {timeField('endTime', 'เวลาสิ้นสุด', 'แบบ 24 ชั่วโมง เช่น 13:30 เว้นไว้ถ้ายังไม่รู้')}
+            <TimeField
+              label="เวลาเริ่ม"
+              name="startTime"
+              value={values.startTime}
+              onChange={(startTime) => change({ startTime })}
+              hint="แบบ 24 ชั่วโมง เช่น 09:00 เว้นไว้ถ้าเป็นงานทั้งวัน"
+              error={problems.startTime}
+              disabled={save.isPending}
+            />
+            <TimeField
+              label="เวลาสิ้นสุด"
+              name="endTime"
+              value={values.endTime}
+              onChange={(endTime) => change({ endTime })}
+              after={values.startTime}
+              hint="แบบ 24 ชั่วโมง เช่น 13:30 เว้นไว้ถ้ายังไม่รู้"
+              error={problems.endTime}
+              disabled={save.isPending}
+            />
           </div>
         </section>
         <section className="space-y-6 border-t pt-8">

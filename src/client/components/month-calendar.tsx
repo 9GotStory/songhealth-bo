@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { addDays, datesOf, monthOf, weekdayOf } from '@/lib/calendar-date';
 import { formatThaiDay, formatThaiMonth, THAI_WEEKDAYS } from '@/lib/thai-date';
 import { cn } from '@/lib/utils';
@@ -11,12 +11,21 @@ interface MonthCalendarProps {
   onSelect: (date: string) => void;
   /** What a day holds, in words, such as `มี 2 งาน`. Such a day has a dot under its number. */
   noteOf?: (date: string) => string | undefined;
+  /** The day that Tab reaches: the selected one, or today, or the first of the month. */
+  dayRef?: Ref<HTMLButtonElement>;
 }
 
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 /** One month to choose a day from. Tab reaches one day, and the arrow keys the others. */
-export function MonthCalendar({ month, today, selected, onSelect, noteOf }: MonthCalendarProps) {
+export function MonthCalendar({
+  month,
+  today,
+  selected,
+  onSelect,
+  noteOf,
+  dayRef,
+}: MonthCalendarProps) {
   const [reached, setReached] = useState<string>();
   const gridRef = useRef<HTMLTableElement>(null);
 
@@ -81,6 +90,7 @@ export function MonthCalendar({ month, today, selected, onSelect, noteOf }: Mont
               return (
                 <td key={weekday} role="gridcell" aria-selected={isSelected} className="p-0">
                   <button
+                    ref={date === tabStop ? dayRef : undefined}
                     type="button"
                     data-date={date}
                     tabIndex={date === tabStop ? 0 : -1}

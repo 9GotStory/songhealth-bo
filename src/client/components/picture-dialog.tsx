@@ -1,9 +1,7 @@
 import { X } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
+import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
-
-/** A second tap that comes sooner may belong to the one that opened the dialog. */
-const DOUBLE_TAP_MS = 500;
 
 /** Neither on the picture nor on its name, whose words can be selected, nor on the button. */
 const isBeside = (target: EventTarget | null) =>
@@ -26,48 +24,18 @@ export function PictureDialog({ name, src, openerRef, onClose, onError }: Pictur
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const openedAt = useRef(0);
-  const pressed = useRef<EventTarget>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Before the browser takes the dialog away, or it would not give the focus back.
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    // The browser gives the focus back to what has it now. Safari does not give it to a tapped button,
-    // and nothing has it after loading the page again.
-    openerRef.current?.focus();
-    dialog?.showModal();
-    openedAt.current = performance.now();
-    // A name that scrolls would take the focus first.
-    closeRef.current?.focus();
-    return () => dialog?.close();
-  }, [openerRef]);
-
   return (
-    <dialog
+    <Modal
       ref={ref}
-      aria-labelledby={titleId}
-      // Every way to close it ends here once, however often it is asked to close. A dialog that was
-      // taken off the page, or is open again, has not been closed by anyone.
-      onClose={({ currentTarget }) => {
-        if (currentTarget.isConnected && !currentTarget.open) {
-          onClose();
-        }
-      }}
-      onPointerDown={({ target }) => {
-        pressed.current = target;
-      }}
-      onClick={({ target, currentTarget }) => {
-        if (
-          isBeside(target) &&
-          // Selecting the name may end beside it.
-          isBeside(pressed.current) &&
-          performance.now() - openedAt.current > DOUBLE_TAP_MS
-        ) {
-          currentTarget.close();
-        }
-      }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(60rem,calc(100vw-2rem))] flex-col rounded-28 border border-transparent bg-surface-base p-4 text-text-primary shadow-lift backdrop:bg-brand-dark/50 open:flex sm:p-5"
+      titleId={titleId}
+      openerRef={openerRef}
+      // A name that scrolls would take the focus first.
+      onOpen={() => closeRef.current?.focus()}
+      onClose={onClose}
+      isBeside={isBeside}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(60rem,calc(100vw-2rem))] flex-col rounded-28 p-4 open:flex sm:p-5"
     >
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 pb-3">
         {/* A very long name in very large text scrolls, or it would leave the picture no room. */}
@@ -107,6 +75,6 @@ export function PictureDialog({ name, src, openerRef, onClose, onError }: Pictur
           }}
         />
       </div>
-    </dialog>
+    </Modal>
   );
 }
