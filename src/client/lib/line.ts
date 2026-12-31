@@ -144,12 +144,18 @@ const leaving = () =>
   });
 
 /** Rejects when LIFF does not start, or takes too long to say. */
-async function start(liff: Liff, liffId: string) {
+async function start(
+  liff: Liff,
+  liffId: string,
+  /** Runs once LIFF is done with the address, which may be after this has given up on it. */
+  onSettled: () => void = () => {},
+) {
   let timer: number | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = window.setTimeout(() => reject(new Error('LIFF did not start in time')), TIMEOUT_MS);
   });
   const started = liff.init({ liffId });
+  void started.then(onSettled, onSettled);
   try {
     await Promise.race([started, timeout]);
     forgetLineHandover();
@@ -315,14 +321,15 @@ export async function startLineWindow(liffId: string): Promise<LineWindow> {
   }
   if (holdsWhatLiffNeeds(liffId)) {
     try {
-      await start(liff, liffId);
+      // LIFF takes the handover out of the address itself only when it starts.
+      await start(liff, liffId, () => {
+        if (isHandover(window.location.hash)) {
+          replaceHash('');
+        }
+      });
       hasStarted = true;
     } catch {
       // The page works without it. A tap on a file tries again, and then says so.
-    }
-    if (isHandover(window.location.hash)) {
-      // LIFF takes it out of the address only when it has started.
-      replaceHash('');
     }
   }
   return { openOutside, hasStarted };

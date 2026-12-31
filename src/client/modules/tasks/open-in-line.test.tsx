@@ -187,6 +187,46 @@ describe('in the LINE app on Android', () => {
     expect(JSON.stringify({ ...sessionStorage })).not.toContain('secret-');
   });
 
+  it('starts LIFF once, even when the tap comes before LIFF is ready', async () => {
+    let start = () => {};
+    whenLiffStarts(() => new Promise((resolve) => (start = resolve)));
+    let answer = () => {};
+    const { user } = await open(
+      {},
+      {
+        [linkOf(AGENDA)]: () =>
+          new Promise((resolve) => {
+            answer = () => resolve(Response.json({ path: pathOf(AGENDA) }, { status: 201 }));
+          }),
+      },
+    );
+    await waitFor(() => expect(liff.init).toHaveBeenCalled());
+    await user.click(nameOf(AGENDA));
+    await act(async () => {
+      start();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    answer();
+    await waitFor(() => expect(row(AGENDA)).toHaveTextContent(SENT));
+    expect(liff.init).toHaveBeenCalledOnce();
+  });
+
+  it('lets a slow LIFF still find what LINE gave it, or it would leave for LINE', async () => {
+    let start = () => {};
+    whenLiffStarts(() => new Promise((resolve) => (start = resolve)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    await waitFor(() => expect(liff.init).toHaveBeenCalled());
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(window.location.hash).toContain('feature_token');
+
+    await act(async () => {
+      start();
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(window.location.hash).toBe('');
+  });
+
   it('says that it cannot open the file when LIFF does not start, and tries again', async () => {
     whenLiffStarts(() => Promise.reject(new Error('INIT_FAILED')));
     const { user } = await open();
@@ -293,6 +333,21 @@ describe('in the LINE app on an iPhone', () => {
 
     await user.click(nameOf(AGENDA));
     await waitFor(() => expect(openButton(AGENDA)).toBeInTheDocument());
+    expect(requests().filter((request) => request === linkOf(AGENDA))).toHaveLength(2);
+  });
+
+  it('gets another link when the phone slept past the end of this one', async () => {
+    const { user } = await open({ phone: 'iphone' });
+    await user.click(nameOf(AGENDA));
+    await waitFor(() => expect(openButton(AGENDA)).toBeInTheDocument());
+
+    // A phone that sleeps holds back the timers of a page.
+    vi.useFakeTimers({ now: Date.now() + 6 * 60_000, toFake: ['Date'] });
+    act(() => openButton(AGENDA)!.click());
+    expect(liff.openWindow).not.toHaveBeenCalled();
+    await waitFor(() => expect(openButton(AGENDA)).toBeInTheDocument());
+    act(() => openButton(AGENDA)!.click());
+    expect(liff.openWindow).toHaveBeenCalledOnce();
     expect(requests().filter((request) => request === linkOf(AGENDA))).toHaveLength(2);
   });
 

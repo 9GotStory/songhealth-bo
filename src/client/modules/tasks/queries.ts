@@ -284,8 +284,9 @@ export function useCheckAttachment(taskId: number) {
  */
 export function useLineWindow(isNeeded: boolean): () => Promise<LineWindow> {
   const queryClient = useQueryClient();
-  const { data, refetch } = useQuery({
-    queryKey: ['line-window'] as const,
+  const queryKey = ['line-window'] as const;
+  const { refetch } = useQuery({
+    queryKey,
     enabled: isNeeded,
     // Nothing that happens to a Task makes LIFF start again.
     staleTime: 'static',
@@ -297,16 +298,21 @@ export function useLineWindow(isNeeded: boolean): () => Promise<LineWindow> {
   });
 
   return async () => {
-    if (data?.hasStarted) {
-      return data;
+    // As it is now, not as it was when the page was last drawn.
+    const known = queryClient.getQueryData<LineWindow>(queryKey);
+    if (known?.hasStarted) {
+      return known;
     }
     const result = await refetch({ cancelRefetch: false, throwOnError: true });
     return result.data!;
   };
 }
 
-/** Gets an Attachment Link, for a browser that holds no session. Fails as opening the file would. */
-export function useLinkToAttachment(taskId: number, lineWindow: () => Promise<LineWindow>) {
+/**
+ * Gets an Attachment Link, for a browser that holds no session, and waits until LINE can open it. Fails
+ * as opening the file would.
+ */
+export function useLinkForOutside(taskId: number, lineWindow: () => Promise<LineWindow>) {
   return useMutation({
     mutationFn: async (attachment: Attachment) => {
       const response = await apiClient.api.tasks[':id'].attachments[':attachmentId'].links.$post({

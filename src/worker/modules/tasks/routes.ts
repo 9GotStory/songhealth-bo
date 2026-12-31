@@ -1,5 +1,9 @@
 import { zValidator } from '@hono/zod-validator';
-import { ATTACHMENT_MAX_BYTES, newAttachmentQuerySchema } from '@shared/schemas/attachments';
+import {
+  ATTACHMENT_LINKS_PATH,
+  ATTACHMENT_MAX_BYTES,
+  newAttachmentQuerySchema,
+} from '@shared/schemas/attachments';
 import { idParamSchema } from '@shared/schemas/staff';
 import {
   monthQuerySchema,
@@ -21,6 +25,7 @@ import { listLocations } from './repository';
 import { changeTaskStatus, createTask, editTask, readMonth, readTask, removeTask } from './service';
 
 const REFUSALS = {
+  UNAUTHENTICATED: { status: 401, message: 'Sign-in required' },
   TASK_NOT_FOUND: { status: 404, message: 'No such task' },
   ASSIGNEE_UNAVAILABLE: { status: 409, message: 'An assignee no longer works here' },
   FORBIDDEN: { status: 403, message: 'Not allowed for this staff' },
@@ -56,7 +61,8 @@ export const tasksRoutes = new Hono<AppEnv>()
     return 'id' in result ? c.json(result, 201) : refuse(c, result.refusal);
   })
   .get('/locations', async (c) => c.json({ locations: await listLocations(c.env.DB) }))
-  // Opens without a session (`PUBLIC_ROUTES` in app.ts). A person sees the answer, so it is no JSON.
+  // Opens without a session (`PUBLIC_ROUTES` in app.ts). A person sees the answer, so it is no JSON,
+  // not even for a token that no link could have: it is only hashed, and then gives the same page.
   .get('/attachment-links/:token', async (c) => {
     const result = await openAttachmentLink(c.env, c.req.param('token'));
     return 'failure' in result
@@ -157,7 +163,7 @@ export const tasksRoutes = new Hono<AppEnv>()
       const result = await makeAttachmentLink(c.env, id, attachmentId, asker);
       return 'refusal' in result
         ? refuse(c, result.refusal)
-        : c.json({ path: `/api/tasks/attachment-links/${result.token}` }, 201);
+        : c.json({ path: ATTACHMENT_LINKS_PATH + result.token }, 201);
     },
   )
   .delete(

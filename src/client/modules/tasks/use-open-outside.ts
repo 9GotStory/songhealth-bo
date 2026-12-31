@@ -2,7 +2,7 @@ import { ATTACHMENT_LINK_MS, type Attachment } from '@shared/schemas/attachments
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { isInLineApp, opensOnlyDuringTap, type LineWindow } from '@/lib/line';
-import { useLineWindow, useLinkToAttachment } from './queries';
+import { useLineWindow, useLinkForOutside } from './queries';
 
 interface ReadyLink {
   path: string;
@@ -30,7 +30,7 @@ export function useOpenOutside(
   { isNeeded, nameRef, onTry, onFailure }: Options,
 ) {
   const isUsed = isNeeded && isInLineApp();
-  const link = useLinkToAttachment(taskId, useLineWindow(isUsed));
+  const link = useLinkForOutside(taskId, useLineWindow(isUsed));
   const [ready, setReady] = useState<ReadyLink>();
   const [isSent, setIsSent] = useState(false);
 
@@ -92,6 +92,11 @@ export function useOpenOutside(
         openReady:
           ready &&
           (() => {
+            if (Date.now() >= ready.endsAt) {
+              // The phone slept, and held back the timer that takes the button away.
+              start();
+              return;
+            }
             // An iPhone allows this only as the first thing that the tap does.
             send(ready);
             dropButton();

@@ -8,6 +8,7 @@ import { historyLength } from '../../test/audit';
 import { errorCodeOf, get, sendJson, signInAs } from '../../test/client';
 import { fakeGoogle } from '../../test/google-drive';
 import { addLineBinding } from '../../test/line';
+import { envWithOverlap } from '../../test/overlap';
 import { addStaff } from '../../test/staff';
 import { addTask } from '../../test/tasks';
 
@@ -250,6 +251,7 @@ describe('the page in place of a file', () => {
     const { text } = await pageOf(response);
     expect(text).toContain('<html lang="th">');
     expect(text).toContain('<h1>ลิงก์นี้ใช้ไม่ได้แล้ว</h1>');
+    expect(text).toContain('สำนักงานสาธารณสุข<span class="whole">อำเภอสอง</span>');
     expect(text).toContain('กลับไปที่ LINE แล้วแตะชื่อไฟล์อีกครั้ง');
     expect(text).not.toContain('<script');
   });
@@ -276,6 +278,17 @@ describe('a link is refused', () => {
     );
     expect(elsewhere.status).toBe(403);
     expect(linked.google.requests).toEqual([]);
+  });
+
+  it('to someone who signs out while Drive is asked for the file', async () => {
+    const linked = await taskWithFile();
+    const { cookie, google } = linked;
+    const { DB } = envWithOverlap(async () => {
+      await sendJson('POST', '/api/auth/sign-out', undefined, { cookie });
+    });
+    const bindings = { ...google.bindings, DB };
+    const response = await askForLink({ ...linked, google: { ...google, bindings } });
+    await expectRefusal(response, 401, 'UNAUTHENTICATED');
   });
 
   it('for a draft of someone else, and for a file of another task', async () => {

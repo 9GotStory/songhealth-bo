@@ -459,12 +459,18 @@ export async function addAttachmentLink(
   return (added?.meta.changes ?? 0) > 0;
 }
 
+interface FoundAttachmentLink {
+  sessionHash: string;
+  attachmentId: number;
+  taskId: number;
+}
+
 /** Returns `null` when there is no such link, it has expired, or its Task is deleted. */
 export async function findAttachmentLink(
   db: D1Database,
   tokenHash: string,
   now: Date,
-): Promise<{ sessionHash: string; attachmentId: number; taskId: number } | null> {
+): Promise<FoundAttachmentLink | null> {
   return db
     .prepare(
       `SELECT session_token_hash AS sessionHash, attachment_id AS attachmentId, task_id AS taskId
@@ -472,5 +478,5 @@ export async function findAttachmentLink(
         WHERE token_hash = ?1 AND expires_at > ?2 AND task_id IS NOT NULL`,
     )
     .bind(tokenHash, now.toISOString())
-    .first<{ sessionHash: string; attachmentId: number; taskId: number }>();
+    .first<FoundAttachmentLink>();
 }

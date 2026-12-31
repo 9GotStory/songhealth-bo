@@ -20,7 +20,10 @@ export async function makeAttachmentLink(
   taskId: number,
   id: number,
   { staff, sessionHash }: { staff: StaffIdentity; sessionHash: string },
-): Promise<{ token: string } | { refusal: FindRefusal | DriveRefusal | 'ATTACHMENT_IS_PICTURE' }> {
+): Promise<
+  | { token: string }
+  | { refusal: FindRefusal | DriveRefusal | 'ATTACHMENT_IS_PICTURE' | 'UNAUTHENTICATED' }
+> {
   const result = await findToOpen(env.DB, taskId, id, staff);
   if ('refusal' in result) {
     return result;
@@ -42,9 +45,17 @@ export async function makeAttachmentLink(
     attachmentId: id,
     expiresAt: new Date(now.getTime() + ATTACHMENT_LINK_MS),
   };
-  return (await addAttachmentLink(env.DB, link, now))
-    ? { token }
-    : { refusal: 'ATTACHMENT_NOT_FOUND' };
+  try {
+    return (await addAttachmentLink(env.DB, link, now))
+      ? { token }
+      : { refusal: 'ATTACHMENT_NOT_FOUND' };
+  } catch (error) {
+    // The database takes no link of a session that ended while Drive answered.
+    if (await findStaffOfSession(env.DB, sessionHash)) {
+      throw error;
+    }
+    return { refusal: 'UNAUTHENTICATED' };
+  }
 }
 
 /**
