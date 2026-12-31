@@ -155,6 +155,7 @@ describe('the months asked for', () => {
     await addTask({ title: 'คลุมทั้งช่วง', startDate: '2026-01-15', endDate: '2026-05-15' });
     await addTask({ title: 'คร่อมต้นช่วง', startDate: '2026-01-31', endDate: '2026-02-01' });
     await addTask({ title: 'ข้ามเดือนในช่วง', startDate: '2026-02-28', endDate: '2026-03-01' });
+    await addTask({ title: 'ต้นเดือนมีนาคม', startDate: '2026-03-01' });
     await addTask({ title: 'คร่อมท้ายช่วง', startDate: '2026-04-30', endDate: '2026-05-01' });
     await addTask({ title: 'เริ่มหลังช่วง', startDate: '2026-05-01' });
 
@@ -163,9 +164,10 @@ describe('the months asked for', () => {
       ['คลุมทั้งช่วง', '2026-01-15', '2026-05-15'],
       ['คร่อมต้นช่วง', '2026-01-31', '2026-02-01'],
       ['ข้ามเดือนในช่วง', '2026-02-28', '2026-03-01'],
+      ['ต้นเดือนมีนาคม', '2026-03-01', '2026-03-01'],
       ['คร่อมท้ายช่วง', '2026-04-30', '2026-05-01'],
     ]);
-    // A month of 28 days, where the one after must not come along.
+    // A month of 28 days. What starts on the day after it must not come along.
     expect(await titlesIn('2026-02')).toEqual(['คลุมทั้งช่วง', 'คร่อมต้นช่วง', 'ข้ามเดือนในช่วง']);
   });
 
