@@ -25,6 +25,7 @@ import { Card } from '@/components/ui/card';
 import { ApiError, failureAdvice, hasErrorCode } from '@/lib/api';
 import { FILE_KIND_LABELS, sizeInWords } from '@/lib/file-kind';
 import { focusOnMount } from '@/lib/focus';
+import { LineCannotOpenError } from '@/lib/line';
 import { useOpenLayer } from '@/lib/use-open-layer';
 import { ACCEPTED, isTooLarge, kindOfChosen, UnsendableFileError } from './picture-file';
 import {
@@ -34,6 +35,7 @@ import {
   useSendFile,
   useTakeOutFile,
 } from './queries';
+import { useOpenOutside } from './use-open-outside';
 
 const ICONS: Record<FileKind, LucideIcon> = {
   image: FileImage,
@@ -230,6 +232,7 @@ export function AttachmentsCard({
                 key={attachment.id}
                 taskId={taskId}
                 attachment={attachment}
+                onTry={() => setOutcome(undefined)}
                 onFailure={(error) =>
                   say(
                     isDriveDown(error)
@@ -237,7 +240,10 @@ export function AttachmentsCard({
                       : {
                           tone: 'error',
                           title: `เปิด ${attachment.fileName} ไม่ได้`,
-                          advice: failureAdvice(error),
+                          advice:
+                            error instanceof LineCannotOpenError
+                              ? LINE_CANNOT_OPEN
+                              : failureAdvice(error),
                           takesFocus: true,
                         },
                   )
@@ -298,6 +304,9 @@ const DRIVE_DOWN = {
   advice: 'ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin ส่วนอื่นของงานยังใช้ได้ตามปกติ',
 } as const;
 
+const LINE_CANNOT_OPEN =
+  'LINE เปิดเบราว์เซอร์ของเครื่องไม่ได้ ลองอีกครั้ง ถ้ายังไม่ได้ ให้เปิดระบบนี้ในเบราว์เซอร์ของเครื่อง';
+
 interface FileRowProps {
   /** None for a file of a type that no Task takes. */
   kind?: FileKind;
@@ -307,11 +316,22 @@ interface FileRowProps {
   state?: ReactNode;
   /** Whether `state` is something that went wrong. */
   isProblem?: boolean;
+  /** The next thing to do with the file, right under what the row says. */
+  nextStep?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
 }
 
-function FileRow({ kind, sizeBytes, name, state, isProblem, actions, children }: FileRowProps) {
+function FileRow({
+  kind,
+  sizeBytes,
+  name,
+  state,
+  isProblem,
+  nextStep,
+  actions,
+  children,
+}: FileRowProps) {
   const Icon = kind ? ICONS[kind] : Paperclip;
 
   return (
@@ -328,6 +348,7 @@ function FileRow({ kind, sizeBytes, name, state, isProblem, actions, children }:
             <p role={isProblem ? 'alert' : 'status'} className="text-15">
               {state}
             </p>
+            {nextStep}
           </div>
         </div>
         {actions}
@@ -343,6 +364,8 @@ const openClass =
 interface AttachedFileProps {
   taskId: number;
   attachment: Attachment;
+  /** In the LINE app, before another try at opening the file. */
+  onTry: () => void;
   /** The file could not be opened. */
   onFailure: (error: unknown) => void;
   isBeingTakenOut: boolean;
@@ -354,6 +377,7 @@ interface AttachedFileProps {
 function AttachedFile({
   taskId,
   attachment,
+  onTry,
   onFailure,
   isBeingTakenOut,
   isHeldBack,
@@ -363,15 +387,22 @@ function AttachedFile({
   const kind = kindOfMimeType(mimeType);
   const address = addressOfAttachment(taskId, attachment);
   const picture = useOpenLayer(`picture-${attachment.id}`);
-  const pictureNameRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLButtonElement>(null);
   const check = useCheckAttachment(taskId);
-  // Known only once someone has tried. The row says it, so the card does not.
-  const isMissing = isMissingInDrive(check.error);
   const failed = (error: unknown) => {
     if (!isMissingInDrive(error)) {
       onFailure(error);
     }
   };
+  const outside = useOpenOutside(taskId, attachment, {
+    isNeeded: kind !== 'image',
+    nameRef,
+    onTry,
+    onFailure: failed,
+  });
+  const { error, isPending } = outside ?? check;
+  // Known only once someone has tried. The row says it, so the card does not.
+  const isMissing = isMissingInDrive(error);
 
   return (
     <FileRow
@@ -383,8 +414,24 @@ function AttachedFile({
           <>
             <Badge variant="error">ไม่พบไฟล์นี้ใน Google Drive</Badge> ไฟล์ถูกลบจาก Google Drive โดยตรง
           </>
+        ) : isPending ? (
+          'กำลังเปิดไฟล์…'
         ) : (
-          check.isPending && 'กำลังเปิดไฟล์…'
+          outside?.isSent && 'เปิดไฟล์ในเบราว์เซอร์ของเครื่องแล้ว ถ้าไม่เห็นไฟล์ ให้แตะชื่อไฟล์อีกครั้ง'
+        )
+      }
+      nextStep={
+        outside?.openReady && (
+          <Button
+            ref={focusOnMount}
+            variant="secondary"
+            size="sm"
+            className="mt-1"
+            aria-label={`เปิดไฟล์ ${fileName}`}
+            onClick={outside.openReady}
+          >
+            เปิดไฟล์
+          </Button>
         )
       }
       actions={
@@ -413,12 +460,16 @@ function AttachedFile({
           </p>
         ) : kind === 'image' ? (
           <button
-            ref={pictureNameRef}
+            ref={nameRef}
             type="button"
             aria-haspopup="dialog"
             className={openClass}
             onClick={picture.open}
           >
+            {fileName}
+          </button>
+        ) : outside ? (
+          <button ref={nameRef} type="button" className={openClass} onClick={outside.start}>
             {fileName}
           </button>
         ) : (
@@ -445,7 +496,7 @@ function AttachedFile({
         <PictureDialog
           name={fileName}
           src={address}
-          openerRef={pictureNameRef}
+          openerRef={nameRef}
           onClose={picture.close}
           onError={() =>
             check.mutate(attachment, {

@@ -71,6 +71,11 @@ const VILLAGE_MAP = drawing(
 
 // How long the samples pretend that sending takes.
 const SENDING_MS = 1500;
+const CHECKING_MS = 800;
+
+/** Where the samples of the LINE app are opened. In `broken`, LINE cannot open the phone's browser. */
+const LINE_VARIANTS = ['android', 'iphone', 'broken'] as const;
+type LineVariant = (typeof LINE_VARIANTS)[number];
 
 interface SampleAttachmentsProps {
   files: SampleFile[];
@@ -91,6 +96,8 @@ export function SampleAttachments({
   const [params] = useSearchParams();
   const variant = params.get('files');
   const isDown = variant === 'down';
+  const inLine = LINE_VARIANTS.find((known) => known === variant);
+  const [unopened, setUnopened] = useState<string>();
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   // Clear of every id in the samples.
@@ -199,6 +206,11 @@ export function SampleAttachments({
             ระบบติดต่อ Google Drive ไม่ได้ ลองอีกครั้งภายหลัง ถ้ายังไม่ได้ให้แจ้ง admin ส่วนอื่นของงานยังใช้ได้ตามปกติ
           </Notice>
         )}
+        {unopened && (
+          <Notice ref={focusOnMount} tone="error" title={`เปิด ${unopened} ไม่ได้`}>
+            LINE เปิดเบราว์เซอร์ของเครื่องไม่ได้ ลองอีกครั้ง ถ้ายังไม่ได้ ให้เปิดระบบนี้ในเบราว์เซอร์ของเครื่อง
+          </Notice>
+        )}
         {done && (
           <Notice
             key={done.message}
@@ -216,6 +228,8 @@ export function SampleAttachments({
                 key={file.id}
                 file={file}
                 onUnreachable={isDown ? () => setTries(tries + 1) : undefined}
+                inLine={inLine}
+                onUnopened={() => setUnopened(file.name)}
                 mayRemove={mayAttach && (isManager || file.attachedBy === ME)}
                 onRemove={() => {
                   onFilesChange((current) => current.filter((other) => other !== file));
@@ -308,16 +322,21 @@ const openClass =
 function AttachedFile({
   file: { name, kind, bytes, isPortrait, isMissing },
   onUnreachable,
+  inLine,
+  onUnopened,
   mayRemove,
   onRemove,
 }: {
   file: SampleFile;
   /** Stands in for opening the file while Google Drive cannot be reached. */
   onUnreachable?: () => void;
+  inLine?: LineVariant;
+  onUnopened: () => void;
   mayRemove: boolean;
   onRemove: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [step, setStep] = useState<'checking' | 'ready' | 'sent'>();
   const pictureNameRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -341,6 +360,22 @@ function AttachedFile({
           >
             {name}
           </button>
+        ) : inLine ? (
+          <button
+            type="button"
+            className={openClass}
+            onClick={() => {
+              setStep('checking');
+              setTimeout(() => {
+                setStep(({ android: 'sent', iphone: 'ready', broken: undefined } as const)[inLine]);
+                if (inLine === 'broken') {
+                  onUnopened();
+                }
+              }, CHECKING_MS);
+            }}
+          >
+            {name}
+          </button>
         ) : (
           <a
             href={`data:text/plain;charset=utf-8,${encodeURIComponent('ไฟล์สมมติของหน้าตัวอย่าง')}`}
@@ -352,13 +387,34 @@ function AttachedFile({
         )
       }
       state={
-        isMissing && (
+        isMissing ? (
           <>
             <Badge variant="error" className="mt-1">
               ไม่พบไฟล์นี้ใน Google Drive
             </Badge>
             <p className="mt-1 text-15">ไฟล์ถูกลบจาก Google Drive โดยตรง</p>
           </>
+        ) : (
+          inLine && (
+            <>
+              <p role="status" className="text-15">
+                {step === 'checking' && 'กำลังเปิดไฟล์…'}
+                {step === 'sent' && 'เปิดไฟล์ในเบราว์เซอร์ของเครื่องแล้ว ถ้าไม่เห็นไฟล์ ให้แตะชื่อไฟล์อีกครั้ง'}
+              </p>
+              {step === 'ready' && (
+                <Button
+                  ref={focusOnMount}
+                  variant="secondary"
+                  size="sm"
+                  className="mt-1"
+                  aria-label={`เปิดไฟล์ ${name}`}
+                  onClick={() => setStep('sent')}
+                >
+                  เปิดไฟล์
+                </Button>
+              )}
+            </>
+          )
         )
       }
       actions={

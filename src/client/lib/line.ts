@@ -152,6 +152,7 @@ async function start(liff: Liff, liffId: string) {
   const started = liff.init({ liffId });
   try {
     await Promise.race([started, timeout]);
+    forgetLineHandover();
   } catch (cause) {
     if (!liff.isInClient()) {
       // LIFF may have stored the tokens before it failed, or do so after the timeout.
@@ -217,50 +218,112 @@ export async function getLineToken(
   return token;
 }
 
-/** Starting LIFF would take the person to LINE's own page, so it was not tried. */
-export class LineWouldLeaveError extends Error {
-  constructor() {
-    super('LIFF holds no token and the address gives none');
-    this.name = 'LineWouldLeaveError';
+/** The LINE app did not open the phone's own browser. */
+export class LineCannotOpenError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('LINE could not open the browser of the phone', options);
+    this.name = 'LineCannotOpenError';
   }
 }
 
-/**
- * In the LINE app, LIFF needs an access token and a feature token to start. The app puts both after the
- * `#` of the first page that it opens, and LIFF then keeps them for as long as that window is open.
- * Without them `init` leaves for LINE. LIFF cannot be asked, so this reads what version 2.32.1 reads.
- */
-function holdsWhatLiffNeeds(liffId: string) {
-  const handedOver = new URLSearchParams(window.location.hash.slice(1));
-  const storedToken = attempt(() => sessionStorage.getItem(`LIFF_STORE:${liffId}:accessToken`));
-  return (
-    Boolean(storedToken) || (handedOver.has('access_token') && handedOver.has('feature_token'))
-  );
+/** An iPhone opens another app only while it handles a tap, and not after waiting for an answer. */
+export const opensOnlyDuringTap = () => /\b(iPhone|iPad|iPod)\b/.test(navigator.userAgent);
+
+// What the LINE app hands to the first page that it opens. LIFF needs it to start, but someone who is
+// signed in already moves on to another page before LIFF is needed. LIFF keeps the same tokens in the
+// same place once it has started, and this copy goes then.
+const HANDOVER_KEY = 'line-handover';
+
+const isHandover = (hash: string) => {
+  const given = new URLSearchParams(hash.slice(1));
+  return given.has('access_token') && given.has('feature_token');
+};
+
+/** Must run before the router leaves the first page, which drops what comes after the `#`. */
+export function keepLineHandover() {
+  const { hash } = window.location;
+  if (isInLineApp() && isHandover(hash)) {
+    attempt(() => sessionStorage.setItem(HANDOVER_KEY, hash));
+  }
 }
+
+const forgetLineHandover = () => attempt(() => sessionStorage.removeItem(HANDOVER_KEY));
+
+/** Puts `hash` in the address, where LIFF looks for it. The router does not hear of it. */
+function replaceHash(hash: string) {
+  const { pathname, search } = window.location;
+  window.history.replaceState(window.history.state, '', pathname + search + hash);
+}
+
+/**
+ * Whether LIFF can start without leaving for LINE. In the LINE app it needs an access token and a
+ * feature token, from the address or from an earlier start in the same window. LIFF cannot be asked, so
+ * this reads what version 2.32.1 reads.
+ */
+const holdsWhatLiffNeeds = (liffId: string) =>
+  isHandover(window.location.hash) ||
+  Boolean(attempt(() => sessionStorage.getItem(`LIFF_STORE:${liffId}:accessToken`)));
+
+/** How long after a tap an error that nobody caught is taken for the refusal of the LINE app. */
+const REFUSAL_MS = 5_000;
 
 export interface LineWindow {
   /**
-   * Opens an address of this system in the phone's own browser. An iPhone may refuse unless a tap calls
-   * this directly. On Android LIFF hands the address to the LINE app, and what that refuses reaches the
-   * page only as an `unhandledrejection`.
+   * Opens an address of this system in the phone's own browser, and throws a `LineCannotOpenError` when
+   * that is refused at once. On Android LIFF hands the address to the LINE app, which may refuse later:
+   * that reaches the page only as an `unhandledrejection`, and `onRefused` then.
    */
-  openOutside: (path: string) => void;
-  /** Why LIFF did not start. On Android nothing opens then. */
-  failure?: unknown;
+  openOutside: (path: string, onRefused: (error: LineCannotOpenError) => void) => void;
+  /** Whether LIFF started. An iPhone may open an address without it, and Android does not. */
+  hasStarted: boolean;
 }
 
 /** Starts LIFF for someone who is signed in already, and never leaves the page for it. */
 export async function startLineWindow(liffId: string): Promise<LineWindow> {
   const { liff } = await import('./liff-sdk');
-  const openOutside = (path: string) =>
-    liff.openWindow({ url: new URL(path, window.location.origin).href, external: true });
-  if (isInLineApp() && !holdsWhatLiffNeeds(liffId)) {
-    return { openOutside, failure: new LineWouldLeaveError() };
+  let hasStarted = false;
+
+  const openOutside: LineWindow['openOutside'] = (path, onRefused) => {
+    if (!hasStarted && !opensOnlyDuringTap()) {
+      throw new LineCannotOpenError();
+    }
+    const stopListening = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('unhandledrejection', refused);
+    };
+    const refused = ({ reason }: PromiseRejectionEvent) => {
+      // A refusal has a code. LIFF also rejects when the LINE app did open the address but answered
+      // without data, and that has none.
+      if (typeof (reason as { code?: unknown } | null)?.code === 'string') {
+        stopListening();
+        onRefused(new LineCannotOpenError({ cause: reason }));
+      }
+    };
+    window.addEventListener('unhandledrejection', refused);
+    const timer = window.setTimeout(stopListening, REFUSAL_MS);
+    try {
+      liff.openWindow({ url: new URL(path, window.location.origin).href, external: true });
+    } catch (cause) {
+      stopListening();
+      throw new LineCannotOpenError({ cause });
+    }
+  };
+
+  const kept = attempt(() => sessionStorage.getItem(HANDOVER_KEY));
+  if (kept && !isHandover(window.location.hash)) {
+    replaceHash(kept);
   }
-  try {
-    await start(liff, liffId);
-    return { openOutside };
-  } catch (failure) {
-    return { openOutside, failure };
+  if (holdsWhatLiffNeeds(liffId)) {
+    try {
+      await start(liff, liffId);
+      hasStarted = true;
+    } catch {
+      // The page works without it. A tap on a file tries again, and then says so.
+    }
+    if (isHandover(window.location.hash)) {
+      // LIFF takes it out of the address only when it has started.
+      replaceHash('');
+    }
   }
+  return { openOutside, hasStarted };
 }

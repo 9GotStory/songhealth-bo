@@ -9,7 +9,6 @@ import { auditRoutes } from './modules/audit/routes';
 import { authRoutes } from './modules/auth/routes';
 import { requireSession } from './modules/auth/session';
 import { healthRoutes } from './modules/health/routes';
-import { openTrialRoutes } from './modules/open-trial/routes';
 import { staffRoutes } from './modules/staff/routes';
 import { tasksRoutes } from './modules/tasks/routes';
 
@@ -26,7 +25,7 @@ const PUBLIC_ROUTES = [
   '/api/auth/line/binding-requests',
   '/api/auth/line/binding-requests/withdraw',
   '/api/auth/local/*',
-  '/api/open-trial/public-files/*',
+  '/api/tasks/attachment-links/:token',
 ];
 
 const baseApp = new Hono<AppEnv>();
@@ -87,8 +86,7 @@ const apiRoutes = new Hono<AppEnv>()
   .route('/auth', authRoutes)
   .route('/staff', staffRoutes)
   .route('/tasks', tasksRoutes)
-  .route('/audit', auditRoutes)
-  .route('/open-trial', openTrialRoutes);
+  .route('/audit', auditRoutes);
 
 const app = baseApp.route('/api', apiRoutes);
 

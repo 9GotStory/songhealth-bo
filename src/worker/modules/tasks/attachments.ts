@@ -135,26 +135,43 @@ async function discard(env: Cloudflare.Env, id: number, driveFileId: string) {
   }
 }
 
+export interface OpenedAttachment {
+  attachment: AttachmentValues;
+  content: ReadableStream;
+}
+
+export type FindRefusal = 'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND';
+export type DriveRefusal = 'ATTACHMENT_NOT_IN_DRIVE' | 'DRIVE_UNAVAILABLE';
+
 /** Opens a file of a Task that this person may see, a cancelled one too. */
 export async function openAttachment(
   env: Cloudflare.Env,
   taskId: number,
   id: number,
   staff: StaffIdentity,
-): Promise<
-  | { attachment: AttachmentValues; content: ReadableStream }
-  | {
-      refusal:
-        'TASK_NOT_FOUND' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_NOT_IN_DRIVE' | 'DRIVE_UNAVAILABLE';
-    }
-> {
-  if (!(await findTask(env.DB, taskId, draftReader(staff)))) {
+): Promise<OpenedAttachment | { refusal: FindRefusal | DriveRefusal }> {
+  const result = await findToOpen(env.DB, taskId, id, staff);
+  return 'refusal' in result ? result : openInDrive(env, result.found);
+}
+
+/** The file, when this person may open it. */
+export async function findToOpen(
+  db: D1Database,
+  taskId: number,
+  id: number,
+  staff: StaffIdentity,
+): Promise<{ found: StoredAttachmentRecord } | { refusal: FindRefusal }> {
+  if (!(await findTask(db, taskId, draftReader(staff)))) {
     return { refusal: 'TASK_NOT_FOUND' };
   }
-  const found = await findAttachment(env.DB, taskId, id);
-  if (!found) {
-    return { refusal: 'ATTACHMENT_NOT_FOUND' };
-  }
+  const found = await findAttachment(db, taskId, id);
+  return found ? { found } : { refusal: 'ATTACHMENT_NOT_FOUND' };
+}
+
+export async function openInDrive(
+  env: Cloudflare.Env,
+  found: StoredAttachmentRecord,
+): Promise<OpenedAttachment | { refusal: DriveRefusal }> {
   try {
     const content = await driveFor(env).open(found.driveFileId);
     return content ? { attachment: found, content } : { refusal: 'ATTACHMENT_NOT_IN_DRIVE' };
