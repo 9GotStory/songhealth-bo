@@ -181,6 +181,7 @@ pnpm dlx shadcn@latest add input dialog toast
 - [docs/agent-workflow.md](./docs/agent-workflow.md) — Read-on-demand proportional execution workflow, 3-tier UI overlay, and optional Global Skills bootstrap
 - [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md) — Repository issue tracker config (plus [domain docs](./docs/agents/domain.md) and [triage labels](./docs/agents/triage-labels.md))
 - [docs/deployment.md](./docs/deployment.md) — Promoting to Staging & Production on Cloudflare Workers + D1
+- [docs/public-api.md](./docs/public-api.md) — Reading the schedule from another website (in Thai)
 - [docs/admin-recovery.md](./docs/admin-recovery.md) — Setting the first admin and recovering access
 - [docs/secret-rotation.md](./docs/secret-rotation.md) — Replacing a secret that may have leaked
 - [docs/recipes/](./docs/recipes/README.md) — Optional how-tos: sign-in with Cloudflare Access or Google, scheduled jobs, D1 backup and restore
